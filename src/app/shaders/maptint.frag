@@ -20,7 +20,10 @@ void main()
     vec4 c = texture(source, qt_TexCoord0);
     float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
     l = mix(l, 1.0 - l, invert);
-    vec3 ramp = mix(lowColor.rgb, highColor.rgb, smoothstep(0.05, 0.95, l));
+    // Inverted (dark) tiles cluster near 0: stretch that end so land, roads
+    // and buildings stay distinguishable.
+    float hi = mix(0.95, 0.45, invert);
+    vec3 ramp = mix(lowColor.rgb, highColor.rgb, smoothstep(0.0, hi, l));
     // OSM water is distinctly blue: keep it recognisable with the theme blue.
     float blueness = clamp((c.b - max(c.r, c.g)) * 4.0, 0.0, 1.0);
     ramp = mix(ramp, waterColor.rgb, blueness * 0.65);

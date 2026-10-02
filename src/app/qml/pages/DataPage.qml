@@ -167,7 +167,7 @@ Page {
                     anchors.leftMargin: 6
                     anchors.rightMargin: 6
                     spacing: 8
-                    Dot { tone: modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.3) }
+                    Dot { tone: modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.12); pulse: modelData.active }
                     Label { text: modelData.name; Layout.fillWidth: true }
                     Label { text: Fmt.dash(modelData.apn); dim: true }
                     Badge { visible: modelData.autoconnect; text: qsTr("auto"); tone: Theme.cyan }

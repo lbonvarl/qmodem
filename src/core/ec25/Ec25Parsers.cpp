@@ -294,7 +294,7 @@ QVariantMap qcsq(const QStringList &lines)
         const QVariant raw = intOrNull(f.value(3));
         if (raw.isValid()) {
             m.insert(QStringLiteral("sinrRaw"), raw);
-            m.insert(QStringLiteral("sinr"), raw.toInt() / 5.0 - 20.0);
+            m.insert(QStringLiteral("sinr"), qRound((raw.toInt() / 5.0 - 20.0) * 10.0) / 10.0);
         }
         putIf(m, QStringLiteral("rsrq"), intOrNull(f.value(4)));
     } else if (mode == QLatin1String("WCDMA")) {

@@ -5,6 +5,8 @@
 //   qmodemctl status
 //   qmodemctl eid
 //   qmodemctl gnss
+//   qmodemctl data | connect [profile] | disconnect
+//   qmodemctl profile-add <name> <apn> | profile-delete <profile>
 //
 // The AT port is opened exclusively; if the qmodem GUI holds it the command
 // fails with "busy" rather than interleaving with the GUI's session.
@@ -13,6 +15,7 @@
 #include "controller/ModemController.h"
 #include "device/Discovery.h"
 #include "ec25/Ec25Parsers.h"
+#include "system/NetworkManagerClient.h"
 #include "util/Settings.h"
 
 #include <QCommandLineParser>
@@ -98,7 +101,7 @@ int main(int argc, char *argv[])
     cli.setApplicationDescription(QStringLiteral("qmodem command-line interface (JSON output)"));
     cli.addHelpOption();
     cli.addVersionOption();
-    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | at <cmd> | status | eid | gnss"));
+    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile>"));
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
     cli.addOptions({ portOpt, timeoutOpt });
@@ -112,6 +115,73 @@ int main(int argc, char *argv[])
     if (command == QLatin1String("ports")) {
         printJson(ports.toMap());
         return ports.found ? 0 : 1;
+    }
+
+    static const QStringList dataCommands = { QStringLiteral("data"), QStringLiteral("connect"), QStringLiteral("disconnect"),
+                                              QStringLiteral("profile-add"), QStringLiteral("profile-delete") };
+    if (dataCommands.contains(command)) {
+        NetworkManagerClient nm;
+        auto dataState = [&nm] {
+            return QVariantMap{ { QStringLiteral("available"), nm.available() },
+                                { QStringLiteral("wwanEnabled"), nm.wwanEnabled() },
+                                { QStringLiteral("device"), nm.device() },
+                                { QStringLiteral("state"), nm.deviceState() },
+                                { QStringLiteral("connected"), nm.connected() },
+                                { QStringLiteral("connection"), nm.activeConnection() },
+                                { QStringLiteral("interface"), nm.ipInterface() },
+                                { QStringLiteral("ip4"), nm.ip4() },
+                                { QStringLiteral("gateway"), nm.gateway() },
+                                { QStringLiteral("dns"), nm.dns() },
+                                { QStringLiteral("ip6"), nm.ip6() },
+                                { QStringLiteral("profiles"), nm.profiles() } };
+        };
+        auto findProfile = [&nm](const QString &key) -> QString {
+            for (const QVariant &v : nm.profiles()) {
+                const QVariantMap p = v.toMap();
+                if (key.isEmpty() || p.value(QStringLiteral("uuid")) == key || p.value(QStringLiteral("name")) == key)
+                    return p.value(QStringLiteral("uuid")).toString();
+            }
+            return {};
+        };
+        const QString arg = args.value(1);
+        auto afterAction = [&](const QString &, bool ok, const QString &message) {
+            if (!ok) fail(message);
+            QObject::connect(&nm, &NetworkManagerClient::refreshed, &app, [&, ok] {
+                printJson(dataState());
+                QCoreApplication::exit(ok ? 0 : 1);
+            }, Qt::SingleShotConnection);
+        };
+        QObject::connect(&nm, &NetworkManagerClient::actionFinished, &app, afterAction);
+        QObject::connect(&nm, &NetworkManagerClient::refreshed, &app, [&] {
+            if (!nm.available()) {
+                fail(QStringLiteral("NetworkManager is not running"));
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (command == QLatin1String("data")) {
+                printJson(dataState());
+                QCoreApplication::exit(0);
+            } else if (command == QLatin1String("connect")) {
+                const QString uuid = findProfile(arg);
+                if (uuid.isEmpty()) { fail(QStringLiteral("no matching gsm profile")); QCoreApplication::exit(1); return; }
+                nm.connectProfile(uuid);
+            } else if (command == QLatin1String("disconnect")) {
+                if (nm.device().isEmpty()) { fail(QStringLiteral("no modem device")); QCoreApplication::exit(1); return; }
+                nm.disconnectDevice();
+            } else if (command == QLatin1String("profile-add")) {
+                if (args.size() < 3) { fail(QStringLiteral("usage: qmodemctl profile-add <name> <apn>")); QCoreApplication::exit(2); return; }
+                nm.createProfile({ { QStringLiteral("name"), arg }, { QStringLiteral("apn"), args.value(2) },
+                                   { QStringLiteral("ipType"), QStringLiteral("ipv4v6") }, { QStringLiteral("routeMetric"), 700 },
+                                   { QStringLiteral("autoconnect"), false } });
+            } else if (command == QLatin1String("profile-delete")) {
+                const QString uuid = arg.isEmpty() ? QString() : findProfile(arg);
+                if (uuid.isEmpty()) { fail(QStringLiteral("no matching gsm profile")); QCoreApplication::exit(1); return; }
+                nm.deleteProfile(uuid);
+            }
+        }, Qt::SingleShotConnection);
+        QTimer::singleShot(120000, &app, [] { fail(QStringLiteral("timeout")); QCoreApplication::exit(1); });
+        nm.refresh();
+        return app.exec();
     }
 
     const QString atPort = cli.isSet(portOpt) ? cli.value(portOpt) : ports.at;

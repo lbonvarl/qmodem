@@ -63,6 +63,7 @@ public:
 
 signals:
     void changed();
+    void refreshed(); // a full refresh cycle completed
     void busyChanged();
     void actionFinished(const QString &action, bool ok, const QString &message);
 

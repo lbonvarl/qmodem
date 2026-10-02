@@ -15,6 +15,9 @@ for _ in $(seq 50); do [[ -s $OUT/sim.info ]] && break; sleep 0.1; done
 # shellcheck disable=SC1090
 source <(sed 's/^/export /' "$OUT/sim.info")
 
+# GPU rendering (map tint) when available; CI forces QT_QUICK_BACKEND=software.
+export QT_QUICK_BACKEND=${QT_QUICK_BACKEND:-rhi}
+
 PAGES=${PAGES:-"overview radio sim data gnss terminal commands device setup settings"}
 for page in $PAGES; do
   QT_QPA_PLATFORM=offscreen "$BUILD/src/app/qmodem" --no-system --at "$AT" --nmea "$NMEA" \

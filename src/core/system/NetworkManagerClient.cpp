@@ -129,6 +129,7 @@ void NetworkManagerClient::refresh()
         if (!m_available) {
             m_refreshing = false;
             emit changed();
+            emit refreshed();
             return;
         }
         Process::run(this, kNmcli, { QStringLiteral("-t"), QStringLiteral("-f"), QStringLiteral("DEVICE,TYPE,STATE,CONNECTION"), QStringLiteral("device") },
@@ -191,6 +192,7 @@ void NetworkManagerClient::loadProfileDetails(const QStringList &uuids)
     if (uuids.isEmpty()) {
         m_refreshing = false;
         emit changed();
+        emit refreshed();
         return;
     }
     auto remaining = std::make_shared<int>(int(uuids.size()));
@@ -219,6 +221,7 @@ void NetworkManagerClient::loadProfileDetails(const QStringList &uuids)
             if (--*remaining == 0) {
                 m_refreshing = false;
                 emit changed();
+                emit refreshed();
             }
         });
     }
