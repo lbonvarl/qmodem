@@ -1,0 +1,132 @@
+// End-to-end: ModemController + GnssController + TerminalModel against qmodem-sim.
+
+#include "controller/GnssController.h"
+#include "controller/ModemController.h"
+#include "library/CommandLibrary.h"
+#include "terminal/TerminalModel.h"
+#include "util/Settings.h"
+
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TstSession : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        // Keep settings/state of the developer untouched.
+        QVERIFY(home.isValid());
+        qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toLocal8Bit());
+        qputenv("XDG_STATE_HOME", home.filePath(QStringLiteral("state")).toLocal8Bit());
+        QStandardPaths::setTestModeEnabled(true);
+
+        sim.setProgram(QStringLiteral(QMODEM_SIM_PATH));
+        sim.setArguments({ QStringLiteral("--fix-delay"), QStringLiteral("1") });
+        sim.start();
+        QVERIFY(sim.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(sim.canReadLine() || sim.bytesAvailable() > 10, 3000);
+        QTest::qWait(100);
+        const QString out = QString::fromLatin1(sim.readAll());
+        for (const QString &line : out.split(u'\n', Qt::SkipEmptyParts)) {
+            if (line.startsWith(QLatin1String("AT="))) atPort = line.mid(3);
+            if (line.startsWith(QLatin1String("NMEA="))) nmeaPort = line.mid(5);
+        }
+        QVERIFY(!atPort.isEmpty());
+        QVERIFY(!nmeaPort.isEmpty());
+    }
+
+    void cleanupTestCase()
+    {
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    void fullSession()
+    {
+        Settings settings;
+        settings.setReadOnly(true);
+        settings.setPollFastMs(1000);
+        ModemController modem(&settings);
+        modem.setPortOverrides(atPort, nmeaPort);
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        QTRY_COMPARE_WITH_TIMEOUT(modem.identity().value("model").toString(), QStringLiteral("EC25"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("state").toString(), QStringLiteral("READY"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("spn").toString(), QStringLiteral("SimNet"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.serving().value("pci").toInt(), 114, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.network().value("registered").toBool(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.neighbours().size() >= 4, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().value("band").toMap().value("lteBands").toList().size() == 9, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.rsrpSeries()->count() >= 2, 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.packet().value("contexts").toList().isEmpty(), 5000);
+
+        // Read-only mode refuses writes before touching the modem.
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        modem.setScanMode(3);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(1).toBool(), false);
+
+        // eUICC: chunked GET RESPONSE, profiles, channel closed afterwards.
+        modem.readEuicc();
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.busyActions().contains(QStringLiteral("euicc")), 8000);
+        QCOMPARE(modem.uicc().value("eid").toString(), QStringLiteral("89049032123451234512345678901235"));
+        QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
+        QCOMPARE(modem.uicc().value("info2").toMap().value("svn").toString(), QStringLiteral("2.2.2"));
+        QVERIFY(modem.openChannels().isEmpty());
+
+        // Module-side ping completes on URCs.
+        modem.ping(QStringLiteral("8.8.8.8"), 3);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().contains(QStringLiteral("ping")), 8000);
+        QCOMPARE(modem.diagnostics().value("ping").toMap().value("received").toInt(), 3);
+
+        // Writes once read-only is off.
+        settings.setReadOnly(false);
+        finished.clear();
+        modem.setScanMode(3);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("nwscanmode").toInt(), 3, 5000);
+
+        // Terminal: classification, confirmation and execution.
+        CommandLibrary lib;
+        lib.loadDefaults();
+        TerminalModel term(&modem, &lib, &settings);
+        QCOMPARE(term.submitLine(QStringLiteral("AT+CFUN=1,1")).value("status").toString(), QStringLiteral("confirm"));
+        QCOMPARE(term.submitLine(QStringLiteral("AT+CSQ")).value("status").toString(), QStringLiteral("sent"));
+        QTRY_COMPARE_WITH_TIMEOUT(term.pending(), 0, 5000);
+        bool sawOk = false;
+        for (int i = 0; i < term.rowCount(); ++i)
+            if (term.data(term.index(i), TerminalModel::KindRole).toString() == QLatin1String("ok")) sawOk = true;
+        QVERIFY(sawOk);
+        settings.setReadOnly(true);
+        QCOMPARE(term.submitLine(QStringLiteral("AT+QGPSEND")).value("status").toString(), QStringLiteral("blocked"));
+
+        modem.shutdown();
+    }
+
+    void gnssFromNmeaPort()
+    {
+        GnssController gnss;
+        gnss.setNmeaPort(nmeaPort);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.receiving(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.satellitesInView() >= 10, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.fix().value("hasFix").toBool(), 6000);
+        QVERIFY(qAbs(gnss.fix().value("lat").toDouble() - 48.858) < 0.01);
+        QVERIFY(gnss.constellations().contains(QStringLiteral("GLONASS")));
+        QVERIFY(gnss.satellitesUsed() > 0);
+    }
+
+private:
+    QTemporaryDir home;
+    QProcess sim;
+    QString atPort;
+    QString nmeaPort;
+};
+
+QTEST_GUILESS_MAIN(TstSession)
+#include "tst_session.moc"

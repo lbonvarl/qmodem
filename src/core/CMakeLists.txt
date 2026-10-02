@@ -1,0 +1,19 @@
+file(GLOB_RECURSE QMODEM_CORE_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/*.h)
+
+qt_add_library(qmodemcore STATIC ${QMODEM_CORE_SOURCES})
+
+target_include_directories(qmodemcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(qmodemcore PUBLIC Qt6::Core Qt6::Network Qt6::DBus)
+target_compile_definitions(qmodemcore PUBLIC
+    QMODEM_VERSION="${PROJECT_VERSION}"
+    QMODEM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+file(GLOB QMODEM_THEME_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/data/themes/*.toml)
+qt_add_resources(qmodemcore "qmodem_data"
+    PREFIX "/qmodem"
+    BASE ${PROJECT_SOURCE_DIR}/data
+    FILES
+        ${PROJECT_SOURCE_DIR}/data/commands.json
+        ${QMODEM_THEME_FILES})

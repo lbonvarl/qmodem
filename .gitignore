@@ -1,0 +1,9 @@
+/build*/
+/.cache/
+compile_commands.json
+*.user
+*.autosave
+/pkg/
+/src/qmodem-*/
+*.pkg.tar.zst
+/screenshots/

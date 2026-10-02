@@ -1,0 +1,98 @@
+#pragma once
+
+#include <QObject>
+#include <QTimer>
+
+#include "controller/GnssController.h"
+#include "controller/ModemController.h"
+#include "library/CommandLibrary.h"
+#include "system/ModemManagerClient.h"
+#include "system/NetStats.h"
+#include "system/NetworkManagerClient.h"
+#include "system/Notifier.h"
+#include "system/SystemStatus.h"
+#include "terminal/TerminalModel.h"
+#include "util/Settings.h"
+
+class Theme;
+
+struct AppOptions
+{
+    QString atPort;
+    QString nmeaPort;
+    QString replayNmea;
+    bool noSystem = false; // skip ModemManager/NetworkManager integration (simulator)
+};
+
+// Builds and wires every backend object; exposed to QML as the `App` singleton.
+class AppContext : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(Settings *settings READ settings CONSTANT)
+    Q_PROPERTY(ModemController *modem READ modem CONSTANT)
+    Q_PROPERTY(GnssController *gnss READ gnss CONSTANT)
+    Q_PROPERTY(ModemManagerClient *mm READ mm CONSTANT)
+    Q_PROPERTY(NetworkManagerClient *nm READ nm CONSTANT)
+    Q_PROPERTY(NetStats *net READ net CONSTANT)
+    Q_PROPERTY(SystemStatus *system READ system CONSTANT)
+    Q_PROPERTY(TerminalModel *terminal READ terminal CONSTANT)
+    Q_PROPERTY(CommandLibrary *library READ library CONSTANT)
+    Q_PROPERTY(Notifier *notifier READ notifier CONSTANT)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(bool systemIntegration READ systemIntegration CONSTANT)
+    Q_PROPERTY(bool mmManagesModem READ mmManagesModem NOTIFY integrationChanged)
+    Q_PROPERTY(QString integrationIssue READ integrationIssue NOTIFY integrationChanged)
+
+public:
+    AppContext(const AppOptions &options, Theme *theme, Settings *settings, QObject *parent = nullptr);
+    ~AppContext() override;
+
+    void start();
+    void shutdown();
+
+    Settings *settings() const { return m_settings; }
+    ModemController *modem() const { return m_modem; }
+    GnssController *gnss() const { return m_gnss; }
+    ModemManagerClient *mm() const { return m_mm; }
+    NetworkManagerClient *nm() const { return m_nm; }
+    NetStats *net() const { return m_net; }
+    SystemStatus *system() const { return m_system; }
+    TerminalModel *terminal() const { return m_terminal; }
+    CommandLibrary *library() const { return m_library; }
+    Notifier *notifier() const { return m_notifier; }
+    QString version() const;
+    bool systemIntegration() const { return !m_options.noSystem; }
+    bool mmManagesModem() const;
+    QString integrationIssue() const { return m_issue; }
+
+    // Masks identifiers when redaction mode is on. kind: imei, imsi, iccid,
+    // eid, msisdn, ip, location, cell.
+    Q_INVOKABLE QString redact(const QString &kind, const QVariant &value) const;
+    Q_INVOKABLE QString redactText(const QString &text) const;
+    Q_INVOKABLE void copyToClipboard(const QString &text) const;
+    Q_INVOKABLE void openUrl(const QString &url) const;
+    Q_INVOKABLE QString stateDirectory() const;
+
+signals:
+    void integrationChanged();
+
+private:
+    void updateIntegration();
+
+    AppOptions m_options;
+    Theme *m_theme;
+    Settings *m_settings;
+    CommandLibrary *m_library;
+    ModemController *m_modem;
+    GnssController *m_gnss;
+    ModemManagerClient *m_mm;
+    NetworkManagerClient *m_nm;
+    NetStats *m_net;
+    SystemStatus *m_system;
+    Notifier *m_notifier;
+    TerminalModel *m_terminal;
+    QTimer m_systemTimer;
+    QTimer m_startFallback;
+    bool m_started = false;
+    QString m_issue;
+};

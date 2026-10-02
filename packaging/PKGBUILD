@@ -1,0 +1,33 @@
+# Maintainer: Loic Bonvarlet
+# Build from the checkout: cd packaging && makepkg -si
+pkgname=qmodem
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Modem workbench for the Quectel EC25: radio, SIM/eSIM, data, GNSS and AT terminal (Qt 6)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/lbonvarl/qmodem"
+license=('custom')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'polkit')
+makedepends=('cmake' 'ninja' 'qt6-shadertools')
+optdepends=(
+  'modemmanager: data connection (with NetworkManager)'
+  'networkmanager: manage the cellular connection'
+  'gpsd: share the GNSS stream with other programs'
+  'lpac: eSIM profile management'
+)
+source=()
+sha256sums=()
+
+_srcdir() { echo "${startdir}/.."; }
+
+build() {
+  cmake -S "$(_srcdir)" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DQMODEM_BUILD_TESTS=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

@@ -1,0 +1,72 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+
+// Persistent user settings (~/.config/qmodem/qmodem.conf).
+class Settings : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool readOnly READ readOnly WRITE setReadOnly NOTIFY changed)
+    Q_PROPERTY(bool redact READ redact WRITE setRedact NOTIFY changed)
+    Q_PROPERTY(bool confirmWrites READ confirmWrites WRITE setConfirmWrites NOTIFY changed)
+    Q_PROPERTY(bool exclusivePort READ exclusivePort WRITE setExclusivePort NOTIFY changed)
+    Q_PROPERTY(int pollFastMs READ pollFastMs WRITE setPollFastMs NOTIFY changed)
+    Q_PROPERTY(int pollMediumMs READ pollMediumMs WRITE setPollMediumMs NOTIFY changed)
+    Q_PROPERTY(int pollSlowMs READ pollSlowMs WRITE setPollSlowMs NOTIFY changed)
+    Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
+    Q_PROPERTY(QString tileUrl READ tileUrl WRITE setTileUrl NOTIFY changed)
+    Q_PROPERTY(bool mapTint READ mapTint WRITE setMapTint NOTIFY changed)
+    Q_PROPERTY(int mapZoom READ mapZoom WRITE setMapZoom NOTIFY changed)
+    Q_PROPERTY(bool showBackgroundTraffic READ showBackgroundTraffic WRITE setShowBackgroundTraffic NOTIFY changed)
+    Q_PROPERTY(bool showUrcs READ showUrcs WRITE setShowUrcs NOTIFY changed)
+    Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
+    Q_PROPERTY(int page READ page WRITE setPage NOTIFY changed)
+    Q_PROPERTY(QString preferredProfile READ preferredProfile WRITE setPreferredProfile NOTIFY changed)
+
+public:
+    explicit Settings(QObject *parent = nullptr);
+
+    static QString defaultTileUrl();
+
+    bool readOnly() const;
+    void setReadOnly(bool v);
+    bool redact() const;
+    void setRedact(bool v);
+    bool confirmWrites() const;
+    void setConfirmWrites(bool v);
+    bool exclusivePort() const;
+    void setExclusivePort(bool v);
+    int pollFastMs() const;
+    void setPollFastMs(int v);
+    int pollMediumMs() const;
+    void setPollMediumMs(int v);
+    int pollSlowMs() const;
+    void setPollSlowMs(int v);
+    QString theme() const;
+    void setTheme(const QString &v);
+    QString tileUrl() const;
+    void setTileUrl(const QString &v);
+    bool mapTint() const;
+    void setMapTint(bool v);
+    int mapZoom() const;
+    void setMapZoom(int v);
+    bool showBackgroundTraffic() const;
+    void setShowBackgroundTraffic(bool v);
+    bool showUrcs() const;
+    void setShowUrcs(bool v);
+    bool notifications() const;
+    void setNotifications(bool v);
+    int page() const;
+    void setPage(int v);
+    QString preferredProfile() const;
+    void setPreferredProfile(const QString &v);
+
+signals:
+    void changed();
+
+private:
+    QVariant get(const char *key, const QVariant &def) const;
+    void set(const char *key, const QVariant &v);
+    mutable QSettings m_s;
+};

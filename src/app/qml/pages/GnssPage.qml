@@ -1,0 +1,304 @@
+import QtQuick
+import QtQuick.Controls.Basic as C
+import QtQuick.Layouts
+import Qmodem
+import Qmodem.Core
+
+Page {
+    id: page
+    title: qsTr("GNSS")
+    subtitle: qsTr("Fix, map, sky view and engine control")
+    headerActions: [
+        QButton {
+            text: App.gnss.recording ? qsTr("Stop recording") : qsTr("Record track")
+            glyph: App.gnss.recording ? Icons.stop : Icons.record
+            danger: App.gnss.recording
+            onClicked: {
+                if (App.gnss.recording) { App.gnss.stopRecording(); Ui.toast(qsTr("Saved %1.gpx / .nmea").arg(App.gnss.recordingPath), "ok") }
+                else App.gnss.startRecording()
+            }
+        },
+        QButton {
+            text: qsTr("Export GPX")
+            glyph: Icons.download
+            enabled: App.gnss.track.length > 0
+            onClicked: {
+                const path = App.gnss.exportGpx("")
+                Ui.toast(path.length ? qsTr("Track exported to %1").arg(path) : qsTr("Export failed"), path.length ? "ok" : "error")
+            }
+        }
+    ]
+
+    readonly property var fix: App.gnss.fix
+    readonly property var engine: App.modem.gnssEngine
+    readonly property var systemColors: ({
+        "GPS": Theme.constellation("GPS"), "GLONASS": Theme.constellation("GLONASS"), "Galileo": Theme.constellation("Galileo"),
+        "BeiDou": Theme.constellation("BeiDou"), "QZSS": Theme.constellation("QZSS"), "SBAS": Theme.constellation("SBAS"),
+        "NavIC": Theme.constellation("NavIC")
+    })
+
+    Card {
+        title: qsTr("Map")
+        glyph: Icons.map
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Layout.preferredHeight: Math.round(440 * Theme.scale)
+        fillBody: true
+        actions: [
+            QToggle {
+                text: qsTr("Theme tint")
+                checked: App.settings.mapTint
+                onToggled: (on) => App.settings.mapTint = on
+            },
+            QButton { text: qsTr("Clear track"); compact: true; onClicked: App.gnss.clearTrack() }
+        ]
+        SlippyMap {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            hasMarker: page.fix.hasFix === true && page.fix.lat !== undefined
+            markerLat: page.fix.lat !== undefined ? page.fix.lat : 0
+            markerLon: page.fix.lon !== undefined ? page.fix.lon : 0
+            accuracyM: page.fix.accuracyM || 0
+            heading: (page.fix.speedKmh || 0) > 2 ? page.fix.course : -1
+            track: App.gnss.track
+        }
+    }
+
+    Card {
+        title: qsTr("Fix")
+        glyph: Icons.crosshairs
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        RowLayout {
+            spacing: 10
+            Badge {
+                text: page.fix.hasFix ? page.fix.fixText + " FIX" : App.gnss.receiving ? qsTr("NO FIX") : qsTr("NO DATA")
+                tone: page.fix.hasFix ? Theme.green : App.gnss.receiving ? Theme.yellow : Theme.red
+                solid: true
+            }
+            Label {
+                text: App.gnss.waitingForFix ? qsTr("waiting for first fix…") : App.gnss.ttffSeconds >= 0 ? qsTr("TTFF %1").arg(Fmt.duration(App.gnss.ttffSeconds)) : ""
+                dim: true
+            }
+        }
+        Field { label: qsTr("Latitude"); value: page.fix.lat !== undefined ? App.redact("location", Fmt.coord(page.fix.lat, true)) : undefined }
+        Field { label: qsTr("Longitude"); value: page.fix.lon !== undefined ? App.redact("location", Fmt.coord(page.fix.lon, false)) : undefined }
+        Field {
+            label: qsTr("DMS")
+            value: page.fix.lat !== undefined ? App.redact("location", Fmt.dms(page.fix.lat, true) + "  " + Fmt.dms(page.fix.lon, false)) : undefined
+        }
+        Field { label: qsTr("Altitude (MSL)"); value: page.fix.hasFix ? Fmt.num(page.fix.alt, 1) : undefined; unit: "m" }
+        Field { label: qsTr("Geoid separation"); value: page.fix.hasFix ? Fmt.num(page.fix.geoidSep, 1) : undefined; unit: "m" }
+        Field { label: qsTr("Speed"); value: page.fix.hasFix ? Fmt.num(page.fix.speedKmh, 1) : undefined; unit: "km/h" }
+        Field { label: qsTr("Course"); value: page.fix.hasFix ? Fmt.num(page.fix.course, 1) : undefined; unit: "°" }
+        Field { label: qsTr("HDOP / VDOP / PDOP"); value: Fmt.num(page.fix.hdop, 1) + " / " + Fmt.num(page.fix.vdop, 1) + " / " + Fmt.num(page.fix.pdop, 1) }
+        Field { label: qsTr("Accuracy (est.)"); value: page.fix.accuracyM !== undefined ? "±" + Fmt.num(page.fix.accuracyM, 1) : undefined; unit: "m" }
+        Field { label: qsTr("Satellites"); value: App.gnss.satellitesUsed + " used · " + App.gnss.satellitesInView + " in view" }
+        Field { label: qsTr("UTC"); value: page.fix.utc }
+        Field { label: qsTr("Source"); value: App.gnss.sourceDetail + (App.gnss.receiving ? "" : qsTr(" (no data)")) }
+        Field { label: qsTr("Sentences"); value: App.gnss.sentences }
+        RowLayout {
+            spacing: 6
+            QButton {
+                text: qsTr("Copy position")
+                glyph: Icons.copy
+                compact: true
+                enabled: page.fix.lat !== undefined && !App.settings.redact
+                onClicked: { App.copyToClipboard(page.fix.lat.toFixed(6) + ", " + page.fix.lon.toFixed(6)); Ui.toast(qsTr("Copied"), "ok") }
+            }
+            QButton {
+                text: qsTr("Open in OSM")
+                glyph: Icons.globe
+                compact: true
+                enabled: page.fix.lat !== undefined && !App.settings.redact
+                onClicked: App.openUrl("https://www.openstreetmap.org/?mlat=%1&mlon=%2#map=17/%1/%2".arg(page.fix.lat.toFixed(6)).arg(page.fix.lon.toFixed(6)))
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Sky")
+        glyph: Icons.globe
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        SkyPlot {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(width, 360)
+            satellites: App.gnss.satellites
+            systemColors: page.systemColors
+            lineColor: Theme.alpha(Theme.controlColor, 0.28)
+            textColor: Theme.darkForeground
+            backgroundColor: Theme.alpha(Theme.controlColor, 0.03)
+            fontFamily: Theme.fontFamily
+            fontPixelSize: Theme.caption
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 12
+            Repeater {
+                model: Object.keys(App.gnss.constellations)
+                RowLayout {
+                    required property string modelData
+                    spacing: 5
+                    Rectangle { width: 10; height: 10; radius: 5; color: page.systemColors[modelData] || Theme.cyan }
+                    Label {
+                        text: modelData + " " + (App.gnss.constellations[modelData].used || 0) + "/" + App.gnss.constellations[modelData].inView
+                        font.pixelSize: Theme.bodySmall
+                    }
+                }
+            }
+        }
+        Label { text: qsTr("Filled = used in fix · ring = tracked · faded = not tracked"); dim: true; font.pixelSize: Theme.caption }
+    }
+
+    Card {
+        title: qsTr("Signal strength (C/N0)")
+        glyph: Icons.bars
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 190
+            readonly property var sats: App.gnss.satellites
+            readonly property real barW: Math.max(6, Math.min(26, (width - 30) / Math.max(1, sats.length) - 4))
+            // 30 dB-Hz reference line
+            Rectangle {
+                x: 28; width: parent.width - 28; height: 1
+                y: 160 - 160 * 30 / 55
+                color: Theme.alpha(Theme.yellow, 0.4)
+            }
+            Label { x: 0; y: 160 - 160 * 30 / 55 - 8; text: "30"; dim: true; font.pixelSize: Theme.caption }
+            Label { x: 0; y: 0; text: "55"; dim: true; font.pixelSize: Theme.caption }
+            Row {
+                x: 30
+                y: 0
+                height: 190
+                spacing: 4
+                Repeater {
+                    model: parent.parent.sats
+                    Item {
+                        required property var modelData
+                        width: parent.parent.barW
+                        height: 190
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 30
+                            width: parent.width
+                            height: Math.max(1, 160 * Math.max(0, modelData.snr) / 55)
+                            color: modelData.used ? (page.systemColors[modelData.system] || Theme.cyan)
+                                                  : Theme.alpha(page.systemColors[modelData.system] || Theme.cyan, 0.3)
+                            border.width: modelData.used ? 0 : 1
+                            border.color: page.systemColors[modelData.system] || Theme.cyan
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 14
+                            text: modelData.prn
+                            font.pixelSize: Math.max(7, Theme.caption - 2)
+                            dim: true
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            text: modelData.snr > 0 ? modelData.snr : ""
+                            font.pixelSize: Math.max(7, Theme.caption - 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Engine")
+        glyph: Icons.power
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        RowLayout {
+            spacing: 10
+            QToggle {
+                text: page.engine.on ? qsTr("GNSS engine on") : qsTr("GNSS engine off")
+                checked: page.engine.on === true
+                enabled: App.modem.ready
+                onToggled: (on) => Ui.guarded(on ? qsTr("Start GNSS") : qsTr("Stop GNSS"),
+                                              on ? qsTr("Start the GNSS engine (AT+QGPS=1)?") : qsTr("Stop the GNSS engine (AT+QGPSEND)?"),
+                                              "W", () => App.modem.setGnssEnabled(on))
+            }
+        }
+        Field { label: qsTr("NMEA output port"); value: page.engine.outport }
+        Field { label: qsTr("NMEA via AT"); value: page.engine.nmeasrc === "1" ? qsTr("enabled") : page.engine.nmeasrc === "0" ? qsTr("disabled") : undefined }
+        Field { label: qsTr("Constellations"); value: page.engine.gnssconfig; hint: qsTr("model-specific code, see AT+QGPSCFG=\"gnssconfig\"") }
+        Field { label: qsTr("Auto start"); value: page.engine.autogps === "1" ? qsTr("yes") : page.engine.autogps === "0" ? qsTr("no") : undefined }
+        Field { label: qsTr("GPS sentences"); value: page.engine.gpsnmeatype }
+        RowLayout {
+            spacing: 6
+            QButton {
+                text: qsTr("Cold start")
+                glyph: Icons.refresh
+                busy: App.modem.busyActions.indexOf("coldstart") >= 0
+                enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Cold start"), qsTr("Delete assistance data and restart the engine? The next fix measures a true cold-start TTFF."), "W", () => App.modem.gnssColdStart())
+            }
+            QButton {
+                text: page.engine.autogps === "1" ? qsTr("Disable auto start") : qsTr("Enable auto start")
+                enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Auto start"), qsTr("Change GNSS auto start at boot?"), "W",
+                                      () => App.modem.setGnssConfig("autogps", page.engine.autogps === "1" ? "0" : "1"))
+            }
+            QButton {
+                text: qsTr("NMEA to USB port")
+                enabled: App.modem.ready && page.engine.outport !== "usbnmea"
+                onClicked: Ui.guarded(qsTr("NMEA output"), qsTr("Send NMEA to the USB NMEA port (ttyUSB1)?"), "W",
+                                      () => App.modem.setGnssConfig("outport", "\"usbnmea\""))
+            }
+        }
+        QButton {
+            text: qsTr("Reconnect NMEA source")
+            compact: true
+            onClicked: App.gnss.restart()
+        }
+    }
+
+    Card {
+        title: qsTr("NMEA")
+        glyph: Icons.code
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Layout.preferredHeight: 300
+        fillBody: true
+        actions: [
+            QCombo {
+                id: nmeaFilter
+                implicitWidth: 120
+                items: [{ value: "", label: qsTr("All") }, { value: "GGA", label: "GGA" }, { value: "RMC", label: "RMC" },
+                        { value: "GSA", label: "GSA" }, { value: "GSV", label: "GSV" }, { value: "VTG", label: "VTG" }]
+                selectedValue: ""
+            },
+            QButton {
+                glyph: App.gnss.paused ? Icons.play : Icons.pause
+                compact: true
+                checked: App.gnss.paused
+                onClicked: App.gnss.paused = !App.gnss.paused
+            }
+        ]
+        ListView {
+            id: nmeaList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: nmeaFilter.currentValue ? App.gnss.nmeaLines.filter(l => l.substr(3, 3) === nmeaFilter.currentValue) : App.gnss.nmeaLines
+            onCountChanged: if (!App.gnss.paused) positionViewAtEnd()
+            delegate: Text {
+                required property string modelData
+                width: nmeaList.width
+                text: App.redactText(modelData)
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.bodySmall
+                color: modelData.indexOf("GSV") === 3 ? Theme.darkForeground : modelData.indexOf("GGA") === 3 || modelData.indexOf("RMC") === 3 ? Theme.foreground : Theme.lightForeground
+                elide: Text.ElideRight
+            }
+            C.ScrollBar.vertical: C.ScrollBar { }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Render every page against the simulator into screenshots/<page>.png.
+#   tools/screenshots.sh [build-dir] [extra qmodem args...]
+set -euo pipefail
+
+BUILD=${1:-build}
+shift || true
+OUT=screenshots
+mkdir -p "$OUT"
+
+"$BUILD/tools/sim/qmodem-sim" --info "$OUT/sim.info" --fix-delay 2 >/dev/null &
+SIM=$!
+trap 'kill $SIM 2>/dev/null || true' EXIT
+for _ in $(seq 50); do [[ -s $OUT/sim.info ]] && break; sleep 0.1; done
+# shellcheck disable=SC1090
+source <(sed 's/^/export /' "$OUT/sim.info")
+
+PAGES=${PAGES:-"overview radio sim data gnss terminal commands device setup settings"}
+for page in $PAGES; do
+  QT_QPA_PLATFORM=offscreen "$BUILD/src/app/qmodem" --no-system --at "$AT" --nmea "$NMEA" \
+    --page "$page" --size 1440x940 --screenshot "$OUT/$page.png" --screenshot-delay "${DELAY:-9000}" "$@" \
+    2> >(grep -v -E '^$' >&2) || echo "qmodem failed on $page" >&2
+  echo "$OUT/$page.png"
+done

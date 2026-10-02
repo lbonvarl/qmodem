@@ -1,0 +1,8 @@
+-- qmodem on Omarchy: optional window rule and keybinding.
+-- Append to ~/.config/hypr/bindings.lua (qmodem never edits your config).
+
+-- Open qmodem as a floating window, like Omarchy's other tool windows.
+o.window("qmodem", { tag = "+floating-window" })
+
+-- SUPER + ALT + M: focus qmodem, or launch it.
+o.bind("SUPER + ALT + M", "Modem workbench", { launch = "omarchy-launch-or-focus qmodem qmodem" })

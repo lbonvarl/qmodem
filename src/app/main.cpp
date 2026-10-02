@@ -1,0 +1,91 @@
+#include "AppContext.h"
+#include "LineChart.h"
+#include "SkyPlot.h"
+#include "Theme.h"
+#include "TileNetwork.h"
+#include "util/Settings.h"
+
+#include <QCommandLineParser>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTimer>
+
+int main(int argc, char *argv[])
+{
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("qmodem"));
+    QGuiApplication::setOrganizationName(QStringLiteral("qmodem"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(QMODEM_VERSION));
+    QGuiApplication::setDesktopFileName(QStringLiteral("qmodem"));
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("network-cellular")));
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    QCommandLineParser cli;
+    cli.setApplicationDescription(QStringLiteral("Modem workbench for the Quectel EC25"));
+    cli.addHelpOption();
+    cli.addVersionOption();
+    const QCommandLineOption atOpt(QStringLiteral("at"), QStringLiteral("AT port (skips discovery)."), QStringLiteral("device"));
+    const QCommandLineOption nmeaOpt(QStringLiteral("nmea"), QStringLiteral("NMEA port."), QStringLiteral("device"));
+    const QCommandLineOption replayOpt(QStringLiteral("replay"), QStringLiteral("Replay an NMEA log instead of the live GNSS port."), QStringLiteral("file"));
+    const QCommandLineOption noSystemOpt(QStringLiteral("no-system"), QStringLiteral("Do not talk to ModemManager/NetworkManager (simulator)."));
+    const QCommandLineOption pageOpt(QStringLiteral("page"), QStringLiteral("Page to open (overview, radio, sim, data, gnss, terminal, commands, device, setup, settings)."), QStringLiteral("name"));
+    const QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Use this Omarchy theme instead of the active one (not saved)."), QStringLiteral("name"));
+    const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the window and exit."), QStringLiteral("file"));
+    const QCommandLineOption delayOpt(QStringLiteral("screenshot-delay"), QStringLiteral("Delay before the screenshot (ms)."), QStringLiteral("ms"), QStringLiteral("4000"));
+    const QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("Window size WxH."), QStringLiteral("size"));
+    cli.addOptions({ atOpt, nmeaOpt, replayOpt, noSystemOpt, pageOpt, themeOpt, shotOpt, delayOpt, sizeOpt });
+    cli.process(app);
+
+    Settings settings;
+    Theme theme(&settings);
+    if (cli.isSet(themeOpt)) theme.setForcedTheme(cli.value(themeOpt));
+
+    AppOptions options;
+    options.atPort = cli.value(atOpt);
+    options.nmeaPort = cli.value(nmeaOpt);
+    options.replayNmea = cli.value(replayOpt);
+    options.noSystem = cli.isSet(noSystemOpt);
+    AppContext ctx(options, &theme, &settings);
+
+    qmlRegisterSingletonInstance("Qmodem.Core", 1, 0, "App", &ctx);
+    qmlRegisterSingletonInstance("Qmodem.Core", 1, 0, "Theme", &theme);
+    qmlRegisterType<LineChart>("Qmodem.Core", 1, 0, "LineChart");
+    qmlRegisterType<SkyPlot>("Qmodem.Core", 1, 0, "SkyPlot");
+
+    TileNetworkFactory tiles;
+    QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&tiles);
+    QVariantMap initial;
+    initial.insert(QStringLiteral("startPage"), cli.value(pageOpt));
+    if (cli.isSet(sizeOpt)) {
+        const QStringList wh = cli.value(sizeOpt).split(u'x');
+        if (wh.size() == 2) {
+            initial.insert(QStringLiteral("width"), wh.at(0).toInt());
+            initial.insert(QStringLiteral("height"), wh.at(1).toInt());
+        }
+    }
+    engine.setInitialProperties(initial);
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
+                     Qt::QueuedConnection);
+    engine.loadFromModule("Qmodem", "Main");
+    if (engine.rootObjects().isEmpty()) return 1;
+
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &ctx, &AppContext::shutdown);
+    ctx.start();
+
+    if (cli.isSet(shotOpt)) {
+        const QString file = cli.value(shotOpt);
+        QTimer::singleShot(cli.value(delayOpt).toInt(), &app, [&engine, file] {
+            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
+                const QImage image = window->grabWindow();
+                if (!image.save(file)) qWarning("qmodem: could not save screenshot to %s", qPrintable(file));
+            }
+            QCoreApplication::quit();
+        });
+    }
+    return app.exec();
+}

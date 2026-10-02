@@ -1,0 +1,242 @@
+// AtEngine against a pseudo terminal: the test plays the modem on the master side.
+
+#include "at/AtEngine.h"
+#include "ec25/Ec25Parsers.h"
+
+#include <QSocketNotifier>
+#include <QtTest>
+
+#include <fcntl.h>
+#include <pty.h>
+#include <termios.h>
+#include <unistd.h>
+
+class FakeModem : public QObject
+{
+    Q_OBJECT
+public:
+    FakeModem()
+    {
+        int slave = -1;
+        char name[128] = {};
+        if (::openpty(&m_master, &slave, name, nullptr, nullptr) == 0) {
+            termios tio{};
+            tcgetattr(slave, &tio);
+            cfmakeraw(&tio);
+            tcsetattr(slave, TCSANOW, &tio);
+            m_slaveFd = slave;
+            path = QString::fromLatin1(name);
+            fcntl(m_master, F_SETFL, fcntl(m_master, F_GETFL) | O_NONBLOCK);
+            auto *n = new QSocketNotifier(m_master, QSocketNotifier::Read, this);
+            connect(n, &QSocketNotifier::activated, this, &FakeModem::readable);
+        }
+    }
+    ~FakeModem() override
+    {
+        if (m_master >= 0) ::close(m_master);
+        if (m_slaveFd >= 0) ::close(m_slaveFd);
+    }
+
+    void write(const QByteArray &b)
+    {
+        if (::write(m_master, b.constData(), b.size()) < 0) { }
+    }
+
+    QString path;
+    QStringList received;
+    std::function<void(const QString &)> onCommand;
+
+private:
+    void readable()
+    {
+        char buf[512];
+        for (;;) {
+            const ssize_t n = ::read(m_master, buf, sizeof buf);
+            if (n <= 0) break;
+            m_rx.append(buf, n);
+        }
+        int cr;
+        while ((cr = m_rx.indexOf('\r')) >= 0) {
+            const QString cmd = QString::fromLatin1(m_rx.left(cr));
+            m_rx.remove(0, cr + 1);
+            received << cmd;
+            if (onCommand) onCommand(cmd);
+        }
+    }
+
+    int m_master = -1;
+    int m_slaveFd = -1;
+    QByteArray m_rx;
+};
+
+class TstAtEngine : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init()
+    {
+        modem = std::make_unique<FakeModem>();
+        QVERIFY(!modem->path.isEmpty());
+        engine = std::make_unique<AtEngine>();
+        // The engine resyncs with a bare "AT" right after opening.
+        modem->onCommand = [this](const QString &cmd) {
+            if (cmd == QLatin1String("AT")) modem->write("\r\nOK\r\n");
+            else if (handler) handler(cmd);
+        };
+        QString err;
+        QVERIFY2(engine->open(modem->path, true, &err), qPrintable(err));
+    }
+    void cleanup()
+    {
+        handler = nullptr;
+        engine.reset();
+        modem.reset();
+    }
+
+    void simpleCommand()
+    {
+        handler = [this](const QString &cmd) {
+            if (cmd == QLatin1String("AT+CSQ")) modem->write("\r\n+CSQ: 18,99\r\n\r\nOK\r\n");
+        };
+        AtResult result;
+        bool done = false;
+        engine->send(QStringLiteral("AT+CSQ"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(result.ok());
+        QCOMPARE(result.lines, QStringList({ "+CSQ: 18,99" }));
+    }
+
+    void echoIsIgnored()
+    {
+        handler = [this](const QString &cmd) {
+            modem->write(cmd.toLatin1() + "\r\r\nQuectel\r\nEC25\r\nRevision: EC25EFAR08A07M4G\r\n\r\nOK\r\n");
+        };
+        AtResult result;
+        bool done = false;
+        engine->send(QStringLiteral("ATI"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(result.lines.size(), 3);
+        QCOMPARE(result.lines.first(), QStringLiteral("Quectel"));
+    }
+
+    void cmeError()
+    {
+        handler = [this](const QString &) { modem->write("\r\n+CME ERROR: 516\r\n"); };
+        AtResult result;
+        bool done = false;
+        engine->send(QStringLiteral("AT+QGPSLOC=2"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(result.status, AtResult::Status::CmeError);
+        QCOMPARE(result.errorCode, 516);
+        QCOMPARE(result.errorText, QStringLiteral("GNSS: no fix yet"));
+        QCOMPARE(result.finalLine(), QStringLiteral("+CME ERROR: 516"));
+    }
+
+    void urcDuringCommand()
+    {
+        handler = [this](const QString &) {
+            modem->write("\r\n+CEREG: 5\r\n\r\n+COPS: 0,0,\"SFR Kigen\",7\r\n\r\nOK\r\n");
+        };
+        QSignalSpy urcs(engine.get(), &AtEngine::urc);
+        AtResult result;
+        bool done = false;
+        engine->send(QStringLiteral("AT+COPS?"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(result.lines, QStringList({ "+COPS: 0,0,\"SFR Kigen\",7" }));
+        QCOMPARE(urcs.count(), 1);
+        QCOMPARE(urcs.at(0).at(0).toString(), QStringLiteral("+CEREG: 5"));
+    }
+
+    void ownPrefixIsNotUrc()
+    {
+        handler = [this](const QString &) { modem->write("\r\n+CEREG: 0,5\r\n\r\nOK\r\n"); };
+        QSignalSpy urcs(engine.get(), &AtEngine::urc);
+        AtResult result;
+        bool done = false;
+        engine->send(QStringLiteral("AT+CEREG?"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(result.lines.size(), 1);
+        QCOMPARE(urcs.count(), 0);
+    }
+
+    void urcCompletedPing()
+    {
+        handler = [this](const QString &) {
+            modem->write("\r\nOK\r\n");
+            QTimer::singleShot(50, this, [this] { modem->write("\r\n+QPING: 0,\"8.8.8.8\",32,72,255\r\n"); });
+            QTimer::singleShot(100, this, [this] { modem->write("\r\n+QPING: 0,1,1,0,72,72,72\r\n"); });
+        };
+        AtRequest req;
+        req.command = QStringLiteral("AT+QPING=1,\"8.8.8.8\",4,1");
+        req.timeoutMs = 3000;
+        req.urcPrefix = QStringLiteral("+QPING");
+        req.urcDone = &Ec25Parsers::qpingComplete;
+        AtResult result;
+        bool done = false;
+        req.callback = [&](const AtResult &r) { result = r; done = true; };
+        engine->send(std::move(req));
+        QTRY_VERIFY(done);
+        QVERIFY(result.ok());
+        QCOMPARE(result.urcLines.size(), 2);
+        QCOMPARE(Ec25Parsers::qping(result.urcLines).value("received").toInt(), 1);
+    }
+
+    void timeoutThenResync()
+    {
+        handler = [this](const QString &cmd) {
+            if (cmd == QLatin1String("AT+SLOW")) return; // never answers
+            modem->write("\r\nOK\r\n");
+        };
+        AtResult first;
+        AtResult second;
+        int done = 0;
+        engine->send(QStringLiteral("AT+SLOW"), AtRequest::Poll, [&](const AtResult &r) { first = r; ++done; }, 300);
+        engine->send(QStringLiteral("AT+NEXT"), AtRequest::Poll, [&](const AtResult &r) { second = r; ++done; }, 1000);
+        QTRY_COMPARE(done, 2);
+        QCOMPARE(first.status, AtResult::Status::Timeout);
+        QVERIFY(second.ok());
+        // A resync "AT" was sent between the two commands.
+        const int slow = int(modem->received.indexOf(QStringLiteral("AT+SLOW")));
+        QCOMPARE(modem->received.value(slow + 1), QStringLiteral("AT"));
+        QCOMPARE(modem->received.value(slow + 2), QStringLiteral("AT+NEXT"));
+    }
+
+    void priorityOrder()
+    {
+        handler = [this](const QString &) { QTimer::singleShot(20, this, [this] { modem->write("\r\nOK\r\n"); }); };
+        QStringList order;
+        // First command occupies the line; the rest queue by priority.
+        engine->send(QStringLiteral("AT+BUSY"), AtRequest::Poll, [&](const AtResult &) { order << "busy"; });
+        QTRY_VERIFY(modem->received.contains(QStringLiteral("AT+BUSY")));
+        engine->send(QStringLiteral("AT+POLL"), AtRequest::Poll, [&](const AtResult &) { order << "poll"; });
+        engine->send(QStringLiteral("AT+USER"), AtRequest::Interactive, [&](const AtResult &) { order << "user"; });
+        QTRY_COMPARE(order.size(), 3);
+        QCOMPARE(order, QStringList({ "busy", "user", "poll" }));
+    }
+
+    void secretsAreMasked()
+    {
+        QCOMPARE(AtEngine::maskSecrets(QStringLiteral("AT+CPIN=\"1234\"")), QStringLiteral("AT+CPIN=\"****\""));
+        QCOMPARE(AtEngine::maskSecrets(QStringLiteral("AT+CPWD=\"SC\",\"1111\",\"2222\"")), QStringLiteral("AT+CPWD=\"****\",\"****\",\"****\""));
+        handler = [this](const QString &) { modem->write("\r\nOK\r\n"); };
+        QSignalSpy sent(engine.get(), &AtEngine::lineSent);
+        AtRequest req;
+        req.command = QStringLiteral("AT+CPIN=\"1234\"");
+        req.sensitive = true;
+        bool done = false;
+        req.callback = [&](const AtResult &r) { QCOMPARE(r.command, QStringLiteral("AT+CPIN=\"****\"")); done = true; };
+        engine->send(std::move(req));
+        QTRY_VERIFY(done);
+        QCOMPARE(sent.last().at(0).toString(), QStringLiteral("AT+CPIN=\"****\""));
+        QVERIFY(modem->received.contains(QStringLiteral("AT+CPIN=\"1234\"")));
+    }
+
+private:
+    std::unique_ptr<FakeModem> modem;
+    std::unique_ptr<AtEngine> engine;
+    std::function<void(const QString &)> handler;
+};
+
+QTEST_GUILESS_MAIN(TstAtEngine)
+#include "tst_atengine.moc"

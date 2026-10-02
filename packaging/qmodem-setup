@@ -1,0 +1,78 @@
+#!/bin/bash
+# qmodem privileged setup helper. Run through pkexec by qmodem's Setup page,
+# or by hand with sudo. Every action is fixed; nothing is taken from the
+# caller except the action name.
+set -euo pipefail
+
+RULE_PATH=/etc/udev/rules.d/78-qmodem.rules
+PACKAGED_RULE=/usr/lib/udev/rules.d/78-qmodem.rules
+
+die() { echo "qmodem-setup: $*" >&2; exit 1; }
+
+[[ $(id -u) -eq 0 ]] || die "must run as root (use pkexec or sudo)"
+
+write_rule() {
+  cat >"$RULE_PATH" <<'EOF'
+# qmodem: keep ModemManager off the Quectel EC25 ports qmodem drives itself.
+#   if01 (ttyUSB1) NMEA -> qmodem GNSS
+#   if02 (ttyUSB2) AT   -> qmodem AT engine
+# ModemManager keeps cdc-wdm0 (QMI) and if03 (ttyUSB3) for the data call.
+ACTION!="add|change|move|bind", GOTO="qmodem_end"
+SUBSYSTEM!="tty", GOTO="qmodem_end"
+SUBSYSTEMS=="usb", ATTRS{bInterfaceNumber}=="?*", ENV{.QMODEM_IFNUM}="$attr{bInterfaceNumber}"
+ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="0125", ENV{.QMODEM_IFNUM}=="01", ENV{ID_MM_PORT_IGNORE}="1"
+ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="0125", ENV{.QMODEM_IFNUM}=="02", ENV{ID_MM_PORT_IGNORE}="1"
+LABEL="qmodem_end"
+EOF
+  chmod 0644 "$RULE_PATH"
+}
+
+reload_udev() {
+  udevadm control --reload
+  udevadm trigger --action=change --subsystem-match=tty
+  udevadm settle --timeout=10 || true
+  # ModemManager only re-reads port tags when it probes the device again.
+  systemctl try-restart ModemManager.service || true
+}
+
+caller_user() {
+  local uid=${PKEXEC_UID:-${SUDO_UID:-}}
+  [[ -n $uid ]] || die "cannot determine the calling user"
+  getent passwd "$uid" | cut -d: -f1
+}
+
+case "${1:-}" in
+  install-rule)
+    if [[ -f $PACKAGED_RULE ]]; then
+      echo "packaged rule already installed at $PACKAGED_RULE"
+    else
+      write_rule
+      echo "installed $RULE_PATH"
+    fi
+    reload_udev
+    ;;
+  remove-rule)
+    rm -f "$RULE_PATH"
+    reload_udev
+    echo "removed $RULE_PATH"
+    ;;
+  enable-mm)
+    systemctl enable --now ModemManager.service
+    ;;
+  start-mm)
+    systemctl start ModemManager.service
+    ;;
+  stop-mm)
+    systemctl stop ModemManager.service
+    ;;
+  add-uucp)
+    user=$(caller_user)
+    [[ $user =~ ^[a-z_][a-z0-9_-]*$ ]] || die "unexpected user name"
+    usermod -aG uucp "$user"
+    echo "added $user to uucp (log out and back in to apply)"
+    ;;
+  *)
+    echo "usage: qmodem-setup {install-rule|remove-rule|enable-mm|start-mm|stop-mm|add-uucp}" >&2
+    exit 2
+    ;;
+esac

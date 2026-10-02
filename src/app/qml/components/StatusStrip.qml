@@ -1,0 +1,112 @@
+import QtQuick
+import QtQuick.Layouts
+import Qmodem
+import Qmodem.Core
+
+// Always-visible summary, styled like the Omarchy bar.
+Rectangle {
+    id: strip
+    readonly property var net: App.modem.network
+    readonly property var sig: App.modem.signal
+    readonly property var srv: App.modem.serving
+    readonly property var fix: App.gnss.fix
+
+    implicitHeight: Math.round(34 * Theme.scale)
+    color: Theme.background
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Theme.borderWidth
+        color: Theme.alpha(Theme.controlColor, Theme.normalBorderAlpha * 0.5)
+    }
+
+    component Item_: RowLayout {
+        property string glyph
+        property string text
+        property color tone: Theme.foreground
+        property bool muted: false
+        spacing: 6
+        Glyph { text: parent.glyph; color: parent.muted ? Theme.darkForeground : Theme.accent; font.pixelSize: Theme.bodySmall }
+        Label { text: parent.text; color: parent.muted ? Theme.darkForeground : parent.tone }
+    }
+    component Sep: Label { text: "·"; dim: true }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        spacing: 12
+
+        Item_ {
+            glyph: Icons.broadcast
+            text: Fmt.dash(strip.net.operator)
+            muted: !App.modem.ready
+        }
+        Sep {}
+        Item_ {
+            glyph: Icons.radio
+            text: {
+                const act = strip.net.cops ? strip.net.cops.actText : undefined
+                const band = strip.srv.band !== undefined ? " B" + strip.srv.band : ""
+                return Fmt.dash(act) + band
+            }
+            muted: !App.modem.ready
+        }
+        RowLayout {
+            spacing: 6
+            SignalBars { quality: strip.sig.quality !== undefined ? strip.sig.quality : 0; maxHeight: 12; barWidth: 3 }
+            Label {
+                text: strip.sig.rsrp !== undefined ? strip.sig.rsrp + " dBm" : "—"
+                color: Theme.quality(strip.sig.quality !== undefined ? strip.sig.quality : 0)
+            }
+        }
+        Sep {}
+        Item_ {
+            glyph: strip.net.roaming ? Icons.globe : Icons.check
+            text: strip.net.registered === undefined ? "—" : strip.net.registered ? (strip.net.roaming ? qsTr("roaming") : qsTr("home")) : qsTr("not registered")
+            tone: strip.net.registered ? Theme.foreground : Theme.red
+            muted: !App.modem.ready
+        }
+        Sep {}
+        Item_ {
+            glyph: Icons.data
+            text: App.nm.connected ? (App.nm.ip4.length ? App.redact("ip", App.nm.ip4[0]) : qsTr("connected"))
+                                   : App.systemIntegration ? Fmt.dash(App.nm.deviceState) : qsTr("no NM")
+            tone: App.nm.connected ? Theme.green : Theme.foreground
+            muted: !App.nm.connected
+        }
+        Sep {}
+        Item_ {
+            glyph: Icons.gnss
+            text: strip.fix.hasFix ? strip.fix.fixText + " · " + strip.fix.satsUsed + " sats"
+                                   : App.gnss.receiving ? qsTr("no fix · %1 in view").arg(App.gnss.satellitesInView) : qsTr("GNSS idle")
+            tone: strip.fix.hasFix ? Theme.green : Theme.foreground
+            muted: !App.gnss.receiving
+        }
+        Sep {}
+        Item_ {
+            glyph: Icons.thermometer
+            text: App.modem.health.maxTemp !== undefined ? App.modem.health.maxTemp + " °C" : "—"
+            tone: (App.modem.health.maxTemp || 0) > 70 ? Theme.red : Theme.foreground
+            muted: !App.modem.ready
+        }
+
+        Item { Layout.fillWidth: true }
+
+        Badge {
+            visible: App.settings.redact
+            text: qsTr("REDACTED")
+            tone: Theme.magenta
+        }
+        Badge {
+            visible: App.settings.readOnly
+            text: qsTr("READ-ONLY")
+            tone: Theme.yellow
+        }
+        Label {
+            text: App.modem.engine.queueLength > 1 ? qsTr("%1 queued").arg(App.modem.engine.queueLength) : ""
+            dim: true
+            font.pixelSize: Theme.caption
+        }
+    }
+}

@@ -1,0 +1,425 @@
+import QtQuick
+import QtQuick.Layouts
+import Qmodem
+import Qmodem.Core
+
+Page {
+    id: page
+    title: qsTr("Data")
+    subtitle: qsTr("Connection through NetworkManager + ModemManager, module contexts and diagnostics")
+    headerActions: [
+        QButton { text: qsTr("Refresh"); glyph: Icons.refresh; onClicked: { App.nm.refresh(); App.mm.refresh(); App.modem.refresh("packet") } }
+    ]
+
+    property string editUuid: ""
+    readonly property var editing: {
+        for (const p of App.nm.profiles) if (p.uuid === editUuid) return p
+        return null
+    }
+    readonly property var diag: App.modem.diagnostics
+
+    function loadEditor(p) {
+        editUuid = p ? p.uuid : ""
+        pName.text = p ? p.name : "qmodem"
+        pApn.text = p ? (p.apn || "") : (App.modem.packet.qicsgp ? App.modem.packet.qicsgp.apn : "internet")
+        pUser.text = p ? (p.username || "") : ""
+        pPass.text = ""
+        pIp.selectedValue = p ? p.ipType : "ipv4v6"
+        pMetric.text = p && p.routeMetric >= 0 ? String(p.routeMetric) : "700"
+        pAuto.checked = p ? p.autoconnect : false
+        pHome.checked = p ? p.homeOnly : false
+    }
+    function editorValues() {
+        const v = {
+            name: pName.text, apn: pApn.text, username: pUser.text,
+            ipType: pIp.currentValue, routeMetric: parseInt(pMetric.text) || 700,
+            autoconnect: pAuto.checked, homeOnly: pHome.checked
+        }
+        if (pPass.text.length) v.password = pPass.text
+        return v
+    }
+    Component.onCompleted: loadEditor(App.nm.profiles.length ? App.nm.profiles[0] : null)
+    Connections {
+        target: App.nm
+        function onChanged() { if (page.editUuid === "" && App.nm.profiles.length && pName.text === "qmodem" && !pApn.activeFocus) page.loadEditor(App.nm.profiles[0]) }
+    }
+
+    Card {
+        title: qsTr("Connection")
+        glyph: Icons.link
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+
+        Label {
+            visible: !App.systemIntegration
+            text: qsTr("System integration is disabled (--no-system). NetworkManager and ModemManager are not used.")
+            color: Theme.yellow
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        Field {
+            label: qsTr("NetworkManager")
+            value: App.nm.available ? qsTr("running") : qsTr("not available")
+            valueColor: App.nm.available ? Theme.green : Theme.red
+        }
+        RowLayout {
+            spacing: 8
+            Layout.fillWidth: true
+            Label { text: qsTr("Mobile radio"); dim: true; font.pixelSize: Theme.bodySmall; Layout.preferredWidth: Math.round(132 * Theme.scale) }
+            QToggle {
+                checked: App.nm.wwanEnabled
+                enabled: App.nm.available
+                onToggled: (on) => App.nm.setWwanEnabled(on)
+            }
+            Label { text: App.nm.wwanEnabled ? qsTr("WWAN enabled") : qsTr("WWAN disabled"); dim: true }
+        }
+        Field { label: qsTr("Modem device"); value: App.nm.device.length ? App.nm.device : qsTr("none (ModemManager must run)") }
+        Field { label: qsTr("State"); value: App.nm.deviceState; valueColor: App.nm.connected ? Theme.green : Theme.foreground }
+        Field { label: qsTr("Active profile"); value: App.nm.activeConnection }
+        Field { label: qsTr("Interface"); value: App.nm.ipInterface }
+        Field { label: qsTr("IPv4"); value: App.nm.ip4.length ? App.redact("ip", App.nm.ip4.join(", ")) : undefined }
+        Field { label: qsTr("Gateway"); value: App.nm.gateway }
+        Field { label: qsTr("DNS"); value: App.nm.dns.length ? App.nm.dns.join(", ") : undefined; wrap: true }
+        Field { label: qsTr("IPv6"); value: App.nm.ip6.length ? App.redact("ip", App.nm.ip6.join(", ")) : undefined; wrap: true }
+
+        RowLayout {
+            spacing: 6
+            QCombo {
+                id: connectProfile
+                Layout.fillWidth: true
+                items: App.nm.profiles.map(p => ({ value: p.uuid, label: p.name + " · " + (p.apn || "?") }))
+                selectedValue: App.settings.preferredProfile.length ? App.settings.preferredProfile : (App.nm.profiles.length ? App.nm.profiles[0].uuid : "")
+                onPicked: (v) => App.settings.preferredProfile = v
+            }
+            QButton {
+                text: App.nm.connected ? qsTr("Disconnect") : qsTr("Connect")
+                glyph: App.nm.connected ? Icons.unlink : Icons.link
+                primary: !App.nm.connected
+                busy: App.nm.busy
+                enabled: App.nm.available && App.nm.device.length > 0 && (App.nm.connected || connectProfile.currentValue !== undefined)
+                onClicked: App.nm.connected ? App.nm.disconnectDevice() : App.nm.connectProfile(connectProfile.currentValue)
+            }
+        }
+        Label {
+            visible: (App.nm.lastError || "").length > 0
+            text: App.nm.lastError
+            color: Theme.red
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.controlColor, 0.15) }
+
+        Field {
+            visible: App.systemIntegration
+            label: qsTr("ModemManager")
+            value: !App.mm.installed ? qsTr("not installed") : App.mm.running ? (App.mm.state || qsTr("running")) : qsTr("stopped")
+            valueColor: App.mm.running ? Theme.green : Theme.yellow
+        }
+        Field { visible: App.systemIntegration; label: qsTr("Power state"); value: App.mm.powerState }
+        Field { visible: App.systemIntegration; label: qsTr("Primary port"); value: App.mm.primaryPort }
+        Field {
+            visible: App.systemIntegration
+            label: qsTr("Port conflicts")
+            value: App.mm.conflicts.length ? App.mm.conflicts.join(", ") : qsTr("none")
+            valueColor: App.mm.conflicts.length ? Theme.red : Theme.green
+        }
+        RowLayout {
+            spacing: 6
+            QButton {
+                visible: App.mm.installed && !App.mm.running
+                text: qsTr("Start ModemManager")
+                primary: true
+                busy: App.system.busy
+                onClicked: App.system.runHelper("enable-mm")
+            }
+            QButton {
+                visible: App.mm.running && App.mm.hasModem
+                text: App.mm.state === "disabled" ? qsTr("Enable modem") : qsTr("Disable modem")
+                onClicked: App.mm.setEnabled(App.mm.state === "disabled")
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Profiles")
+        glyph: Icons.list
+        subtitle: qsTr("NetworkManager gsm connections")
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        actions: [
+            QButton { text: qsTr("New"); glyph: Icons.plus; compact: true; onClicked: page.loadEditor(null) }
+        ]
+
+        Repeater {
+            model: App.nm.profiles
+            Rectangle {
+                required property var modelData
+                Layout.fillWidth: true
+                implicitHeight: profRow.implicitHeight + 10
+                color: modelData.uuid === page.editUuid ? Theme.alpha(Theme.controlColor, Theme.selectedFillAlpha)
+                     : profMouse.containsMouse ? Theme.alpha(Theme.controlColor, Theme.hoverFillAlpha) : "transparent"
+                RowLayout {
+                    id: profRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    spacing: 8
+                    Dot { tone: modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.3) }
+                    Label { text: modelData.name; Layout.fillWidth: true }
+                    Label { text: Fmt.dash(modelData.apn); dim: true }
+                    Badge { visible: modelData.autoconnect; text: qsTr("auto"); tone: Theme.cyan }
+                    Label { text: modelData.routeMetric >= 0 ? qsTr("metric %1").arg(modelData.routeMetric) : ""; dim: true; font.pixelSize: Theme.caption }
+                }
+                MouseArea { id: profMouse; anchors.fill: parent; hoverEnabled: true; onClicked: page.loadEditor(modelData) }
+            }
+        }
+        Label {
+            visible: App.nm.profiles.length === 0
+            text: qsTr("No gsm profile yet — fill in the form below and create one.")
+            dim: true
+        }
+
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.controlColor, 0.15) }
+
+        GridLayout {
+            columns: 2
+            columnSpacing: 8
+            rowSpacing: 6
+            Layout.fillWidth: true
+            Label { text: qsTr("Name"); dim: true }
+            QField { id: pName; Layout.fillWidth: true }
+            Label { text: qsTr("APN"); dim: true }
+            QField { id: pApn; Layout.fillWidth: true; placeholderText: "internet" }
+            Label { text: qsTr("Username"); dim: true }
+            QField { id: pUser; Layout.fillWidth: true; placeholderText: qsTr("usually empty") }
+            Label { text: qsTr("Password"); dim: true }
+            QField { id: pPass; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: page.editing ? qsTr("unchanged") : qsTr("usually empty") }
+            Label { text: qsTr("IP type"); dim: true }
+            QCombo {
+                id: pIp
+                Layout.fillWidth: true
+                items: [{ value: "ipv4v6", label: "IPv4 + IPv6" }, { value: "ipv4", label: "IPv4 only" }, { value: "ipv6", label: "IPv6 only" }]
+                selectedValue: "ipv4v6"
+            }
+            Label { text: qsTr("Route metric"); dim: true }
+            QField { id: pMetric; Layout.fillWidth: true; text: "700"; validator: IntValidator { bottom: 0; top: 100000 } }
+        }
+        QToggle {
+            id: pAuto
+            text: qsTr("Connect automatically")
+            hint: qsTr("NetworkManager brings the link up whenever the modem is available.")
+            onToggled: (on) => checked = on
+        }
+        QToggle {
+            id: pHome
+            text: qsTr("Home network only")
+            hint: qsTr("Refuse to connect while roaming.")
+            onToggled: (on) => checked = on
+        }
+        Label {
+            text: qsTr("A metric above Wi-Fi (600) keeps cellular as a fallback; lower it to prefer cellular.")
+            dim: true
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        RowLayout {
+            spacing: 6
+            QButton {
+                text: page.editing ? qsTr("Save changes") : qsTr("Create profile")
+                glyph: Icons.save
+                primary: true
+                busy: App.nm.busy
+                enabled: App.nm.available && pName.text.length > 0
+                onClicked: {
+                    if (page.editing) App.nm.updateProfile(page.editUuid, page.editorValues())
+                    else App.nm.createProfile(page.editorValues())
+                }
+            }
+            QButton {
+                visible: page.editing !== null
+                text: qsTr("Delete")
+                glyph: Icons.trash
+                danger: true
+                onClicked: Ui.confirm(qsTr("Delete profile"), qsTr("Delete the NetworkManager profile \"%1\"?").arg(pName.text), "!",
+                                      () => { App.nm.deleteProfile(page.editUuid); page.loadEditor(null) })
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Traffic")
+        glyph: Icons.bars
+        subtitle: App.net.interfaceName
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Field { label: qsTr("Download"); value: App.net.present ? Fmt.rate(App.net.rxRate) : undefined; valueColor: Theme.green }
+        Field { label: qsTr("Upload"); value: App.net.present ? Fmt.rate(App.net.txRate) : undefined; valueColor: Theme.accent }
+        Field { label: qsTr("Host totals"); value: App.net.present ? "↓ " + Fmt.bytes(App.net.rxBytes) + "   ↑ " + Fmt.bytes(App.net.txBytes) : undefined }
+        LineChart {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 120
+            series: [App.net.rxSeries, App.net.txSeries]
+            colors: [Theme.green, Theme.accent]
+            autoRange: true
+            minY: 0
+            maxY: 1000
+            windowSeconds: 600
+            fill: true
+            gridColor: Theme.alpha(Theme.controlColor, 0.12)
+            textColor: Theme.darkForeground
+            fontFamily: Theme.fontFamily
+            fontPixelSize: Theme.caption
+            unit: "B/s · 10 min"
+        }
+        RowLayout {
+            spacing: 8
+            Field {
+                label: qsTr("Module counters")
+                value: App.modem.packet.counters ? "↑ " + Fmt.bytes(App.modem.packet.counters.sent) + "   ↓ " + Fmt.bytes(App.modem.packet.counters.received) : undefined
+            }
+            QButton {
+                text: qsTr("Reset")
+                compact: true
+                enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Reset counters"), qsTr("Reset the module's data counters (AT+QGDCNT=0)?"), "W", () => App.modem.resetCounters())
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Module contexts")
+        glyph: Icons.server
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        DataTable {
+            Layout.fillWidth: true
+            rows: App.modem.packet.contexts || []
+            emptyText: qsTr("No PDP context defined.")
+            columns: [
+                { title: "CID", width: 0.08, key: "cid" },
+                { title: qsTr("TYPE"), width: 0.14, key: "type" },
+                { title: "APN", width: 0.2, key: "apn" },
+                { title: qsTr("STATE"), width: 0.13, format: r => r.active ? qsTr("active") : qsTr("inactive"), color: r => r.active ? Theme.green : Theme.darkForeground },
+                { title: qsTr("ADDRESS"), width: 0.25, format: r => r.addresses && r.addresses.length ? App.redact("ip", r.addresses.join(" ")) : "—" },
+                { title: "DNS", width: 0.2, format: r => r.dynamic ? Fmt.dash(r.dynamic.dns1) : "—" }
+            ]
+        }
+        Field {
+            label: qsTr("TCP/IP context 1")
+            value: App.modem.packet.qicsgp ? App.modem.packet.qicsgp.typeText + " · " + App.modem.packet.qicsgp.apn + " · " + App.modem.packet.qicsgp.authText : undefined
+        }
+        Label {
+            text: qsTr("The data link itself is set up by NetworkManager. Changing a context here only edits the module's stored PDP definition.")
+            dim: true
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        RowLayout {
+            spacing: 6
+            QField { id: ctxApn; placeholderText: "APN"; Layout.fillWidth: true }
+            QCombo {
+                id: ctxType
+                Layout.preferredWidth: 130
+                items: [{ value: "IPV4V6", label: "IPv4v6" }, { value: "IP", label: "IPv4" }, { value: "IPV6", label: "IPv6" }]
+                selectedValue: "IPV4V6"
+            }
+            QButton {
+                text: qsTr("Define CID 1")
+                enabled: App.modem.ready && ctxApn.text.length > 0
+                onClicked: Ui.guarded(qsTr("Define PDP context"), qsTr("Set context 1 to %1 / %2?").arg(ctxType.currentValue).arg(ctxApn.text),
+                                      "W", () => App.modem.defineContext(1, ctxType.currentValue, ctxApn.text))
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Diagnostics")
+        glyph: Icons.tachometer
+        subtitle: qsTr("run from the module itself")
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+
+        RowLayout {
+            spacing: 6
+            QField { id: pingHost; text: "8.8.8.8"; Layout.fillWidth: true }
+            QCombo {
+                id: pingCount
+                Layout.preferredWidth: 90
+                items: [{ value: 4, label: "4×" }, { value: 1, label: "1×" }, { value: 10, label: "10×" }]
+                selectedValue: 4
+            }
+            QButton {
+                text: qsTr("Ping")
+                primary: true
+                busy: App.modem.busyActions.indexOf("ping") >= 0
+                enabled: App.modem.ready && pingHost.text.length > 0
+                onClicked: App.modem.ping(pingHost.text, pingCount.currentValue)
+            }
+        }
+        ColumnLayout {
+            visible: page.diag.ping !== undefined
+            spacing: 2
+            Layout.fillWidth: true
+            Repeater {
+                model: page.diag.ping ? page.diag.ping.replies : []
+                Label {
+                    required property var modelData
+                    required property int index
+                    text: qsTr("reply %1 from %2: %3 ms, ttl %4").arg(index + 1).arg(modelData.ip).arg(modelData.timeMs).arg(modelData.ttl)
+                    font.pixelSize: Theme.bodySmall
+                    color: modelData.result === 0 ? Theme.foreground : Theme.red
+                }
+            }
+            Label {
+                text: page.diag.ping
+                      ? (page.diag.ping.sent !== undefined
+                         ? qsTr("%1 sent, %2 received, %3 lost · min %4 / avg %5 / max %6 ms").arg(page.diag.ping.sent).arg(page.diag.ping.received).arg(page.diag.ping.lost).arg(page.diag.ping.min).arg(page.diag.ping.avg).arg(page.diag.ping.max)
+                         : (page.diag.ping.error || qsTr("error %1").arg(page.diag.ping.result)))
+                      : ""
+                color: page.diag.ping && page.diag.ping.lost === 0 ? Theme.green : Theme.yellow
+                font.pixelSize: Theme.bodySmall
+            }
+        }
+
+        RowLayout {
+            spacing: 6
+            QField { id: dnsHost; text: "example.com"; Layout.fillWidth: true }
+            QButton {
+                text: qsTr("Resolve")
+                busy: App.modem.busyActions.indexOf("dns") >= 0
+                enabled: App.modem.ready && dnsHost.text.length > 0
+                onClicked: App.modem.dnsLookup(dnsHost.text)
+            }
+        }
+        Label {
+            visible: page.diag.dns !== undefined
+            text: page.diag.dns ? (page.diag.dns.ok ? page.diag.dns.addresses.join("  ") + "  (ttl " + page.diag.dns.ttl + " s)" : Fmt.dash(page.diag.dns.errorText)) : ""
+            color: page.diag.dns && page.diag.dns.ok ? Theme.green : Theme.red
+            font.pixelSize: Theme.bodySmall
+            wrapMode: Text.WrapAnywhere
+            Layout.fillWidth: true
+        }
+
+        RowLayout {
+            spacing: 6
+            QField { id: ntpServer; text: "pool.ntp.org"; Layout.fillWidth: true }
+            QButton {
+                text: qsTr("Sync clock")
+                busy: App.modem.busyActions.indexOf("ntp") >= 0
+                enabled: App.modem.ready && ntpServer.text.length > 0
+                onClicked: Ui.guarded(qsTr("NTP sync"), qsTr("Set the module clock from %1?").arg(ntpServer.text), "W", () => App.modem.ntpSync(ntpServer.text))
+            }
+        }
+        Label {
+            visible: page.diag.ntp !== undefined
+            text: page.diag.ntp ? (page.diag.ntp.ok ? qsTr("clock set to %1").arg(page.diag.ntp.time) : qsTr("NTP error %1").arg(page.diag.ntp.error)) : ""
+            color: page.diag.ntp && page.diag.ntp.ok ? Theme.green : Theme.red
+            font.pixelSize: Theme.bodySmall
+        }
+    }
+}
