@@ -23,6 +23,18 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure
+      - name: Installed binary smoke test
+        # The installed app must find its QML module inside the binary,
+        # not in the build tree.
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          DESTDIR=$PWD/stage cmake --install build
+          cd /
+          "$GITHUB_WORKSPACE/stage/usr/local/bin/qmodem" --no-system --at /dev/null-qmodem \
+            --screenshot /tmp/installed.png --screenshot-delay 2000
+          test -s /tmp/installed.png
       - name: Screenshot smoke test
         env:
           QT_QPA_PLATFORM: offscreen

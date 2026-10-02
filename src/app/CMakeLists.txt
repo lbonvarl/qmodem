@@ -24,7 +24,6 @@ qt_add_qml_module(qmodem
     URI Qmodem
     VERSION 1.0
     QML_FILES ${QMODEM_QML_FILES}
-    NO_RESOURCE_TARGET_PATH
 )
 
 qt_add_shaders(qmodem "qmodem_shaders"
