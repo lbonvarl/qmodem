@@ -1,6 +1,7 @@
 #include "device/Discovery.h"
 #include "system/ModemManagerClient.h"
 #include "system/NetworkManagerClient.h"
+#include "system/SystemStatus.h"
 
 #include <QDir>
 #include <QTemporaryDir>
@@ -89,8 +90,9 @@ private slots:
         QDir().mkpath(qmi + "/usbmisc/cdc-wdm0");
         QDir().mkpath(qmi + "/net/wwp0s29u1u5i4");
 
-        const ModemPorts p = Discovery::findEc25(root.path());
+        const ModemPorts p = Discovery::find(root.path());
         QVERIFY(p.found);
+        QCOMPARE(p.profileId, QStringLiteral("quectel-ec25"));
         QCOMPARE(p.product, QStringLiteral("EC25-E"));
         QCOMPARE(p.dm, QStringLiteral("/dev/ttyUSB0"));
         QCOMPARE(p.nmea, QStringLiteral("/dev/ttyUSB1"));
@@ -98,6 +100,94 @@ private slots:
         QCOMPARE(p.modem, QStringLiteral("/dev/ttyUSB3"));
         QCOMPARE(p.qmi, QStringLiteral("/dev/cdc-wdm0"));
         QCOMPARE(p.netdev, QStringLiteral("wwp0s29u1u5i4"));
+    }
+
+    void discoveryWp76FromFakeSysfs()
+    {
+        // Sierra WP7607 (qcserial): if00 DM, if02 NMEA, if03 AT, if08 QMI,
+        // if13 (0x13 = 19) ECM to the module's Linux.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dev = root.filePath(QStringLiteral("2-1.5"));
+        auto write = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        };
+        write(dev + "/idVendor", "1199\n");
+        write(dev + "/idProduct", "68c0\n");
+        write(dev + "/manufacturer", "Sierra Wireless, Incorporated\n");
+        write(dev + "/product", "Sierra Wireless WP7607\n");
+        const QList<QPair<QString, QString>> ttys = { { "00", "ttyUSB0" }, { "02", "ttyUSB1" }, { "03", "ttyUSB2" } };
+        for (const auto &t : ttys) {
+            const QString iface = dev + QStringLiteral("/2-1.5:1.%1").arg(t.first.toInt(nullptr, 16));
+            write(iface + "/bInterfaceNumber", t.first.toLatin1() + "\n");
+            QDir().mkpath(iface + "/" + t.second);
+        }
+        const QString qmi = dev + QStringLiteral("/2-1.5:1.8");
+        write(qmi + "/bInterfaceNumber", "08\n");
+        QDir().mkpath(qmi + "/usbmisc/cdc-wdm0");
+        QDir().mkpath(qmi + "/net/wwp0s29u1u5i8");
+        const QString ecm = dev + QStringLiteral("/2-1.5:1.19");
+        write(ecm + "/bInterfaceNumber", "13\n");
+        QDir().mkpath(ecm + "/net/enp0s29u1u5i19");
+
+        const ModemPorts p = Discovery::find(root.path());
+        QVERIFY(p.found);
+        QCOMPARE(p.profileId, QStringLiteral("sierra-wp76"));
+        QCOMPARE(p.dm, QStringLiteral("/dev/ttyUSB0"));
+        QCOMPARE(p.nmea, QStringLiteral("/dev/ttyUSB1"));
+        QCOMPARE(p.at, QStringLiteral("/dev/ttyUSB2"));
+        QVERIFY(p.modem.isEmpty());
+        QCOMPARE(p.qmi, QStringLiteral("/dev/cdc-wdm0"));
+        QCOMPARE(p.netdev, QStringLiteral("wwp0s29u1u5i8"));
+        QCOMPARE(p.ecm, QStringLiteral("enp0s29u1u5i19"));
+    }
+
+    void portRuleMatchesProfilesAndHelper()
+    {
+        QFile rule(QStringLiteral(QMODEM_SOURCE_DIR "/packaging/78-qmodem.rules"));
+        QVERIFY(rule.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(rule.readAll());
+        // Every bundled profile with USB ids has its AT and NMEA interfaces ignored.
+        for (const ModemProfile &p : ModemProfiles::all()) {
+            for (const ModemProfile::UsbId &u : p.usb) {
+                QVERIFY2(SystemStatus::ruleTextCovers(text, u.vid, u.pid), qPrintable(p.id));
+                for (const char *role : { "at", "nmea" }) {
+                    const int n = p.interfaceFor(QLatin1String(role));
+                    if (n < 0) continue;
+                    const QString line = QStringLiteral("ATTRS{idVendor}==\"%1\", ATTRS{idProduct}==\"%2\", ENV{.QMODEM_IFNUM}==\"%3\"")
+                                             .arg(u.vid, u.pid).arg(n, 2, 16, QLatin1Char('0'));
+                    QVERIFY2(text.contains(line), qPrintable(p.id + u' ' + QLatin1String(role)));
+                }
+            }
+        }
+        QVERIFY(!SystemStatus::ruleTextCovers(text, QStringLiteral("046d"), QStringLiteral("c52b")));
+        QVERIFY(!SystemStatus::ruleTextCovers(QStringLiteral("# ATTRS{idVendor}==\"1199\", ATTRS{idProduct}==\"68c0\""),
+                                              QStringLiteral("1199"), QStringLiteral("68c0")));
+
+        // The helper writes the very same rule.
+        QFile helper(QStringLiteral(QMODEM_SOURCE_DIR "/packaging/qmodem-setup"));
+        QVERIFY(helper.open(QIODevice::ReadOnly));
+        const QString h = QString::fromUtf8(helper.readAll());
+        const qsizetype start = h.indexOf(QLatin1String("cat <<'EOF'\n"));
+        const qsizetype end = h.indexOf(QLatin1String("\nEOF\n"), start);
+        QVERIFY(start > 0 && end > start);
+        QCOMPARE(h.mid(start + 12, end - start - 11), text);
+    }
+
+    void discoveryIgnoresUnknownDevices()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dev = root.filePath(QStringLiteral("3-1"));
+        QDir().mkpath(dev);
+        QFile f(dev + "/idVendor");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("046d\n");
+        f.close();
+        QVERIFY(!Discovery::find(root.path()).found);
     }
 };
 

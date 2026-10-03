@@ -79,12 +79,12 @@ private slots:
         QVERIFY(q.value("roaming").toBool());
         QVERIFY(q.value("registered").toBool());
 
-        q = P::creg(QStringLiteral("+CEREG: 2,1,\"C1C5\",\"9B60201\",7"), true);
-        QCOMPARE(q.value("lacHex").toString(), QStringLiteral("C1C5"));
-        QCOMPARE(q.value("ci").toInt(), 0x9B60201);
+        q = P::creg(QStringLiteral("+CEREG: 2,1,\"1A2B\",\"1A2B301\",7"), true);
+        QCOMPARE(q.value("lacHex").toString(), QStringLiteral("1A2B"));
+        QCOMPARE(q.value("ci").toInt(), 0x1A2B301);
         QCOMPARE(q.value("actText").toString(), QStringLiteral("LTE"));
 
-        const QVariantMap urc = P::creg(QStringLiteral("+CEREG: 5,\"C1C5\",\"9B60201\",7"), false);
+        const QVariantMap urc = P::creg(QStringLiteral("+CEREG: 5,\"1A2B\",\"1A2B301\",7"), false);
         QCOMPARE(urc.value("stat").toInt(), 5);
         QVERIFY(!urc.contains("n"));
         QCOMPARE(P::creg(QStringLiteral("+CEREG: 2"), false).value("statText").toString(), QStringLiteral("Searching"));
@@ -130,19 +130,19 @@ private slots:
     void servingCell()
     {
         // Captured on hardware.
-        const QVariantMap s = P::qengServing({ "+QENG: \"servingcell\",\"NOCONN\",\"LTE\",\"FDD\",208,10,9B60201,114,2825,7,4,4,C1C5,-110,-13,-78,0,19" });
+        const QVariantMap s = P::qengServing({ "+QENG: \"servingcell\",\"NOCONN\",\"LTE\",\"FDD\",208,10,1A2B301,114,2825,7,4,4,1A2B,-110,-13,-78,0,19" });
         QCOMPARE(s.value("state").toString(), QStringLiteral("NOCONN"));
         QCOMPARE(s.value("rat").toString(), QStringLiteral("LTE"));
         QCOMPARE(s.value("mcc").toInt(), 208);
         QCOMPARE(s.value("mnc").toInt(), 10);
-        QCOMPARE(s.value("ciHex").toString(), QStringLiteral("9B60201"));
-        QCOMPARE(s.value("enbId").toInt(), 636418);
+        QCOMPARE(s.value("ciHex").toString(), QStringLiteral("1A2B301"));
+        QCOMPARE(s.value("enbId").toInt(), 0x1A2B3);
         QCOMPARE(s.value("sector").toInt(), 1);
         QCOMPARE(s.value("pci").toInt(), 114);
         QCOMPARE(s.value("earfcn").toInt(), 2825);
         QCOMPARE(s.value("band").toInt(), 7);
         QCOMPARE(s.value("dlBwMHz").toDouble(), 15.0);
-        QCOMPARE(s.value("tac").toInt(), 0xC1C5);
+        QCOMPARE(s.value("tac").toInt(), 0x1A2B);
         QCOMPARE(s.value("rsrp").toInt(), -110);
         QCOMPARE(s.value("rsrq").toInt(), -13);
         QCOMPARE(s.value("rssi").toInt(), -78);

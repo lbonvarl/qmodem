@@ -150,7 +150,7 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Version"); value: "qmodem " + App.version }
-        Field { label: qsTr("State directory"); value: App.stateDirectory(); wrap: true }
+        Field { label: qsTr("State directory"); value: App.displayPath(App.stateDirectory()); wrap: true }
         Field { label: qsTr("Setup helper"); value: App.system.helperPath.length ? App.system.helperPath : qsTr("not found"); wrap: true }
         Field { label: qsTr("Commands in library"); value: App.library.commands.length }
         Label {

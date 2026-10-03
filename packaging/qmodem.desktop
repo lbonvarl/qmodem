@@ -2,10 +2,10 @@
 Type=Application
 Name=qmodem
 GenericName=Modem workbench
-Comment=Quectel EC25 radio, SIM/eSIM, data connection, GNSS and AT terminal
+Comment=Cellular modem radio, SIM/eSIM, data connection, GNSS and AT terminal (Quectel EC25, Sierra WP76xx)
 Exec=qmodem
 Icon=network-cellular
 Terminal=false
 Categories=Network;System;Utility;
-Keywords=modem;LTE;cellular;wwan;GNSS;GPS;AT;Quectel;EC25;eSIM;
+Keywords=modem;LTE;cellular;wwan;GNSS;GPS;AT;Quectel;EC25;Sierra;WP7607;eSIM;
 StartupWMClass=qmodem

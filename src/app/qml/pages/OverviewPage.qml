@@ -82,8 +82,17 @@ Page {
             value: page.net.eps ? page.net.eps.statText : undefined
             valueColor: page.net.registered ? Theme.green : Theme.red
         }
-        Field { label: qsTr("Technology"); value: page.net.nwinfo ? page.net.nwinfo.act : undefined }
-        Field { label: qsTr("Band"); value: page.net.nwinfo ? page.net.nwinfo.band : undefined }
+        Field {
+            label: qsTr("Technology")
+            value: page.net.nwinfo ? page.net.nwinfo.act
+                 : App.modem.serving.rat ? App.modem.serving.rat + (App.modem.serving.duplex ? " " + App.modem.serving.duplex : "")
+                 : page.net.cops ? page.net.cops.actText : undefined
+        }
+        Field {
+            label: qsTr("Band")
+            value: page.net.nwinfo ? page.net.nwinfo.band
+                 : App.modem.serving.band !== undefined ? (App.modem.serving.rat === "LTE" ? "LTE BAND " : "") + App.modem.serving.band : undefined
+        }
         Field { label: qsTr("EARFCN"); value: page.srv.earfcn; unit: page.srv.dlMHz !== undefined ? "↓ " + Fmt.mhz(page.srv.dlMHz) : "" }
         Field { label: qsTr("Cell"); value: page.srv.enbId !== undefined ? App.redact("cell", "eNB " + page.srv.enbId + " / " + page.srv.sector) : undefined }
         Field { label: qsTr("PCI · TAC"); value: page.srv.pci !== undefined ? page.srv.pci + " · " + App.redact("cell", page.srv.tacHex) : undefined }
@@ -107,6 +116,7 @@ Page {
         Field { label: qsTr("Throughput"); value: App.net.present ? "↓ " + Fmt.rate(App.net.rxRate) + "   ↑ " + Fmt.rate(App.net.txRate) : undefined }
         Field {
             label: qsTr("Module counters")
+            visible: !!App.modem.capabilities.counters
             value: App.modem.packet.counters ? "↑ " + Fmt.bytes(App.modem.packet.counters.sent) + "   ↓ " + Fmt.bytes(App.modem.packet.counters.received) : undefined
         }
         RowLayout {
@@ -138,7 +148,7 @@ Page {
         Field { label: qsTr("State"); value: page.sim.state; valueColor: page.sim.ready ? Theme.green : Theme.red }
         Field { label: qsTr("ICCID"); value: App.redact("iccid", page.sim.iccid) }
         Field { label: qsTr("IMSI"); value: App.redact("imsi", page.sim.imsi) }
-        Field { label: qsTr("Provider (SPN)"); value: page.sim.spn }
+        Field { label: qsTr("Provider (SPN)"); value: page.sim.spn; visible: page.sim.spn !== undefined || !!App.modem.capabilities.simDetails }
         Field {
             label: qsTr("eUICC")
             value: App.modem.uicc.euicc === undefined ? qsTr("not read") : App.modem.uicc.euicc ? qsTr("yes") : qsTr("no")

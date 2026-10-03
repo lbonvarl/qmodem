@@ -33,6 +33,40 @@ private slots:
         QTest::newRow("unknown write") << "AT+FOO=1" << "W" << false;
         QTest::newRow("unknown test") << "AT+FOO=?" << "R" << false;
         QTest::newRow("lowercase") << "at+cfun=1,1" << "!" << true;
+        QTest::newRow("sierra band read") << "AT!BAND?" << "R" << true;
+        QTest::newRow("sierra band set") << "AT!BAND=09" << "W" << true;
+        QTest::newRow("sierra rat set") << "AT!SELRAT=06" << "W" << true;
+        QTest::newRow("sierra reset") << "AT!RESET" << "!" << true;
+        QTest::newRow("sierra usbcomp") << "AT!USBCOMP=1,1,0000010D" << "!" << true;
+        QTest::newRow("sierra unlock") << "AT!ENTERCND=\"A710\"" << "R" << true;
+        QTest::newRow("csim") << "AT+CSIM=10,\"0070000001\"" << "!" << true;
+    }
+
+    void vendorsAndSupport()
+    {
+        QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT!GSTATUS?")), QStringLiteral("sierra"));
+        QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT$QCRMCALL?")), QStringLiteral("qualcomm"));
+        QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("at+qeng=\"servingcell\"")), QStringLiteral("quectel"));
+        QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT+CEREG?")), QStringLiteral("3gpp"));
+        QCOMPARE(lib.entry(QStringLiteral("s.gstatus")).value("vendor").toString(), QStringLiteral("sierra"));
+        QCOMPARE(lib.entry(QStringLiteral("csub")).value("vendor").toString(), QStringLiteral("quectel")); // explicit
+        QCOMPARE(lib.entry(QStringLiteral("cereg")).value("support").toMap().value("sierra-wp76").toString(), QStringLiteral("verified"));
+        QCOMPARE(lib.entry(QStringLiteral("ccho")).value("support").toMap().value("sierra-wp76").toString(), QStringLiteral("unsupported"));
+        for (const QVariant &v : lib.commands()) {
+            const QVariantMap e = v.toMap();
+            QVERIFY2(!e.contains("ec25"), qPrintable(e.value("id").toString()));
+            QVERIFY2(!e.value("vendor").toString().isEmpty(), qPrintable(e.value("id").toString()));
+        }
+        for (const QVariant &v : lib.macros())
+            QVERIFY2(v.toMap().contains("modems"), qPrintable(v.toMap().value("id").toString()));
+
+        // v1.0 user files still load: "ec25" becomes support["quectel-ec25"].
+        CommandLibrary l;
+        QVERIFY(l.loadJson(R"({"commands":[{"id":"mine","area":"radio","template":"AT+QFOO","summary":"x","risk":"R","ec25":"verified"}]})"));
+        const QVariantMap e = l.entry(QStringLiteral("mine"));
+        QCOMPARE(e.value("support").toMap().value("quectel-ec25").toString(), QStringLiteral("verified"));
+        QCOMPARE(e.value("vendor").toString(), QStringLiteral("quectel"));
+        QVERIFY(!e.contains("ec25"));
     }
     void riskClassification()
     {

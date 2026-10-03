@@ -2,6 +2,72 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+Several modems, with recognition and per-modem customisation. Adds the Sierra Wireless WP76xx,
+validated on a WP7607 (`SWI9X07Y_02.37.06.05`, Legato 21.05) on a mangOH board.
+
+### Modem profiles and drivers
+- **Modem profiles** (`data/modems/*.json`): USB ids, an ATI model pattern, the interface number
+  of each port, the command sets, default quick commands and driver settings. Files in
+  `~/.config/qmodem/modems/` override a bundled profile key by key or add a modem that reuses a
+  driver. See `docs/MODEMS.md`.
+- **Recognition:** a forced profile (Device page or `--profile`), then the USB id (ATI breaks
+  ties), then the ATI model (port overrides, simulator), then a generic 3GPP fallback. Discovery
+  maps interfaces to ports from the profile.
+- **Drivers** fill a normalized state model, so pages work across modems: `quectel-ec25` (the
+  1.0 behaviour), `sierra-wp76` and `generic`. Each declares its capabilities and the commands
+  of each action; unsupported actions are refused with a message instead of being sent.
+
+### Sierra Wireless WP76xx
+- `AT!ENTERCND` at connection (password from the profile setting `cndPassword`).
+- Serving cell and signal from `AT!GSTATUS?` (RSRP per antenna, Tx power, EMM/RRC/PS state) and
+  `AT!LTEINFO?` (LTE intra/inter-frequency and WCDMA neighbours), RAT selection with the modes the
+  module lists (`AT!SELRAT`), band presets (`AT!BAND`) with revert, temperature and voltage with
+  their states, carrier PRI, SKU, hardware revision, USB composition, the ECM link to the
+  module's Linux.
+- SIM: PIN/PUK retries (`AT+CPINR`) and the EID straight from `AT+CCID`.
+- **eUICC over `AT+CSIM`** (the WP76 has no `AT+CCHO`/`AT+CGLA`): MANAGE CHANNEL, SELECT of the
+  ISD-R, channel number in the class byte, and only the channel the card returned is closed.
+- GNSS: session control (`AT!GPSTRACK`, `AT!GPSEND`, cold start with `AT!GPSCLRASSIST`), session
+  and last fix status, NMEA and XTRA settings, auto start.
+
+### Interface
+- Pages follow the modem's capabilities: band mask editor or preset picker, access technology
+  from the modem's modes, Quectel-only controls (scan order, roaming, service domain, cell lock,
+  URC port, module ping/DNS/NTP, counters) hidden on other modems, a GNSS engine card per driver.
+- **Device → Modem profile:** profile, how the modem was recognised, driver, source, eUICC
+  method; force a profile or reload the profile files.
+- **Commands:** entries carry a command set (`vendor`) and a status per modem (`support`). The
+  library shows the connected modem's sets, with a switch to show all. 30 new entries (Sierra
+  `!` commands, `AT+CPINR`, `AT+CCID`, `AT+CSCA?`) and Sierra and generic macros.
+- **Quick commands per modem**, starting from the profile's defaults. The 1.0 list is migrated
+  to the EC25.
+- Setup checks that the installed udev rule lists the connected modem (**Update rule**).
+
+### System
+- `78-qmodem.rules` also hands the WP76's NMEA (if02) and AT (if03) ports to qmodem.
+  ModemManager runs the WP76 over QMI. `qmodem-setup install-rule` removes an outdated copy in
+  `/etc` that would shadow a newer packaged rule.
+- `qmodemctl profiles`, `--profile`, and a driver-based `status` for every modem.
+- `qmodem-sim --model wp76`: a WP7607 replayed from recorded answers (`tools/sim/wp76.at`), with
+  live signal, band/RAT changes, GNSS session and eUICC channels.
+
+### Fixed
+- An explicit refresh while the same poll group was in flight was dropped, so a value written by
+  an action (bands, RAT mode) could show the old value until the next restart. The group now
+  runs once more.
+- `+CEREG` with the RAC field (`"tac","rac","ci"`) and unquoted `+CGPADDR` addresses are parsed;
+  zero addresses are no longer listed.
+- Change signals are emitted only when a value changes; event logging (registration, cell,
+  technology, SIM, PDP contexts) works for every modem.
+
+### Tests
+- `tst_sierra` (parsers, driver state from the transcript, actions, profile resolution, user
+  overrides, CSIM helpers), a WP76 end-to-end session, per-modem quick commands and their
+  migration, WP76 and unknown-device discovery, the udev rule against the profiles and the
+  helper. Real cell identifiers in fixtures replaced by test values.
+
 ## [1.0.0] — 2026-10-03
 
 First release: a standalone workbench for the Quectel EC25 in C++/Qt 6, styled after Omarchy.

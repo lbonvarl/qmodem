@@ -1,0 +1,8 @@
+{
+  "id": "generic-3gpp",
+  "driver": "generic",
+  "vendor": "Generic",
+  "name": "3GPP modem",
+  "library": [ "3gpp" ],
+  "quickCommands": [ "ATI", "AT+CSQ", "AT+COPS?", "AT+CEREG?", "AT+CPIN?", "AT+CIMI", "AT+CGDCONT?", "AT+CGPADDR", "AT+CCLK?" ]
+}

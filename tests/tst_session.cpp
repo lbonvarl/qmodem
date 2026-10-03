@@ -127,6 +127,125 @@ private slots:
         QVERIFY(settings.quickCommands().contains(QStringLiteral("ATI")));
     }
 
+    void wp76Session()
+    {
+        QProcess wp;
+        wp.setProgram(QStringLiteral(QMODEM_SIM_PATH));
+        wp.setArguments({ QStringLiteral("--model"), QStringLiteral("wp76"), QStringLiteral("--fix-delay"), QStringLiteral("1") });
+        wp.start();
+        QVERIFY(wp.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(wp.bytesAvailable() > 10, 3000);
+        QTest::qWait(100);
+        QString at, nmea;
+        for (const QString &line : QString::fromLatin1(wp.readAll()).split(u'\n', Qt::SkipEmptyParts)) {
+            if (line.startsWith(QLatin1String("AT="))) at = line.mid(3);
+            if (line.startsWith(QLatin1String("NMEA="))) nmea = line.mid(5);
+        }
+        QVERIFY(!at.isEmpty());
+
+        Settings settings;
+        settings.setReadOnly(true);
+        settings.setPollFastMs(1000);
+        ModemController modem(&settings);
+        QSignalSpy profileSpy(&modem, &ModemController::profileChanged);
+        modem.setPortOverrides(at, nmea);
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        // No USB ids behind a port override: recognised from ATI.
+        QCOMPARE(modem.profile().value("id").toString(), QStringLiteral("sierra-wp76"));
+        QCOMPARE(modem.profile().value("resolvedBy").toString(), QStringLiteral("model"));
+        QVERIFY(profileSpy.count() >= 1);
+        QCOMPARE(settings.activeModem(), QStringLiteral("sierra-wp76"));
+        QCOMPARE(modem.capabilities().value("bandEditor").toString(), QStringLiteral("presets"));
+
+        QTRY_COMPARE_WITH_TIMEOUT(modem.identity().value("model").toString(), QStringLiteral("WP7607"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("eid").toString(), QStringLiteral("89049032123451234512345678901235"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.serving().value("pci").toInt(), 114, 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.signal().contains("rsrpQuality"), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.rsrpSeries()->count() >= 2, 6000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("bandPresets").toList().size(), 8, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.capabilities().value("ratModes").toList().size(), 8, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.health().value("maxTemp").toInt() > 20, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().value("known").toBool(), 5000);
+
+        // eUICC over AT+CSIM (MANAGE CHANNEL + SELECT, channel in the CLA).
+        modem.readEuicc();
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.busyActions().contains(QStringLiteral("euicc")), 8000);
+        QCOMPARE(modem.uicc().value("error").toString(), QString());
+        QCOMPARE(modem.uicc().value("eid").toString(), QStringLiteral("89049032123451234512345678901235"));
+        QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
+        QVERIFY(modem.openChannels().isEmpty());
+
+        // Quectel-only features are refused, not sent.
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        settings.setReadOnly(false);
+        modem.ping(QStringLiteral("8.8.8.8"), 1);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(1).toBool(), false);
+        finished.clear();
+        modem.lockCell(2825, 114);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(1).toBool(), false);
+
+        // Sierra writes: RAT mode, band preset (and revert), GNSS restart.
+        finished.clear();
+        modem.setRatMode(QStringLiteral("06"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("ratMode").toString(), QStringLiteral("06"), 5000);
+        finished.clear();
+        modem.setBandPreset(QStringLiteral("09"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY2(finished.at(0).at(1).toBool(), qPrintable(finished.at(0).at(2).toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("band").toMap().value("presetIndex").toString(), QStringLiteral("09"), 5000);
+        QCOMPARE(modem.radioConfig().value("band").toMap().value("presetName").toString(), QStringLiteral("LTE ALL"));
+        modem.revertBands();
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("band").toMap().value("presetIndex").toString(), QStringLiteral("00"), 5000);
+        finished.clear();
+        modem.setGnssEnabled(true); // already running: tolerated
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        finished.clear();
+        QSignalSpy started(&modem, &ModemController::gnssEngineStarted);
+        modem.gnssColdStart();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        QCOMPARE(started.count(), 1);
+
+        modem.shutdown();
+        wp.kill();
+        wp.waitForFinished(2000);
+    }
+
+    void quickCommandsPerModem()
+    {
+        Settings settings;
+        settings.setActiveModem(QStringLiteral("sierra-wp76"));
+        settings.resetQuickCommands();
+        QVERIFY(settings.quickCommands().contains(QStringLiteral("AT!GSTATUS?")));
+        QVERIFY(settings.addQuickCommand(QStringLiteral("AT!LTEINFO?")) == false); // already a default
+        QVERIFY(settings.addQuickCommand(QStringLiteral("AT!PRIID?")));
+        settings.setActiveModem(QStringLiteral("quectel-ec25"));
+        QVERIFY(!settings.quickCommands().contains(QStringLiteral("AT!PRIID?")));
+        settings.setActiveModem(QStringLiteral("sierra-wp76"));
+        QVERIFY(settings.quickCommands().contains(QStringLiteral("AT!PRIID?")));
+        settings.resetQuickCommands();
+        settings.setActiveModem(QStringLiteral("quectel-ec25"));
+
+        // v1.0 kept a single list (EC25): migrated on first start.
+        {
+            QSettings raw(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("qmodem"), QStringLiteral("qmodem"));
+            raw.remove(QStringLiteral("quickCommands"));
+            raw.setValue(QStringLiteral("terminal/quickCommands"), QStringList({ "ATI", "AT+QSPN" }));
+        }
+        Settings migrated;
+        QCOMPARE(migrated.quickCommands(), QStringList({ "ATI", "AT+QSPN" }));
+        QSettings raw(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("qmodem"), QStringLiteral("qmodem"));
+        QVERIFY(!raw.contains(QStringLiteral("terminal/quickCommands")));
+        migrated.resetQuickCommands();
+    }
+
     void gnssFromNmeaPort()
     {
         GnssController gnss;

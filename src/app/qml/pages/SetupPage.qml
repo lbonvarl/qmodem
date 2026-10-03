@@ -13,7 +13,11 @@ Page {
     columns: 1
 
     readonly property var ports: App.modem.ports
-    readonly property string atName: ports.at ? ports.at.split("/").pop() : "ttyUSB2"
+    readonly property var prof: App.modem.profile
+    readonly property string atName: ports.at ? ports.at.replace("/dev/", "") : "ttyUSB2"
+    readonly property string nmeaName: ports.nmea ? ports.nmea.replace("/dev/", "") : "ttyUSB1"
+    readonly property bool ruleCovers: !ports.vendorId || (App.system.portRuleInstalled && App.system.portRuleCovers(ports.vendorId, ports.productId))
+    readonly property string knownIds: App.modemProfiles.filter(p => p.usb && p.usb.length).map(p => p.vendor + " " + p.name + " " + p.usb.join("/")).join(", ")
 
     component Check: Rectangle {
         id: check
@@ -65,10 +69,11 @@ Page {
     }
 
     Check {
-        title: qsTr("EC25 detected")
-        status: page.ports.found ? 0 : 2
-        detail: page.ports.found ? qsTr("%1 at %2").arg(page.ports.product || "Quectel EC25").arg(page.ports.usbPath || page.ports.at)
-                                 : qsTr("No USB device 2c7c:0125 found. Check the cable/adapter and `lsusb`.")
+        title: page.ports.found && page.prof.name ? qsTr("%1 %2 detected").arg(page.prof.vendor).arg(page.prof.name) : qsTr("Modem detected")
+        status: page.ports.found ? (page.prof.resolvedBy === "fallback" ? 1 : 0) : 2
+        detail: !page.ports.found ? qsTr("No supported USB modem found (%1). Check the cable/adapter and `lsusb`, or add a profile in %2.").arg(page.knownIds).arg(App.displayPath(App.modemProfileDirectory))
+              : page.prof.resolvedBy === "fallback" ? qsTr("%1 at %2: no profile matches, using generic 3GPP commands only.").arg(page.ports.product || page.ports.at).arg(page.ports.usbPath || page.ports.at)
+              : qsTr("%1 at %2 (profile %3)").arg(page.ports.product || page.prof.name || "").arg(page.ports.usbPath || page.ports.at).arg(page.prof.id || page.ports.profileId)
     }
     Check {
         title: qsTr("Serial port access (uucp group)")
@@ -95,10 +100,11 @@ Page {
     }
     Check {
         title: qsTr("Port rule: ModemManager leaves the AT and NMEA ports to qmodem")
-        status: App.system.portRuleInstalled ? 0 : (App.mm.running ? 2 : 1)
-        detail: App.system.portRuleInstalled ? qsTr("78-qmodem.rules is installed: ttyUSB1 (NMEA) and ttyUSB2 (AT) are ignored by ModemManager.")
-              : qsTr("Without it ModemManager grabs ttyUSB1/ttyUSB2 and AT traffic would interleave. The rule keeps cdc-wdm0 and ttyUSB3 for ModemManager.")
-        fixText: qsTr("Install rule")
+        status: App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
+        detail: !App.system.portRuleInstalled ? qsTr("Without it ModemManager grabs %1/%2 and AT traffic would interleave. The rule leaves the QMI port to ModemManager for the data call.").arg(page.nmeaName).arg(page.atName)
+              : !page.ruleCovers ? qsTr("78-qmodem.rules is installed but does not list this modem (%1:%2). Reinstall it to update.").arg(page.ports.vendorId).arg(page.ports.productId)
+              : qsTr("78-qmodem.rules is installed: %1 (NMEA) and %2 (AT) are ignored by ModemManager.").arg(page.nmeaName).arg(page.atName)
+        fixText: App.system.portRuleInstalled ? qsTr("Update rule") : qsTr("Install rule")
         fixAction: "install-rule"
         manual: App.system.manualCommand("install-rule")
         onFix: App.system.runHelper("install-rule")

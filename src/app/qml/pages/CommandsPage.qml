@@ -11,10 +11,17 @@ Item {
     property string query: ""
     property var selected: null
     property var params: ({})
+    property bool allVendors: false
+    // Command sets of the connected modem (profile "library"), e.g. 3gpp + sierra.
+    readonly property var vendors: App.modem.profile.library || ["3gpp", "quectel", "qualcomm"]
+    readonly property string modemId: App.modem.profile.id || App.settings.activeModem
+    readonly property string modemName: App.modem.profile.name || ""
 
     readonly property var filtered: App.library.commands.filter(c =>
         (area === "" || c.area === area)
+        && (allVendors || vendors.indexOf(c.vendor) >= 0)
         && (query === "" || (c.template + " " + c.summary + " " + (c.notes || "")).toLowerCase().indexOf(query.toLowerCase()) >= 0))
+    function support(c) { return c && c.support ? c.support[page.modemId] : undefined }
     readonly property string built: selected ? App.library.build(selected.id, params) : ""
     readonly property bool sensitive: !!selected && selected.sensitive === true
     readonly property bool inQuick: built.length > 0 && App.settings.quickCommands.indexOf(built) >= 0
@@ -73,6 +80,12 @@ Item {
                         selectedValue: page.area
                         onPicked: (v) => page.area = v
                     }
+                    QButton {
+                        text: page.allVendors ? qsTr("All modems") : (page.modemName || qsTr("This modem"))
+                        compact: true
+                        checked: page.allVendors
+                        onClicked: page.allVendors = !page.allVendors
+                    }
                 }
                 ListView {
                     id: list
@@ -113,8 +126,8 @@ Item {
                                     color: Theme.accent
                                     font.pixelSize: Theme.caption
                                 }
-                                Glyph { visible: row.modelData.ec25 === "verified"; text: Icons.check; color: Theme.green; font.pixelSize: Theme.caption }
-                                Glyph { visible: row.modelData.ec25 === "unsupported"; text: Icons.cross; color: Theme.red; font.pixelSize: Theme.caption }
+                                Glyph { visible: page.support(row.modelData) === "verified"; text: Icons.check; color: Theme.green; font.pixelSize: Theme.caption }
+                                Glyph { visible: page.support(row.modelData) === "unsupported"; text: Icons.cross; color: Theme.red; font.pixelSize: Theme.caption }
                                 Badge { text: row.modelData.risk; tone: page.riskTone(row.modelData.risk) }
                             }
                             Label { text: row.modelData.summary; dim: true; font.pixelSize: Theme.caption; Layout.fillWidth: true }
@@ -173,10 +186,13 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
                             Badge { text: page.selected ? Ui.riskText(page.selected.risk) : ""; tone: page.selected ? page.riskTone(page.selected.risk) : Theme.accent; solid: true }
+                            Badge { text: page.selected ? page.selected.vendor : ""; tone: Theme.accent }
                             Badge {
-                                visible: !!page.selected && page.selected.ec25 !== undefined
-                                text: page.selected ? (page.selected.ec25 === "verified" ? qsTr("verified on EC25") : page.selected.ec25 === "unsupported" ? qsTr("not supported on EC25") : qsTr("unverified")) : ""
-                                tone: page.selected && page.selected.ec25 === "verified" ? Theme.green : page.selected && page.selected.ec25 === "unsupported" ? Theme.red : Theme.darkForeground
+                                readonly property var state: page.support(page.selected)
+                                visible: !!page.selected
+                                text: state === "verified" ? qsTr("verified on %1").arg(page.modemName || page.modemId)
+                                    : state === "unsupported" ? qsTr("not supported on %1").arg(page.modemName || page.modemId) : qsTr("unverified on this modem")
+                                tone: state === "verified" ? Theme.green : state === "unsupported" ? Theme.red : Theme.darkForeground
                             }
                             Badge { visible: page.sensitive; text: qsTr("sensitive"); tone: Theme.magenta }
                             Badge { visible: !!page.selected && page.selected.urc !== undefined; text: qsTr("result via URC"); tone: Theme.cyan }

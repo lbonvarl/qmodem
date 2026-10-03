@@ -1,8 +1,9 @@
-// qmodemctl: scriptable access to the EC25 (JSON output).
+// qmodemctl: scriptable access to the modem (JSON output).
 //
 //   qmodemctl ports
+//   qmodemctl profiles
 //   qmodemctl at 'AT+QENG="servingcell"' [--timeout 5000]
-//   qmodemctl status
+//   qmodemctl status [--profile sierra-wp76]
 //   qmodemctl eid
 //   qmodemctl gnss
 //   qmodemctl data | connect [profile] | disconnect
@@ -15,6 +16,7 @@
 #include "controller/ModemController.h"
 #include "device/Discovery.h"
 #include "ec25/Ec25Parsers.h"
+#include "modems/ModemDriver.h"
 #include "system/NetworkManagerClient.h"
 #include "util/Settings.h"
 
@@ -43,49 +45,68 @@ int fail(const QString &message)
     return 1;
 }
 
-struct Step
+// Recognises the modem (USB id, then ATI), runs the driver's init commands
+// and hands the driver over.
+void withDriver(AtEngine *engine, const ModemPorts &ports, const QString &forced,
+                std::function<void(std::shared_ptr<ModemDriver>)> done)
 {
-    QString command;
-    std::function<void(const AtResult &, QVariantMap &)> handle;
-};
+    engine->send(QStringLiteral("ATI"), AtRequest::Interactive, [=](const AtResult &r) {
+        const ModemProfile profile = ModemProfiles::resolve(ports.vendorId, ports.productId,
+                                                            r.ok() ? r.lines.join(u'\n') : QString(), forced);
+        std::shared_ptr<ModemDriver> driver = createModemDriver(profile);
+        const QStringList init = driver->initCommands();
+        if (init.isEmpty()) {
+            done(driver);
+            return;
+        }
+        auto remaining = std::make_shared<int>(int(init.size()));
+        for (const QString &c : init) {
+            AtRequest req;
+            req.command = c;
+            req.priority = AtRequest::Interactive;
+            req.sensitive = true;
+            req.tag = QStringLiteral("cli");
+            req.callback = [=](const AtResult &) {
+                if (--*remaining == 0) done(driver);
+            };
+            engine->send(std::move(req));
+        }
+    }, 8000, QStringLiteral("cli"));
+}
 
-// Runs steps sequentially on `engine`, then calls `done` with the collected map.
-void runSteps(AtEngine *engine, QList<Step> steps, std::function<void(const QVariantMap &)> done)
+// Runs the driver's steps for `groups` in order and returns the state.
+void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStringList &groups,
+             std::function<void(const ModemState &)> done)
 {
-    auto result = std::make_shared<QVariantMap>();
-    auto queue = std::make_shared<QList<Step>>(std::move(steps));
+    auto state = std::make_shared<ModemState>();
+    auto queue = std::make_shared<QList<DriverStep>>();
+    for (const QString &g : groups) *queue += driver->steps(g);
     auto next = std::make_shared<std::function<void()>>();
-    *next = [engine, result, queue, next, done]() {
+    *next = [engine, state, queue, next, done]() {
         if (queue->isEmpty()) {
-            done(*result);
+            done(*state);
             *next = nullptr;
             return;
         }
-        const Step s = queue->takeFirst();
-        engine->send(s.command, AtRequest::Interactive, [s, result, next](const AtResult &r) {
-            if (r.ok()) s.handle(r, *result);
+        const DriverStep s = queue->takeFirst();
+        engine->send(s.command, AtRequest::Interactive, [s, state, next](const AtResult &r) {
+            if (s.apply && r.status != AtResult::Status::Timeout) s.apply(r, *state);
             (*next)();
-        }, 8000, QStringLiteral("cli"));
+        }, qMax(s.timeoutMs, 8000), QStringLiteral("cli"));
     };
     (*next)();
 }
 
-QList<Step> statusSteps()
+QVariantMap stateMap(const ModemState &s)
 {
-    return {
-        { QStringLiteral("ATI"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("identity"), P::ati(r.lines)); } },
-        { QStringLiteral("AT+QGMR"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("firmware"), P::qgmr(r.lines)); } },
-        { QStringLiteral("AT+CPIN?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("sim"), P::cpin(r.lines)); } },
-        { QStringLiteral("AT+CFUN?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("cfun"), P::cfun(r.lines)); } },
-        { QStringLiteral("AT+CEREG?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("registration"), P::creg(r.lines.value(0), true)); } },
-        { QStringLiteral("AT+COPS?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("operator"), P::cops(r.lines)); } },
-        { QStringLiteral("AT+QNWINFO"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("network"), P::qnwinfo(r.lines)); } },
-        { QStringLiteral("AT+QCSQ"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("signal"), P::qcsq(r.lines)); } },
-        { QStringLiteral("AT+QENG=\"servingcell\""), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("serving"), P::qengServing(r.lines)); } },
-        { QStringLiteral("AT+CGPADDR"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("addresses"), P::cgpaddr(r.lines)); } },
-        { QStringLiteral("AT+QTEMP"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("temperature"), P::qtemp(r.lines)); } },
-        { QStringLiteral("AT+QGPS?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("gnssEngine"), P::qgps(r.lines)); } },
-    };
+    QVariantMap packet = s.packet;
+    packet.insert(QStringLiteral("contexts"), Common3gpp::mergeContexts(s.packet));
+    for (const char *k : { "_cgdcont", "_cgact", "_cgpaddr", "_cgcontrdp" }) packet.remove(QLatin1String(k));
+    return { { QStringLiteral("identity"), s.identity }, { QStringLiteral("sim"), s.sim },
+             { QStringLiteral("network"), s.network }, { QStringLiteral("serving"), s.serving },
+             { QStringLiteral("signal"), s.signal }, { QStringLiteral("neighbours"), s.neighbours },
+             { QStringLiteral("radioConfig"), s.radioConfig }, { QStringLiteral("packet"), packet },
+             { QStringLiteral("health"), s.health }, { QStringLiteral("gnssEngine"), s.gnssEngine } };
 }
 
 } // namespace
@@ -101,21 +122,30 @@ int main(int argc, char *argv[])
     cli.setApplicationDescription(QStringLiteral("qmodem command-line interface (JSON output)"));
     cli.addHelpOption();
     cli.addVersionOption();
-    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile>"));
+    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile>"));
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
-    cli.addOptions({ portOpt, timeoutOpt });
+    const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
+    cli.addOptions({ portOpt, timeoutOpt, profileOpt });
     cli.process(app);
 
     const QStringList args = cli.positionalArguments();
     if (args.isEmpty()) cli.showHelp(2);
     const QString command = args.first();
 
-    const ModemPorts ports = Discovery::findEc25();
+    const ModemPorts ports = Discovery::find();
     if (command == QLatin1String("ports")) {
         printJson(ports.toMap());
         return ports.found ? 0 : 1;
     }
+    if (command == QLatin1String("profiles")) {
+        QVariantList list;
+        for (const ModemProfile &p : ModemProfiles::all()) list << p.toMap();
+        printJson(QVariantMap{ { QStringLiteral("userDirectory"), ModemProfiles::userDirectory() },
+                               { QStringLiteral("profiles"), list } });
+        return 0;
+    }
+    const QString forcedProfile = cli.value(profileOpt);
 
     static const QStringList dataCommands = { QStringLiteral("data"), QStringLiteral("connect"), QStringLiteral("disconnect"),
                                               QStringLiteral("profile-add"), QStringLiteral("profile-delete") };
@@ -185,12 +215,14 @@ int main(int argc, char *argv[])
     }
 
     const QString atPort = cli.isSet(portOpt) ? cli.value(portOpt) : ports.at;
-    if (atPort.isEmpty()) return fail(QStringLiteral("no EC25 found (use --port)"));
+    if (atPort.isEmpty()) return fail(QStringLiteral("no supported modem found (use --port)"));
 
     if (command == QLatin1String("eid")) {
         Settings settings;
         ModemController modem(&settings);
         modem.setPortOverrides(atPort, QString());
+        if (!forcedProfile.isEmpty()) modem.setProfileOverride(forcedProfile);
+        else if (ports.found) modem.setProfileOverride(ports.profileId);
         int exitCode = 1;
         QObject::connect(&modem, &ModemController::sessionChanged, &app, [&] {
             static bool asked = false;
@@ -234,22 +266,36 @@ int main(int argc, char *argv[])
     }
 
     if (command == QLatin1String("status")) {
-        runSteps(&engine, statusSteps(), [&](const QVariantMap &m) {
-            QVariantMap out = m;
-            out.insert(QStringLiteral("port"), atPort);
-            printJson(out);
-            QCoreApplication::exit(0);
+        withDriver(&engine, ports, forcedProfile, [&](std::shared_ptr<ModemDriver> driver) {
+            collect(&engine, driver, { QStringLiteral("identity"), QStringLiteral("sim"), QStringLiteral("config"),
+                                       QStringLiteral("fast"), QStringLiteral("medium"), QStringLiteral("slow") },
+                    [&, driver](const ModemState &s) {
+                QVariantMap out = stateMap(s);
+                out.insert(QStringLiteral("port"), atPort);
+                out.insert(QStringLiteral("profile"), driver->profile().id);
+                printJson(out);
+                QCoreApplication::exit(0);
+            });
         });
         return app.exec();
     }
 
     if (command == QLatin1String("gnss")) {
-        runSteps(&engine, {
-            { QStringLiteral("AT+QGPS?"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("engine"), P::qgps(r.lines)); } },
-            { QStringLiteral("AT+QGPSLOC=2"), [](const AtResult &r, QVariantMap &m) { m.insert(QStringLiteral("fix"), P::qgpsloc(r.lines)); } },
-        }, [&](const QVariantMap &m) {
-            printJson(m);
-            QCoreApplication::exit(m.contains(QStringLiteral("fix")) ? 0 : 1);
+        withDriver(&engine, ports, forcedProfile, [&](std::shared_ptr<ModemDriver> driver) {
+            collect(&engine, driver, { QStringLiteral("gnss") }, [&, driver](const ModemState &s) {
+                if (driver->name() != QLatin1String("quectel-ec25")) {
+                    printJson(QVariantMap{ { QStringLiteral("engine"), s.gnssEngine } });
+                    QCoreApplication::exit(0);
+                    return;
+                }
+                const QVariantMap gnssEngine = s.gnssEngine;
+                engine.send(QStringLiteral("AT+QGPSLOC=2"), AtRequest::Interactive, [gnssEngine](const AtResult &r) {
+                    QVariantMap m{ { QStringLiteral("engine"), gnssEngine } };
+                    if (r.ok()) m.insert(QStringLiteral("fix"), P::qgpsloc(r.lines));
+                    printJson(m);
+                    QCoreApplication::exit(r.ok() ? 0 : 1);
+                }, 8000, QStringLiteral("cli"));
+            });
         });
         return app.exec();
     }

@@ -276,6 +276,7 @@ Page {
             unit: "B/s · 10 min"
         }
         RowLayout {
+            visible: !!App.modem.capabilities.counters
             spacing: 8
             Field {
                 label: qsTr("Module counters")
@@ -309,6 +310,7 @@ Page {
             ]
         }
         Field {
+            visible: !!App.modem.capabilities.tcpipContext
             label: qsTr("TCP/IP context 1")
             value: App.modem.packet.qicsgp ? App.modem.packet.qicsgp.typeText + " · " + App.modem.packet.qicsgp.apn + " · " + App.modem.packet.qicsgp.authText : undefined
         }
@@ -341,10 +343,14 @@ Page {
         title: qsTr("Diagnostics")
         glyph: Icons.tachometer
         subtitle: qsTr("run from the module itself")
+        readonly property var caps: App.modem.capabilities
+        visible: !!(caps.modulePing || caps.moduleDns || caps.moduleNtp)
+        id: diagCard
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
 
         RowLayout {
+            visible: !!diagCard.caps.modulePing
             spacing: 6
             QField { id: pingHost; text: "8.8.8.8"; Layout.fillWidth: true }
             QCombo {
@@ -387,6 +393,7 @@ Page {
         }
 
         RowLayout {
+            visible: !!diagCard.caps.moduleDns
             spacing: 6
             QField { id: dnsHost; text: "example.com"; Layout.fillWidth: true }
             QButton {
@@ -406,6 +413,7 @@ Page {
         }
 
         RowLayout {
+            visible: !!diagCard.caps.moduleNtp
             spacing: 6
             QField { id: ntpServer; text: "pool.ntp.org"; Layout.fillWidth: true }
             QButton {

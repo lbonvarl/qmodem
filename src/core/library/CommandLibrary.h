@@ -7,7 +7,9 @@
 #include <QVariantMap>
 
 // Catalogue of AT commands (data/commands.json + ~/.config/qmodem/commands.json).
-// Drives the Library page, terminal autocomplete and the risk guard.
+// Drives the Library page, terminal autocomplete and the risk guard. Entries
+// carry a "vendor" (command set) and "support": {<modem profile id>:
+// "verified" | "unsupported"}; macros may list the "modems" they apply to.
 class CommandLibrary : public QObject
 {
     Q_OBJECT
@@ -39,6 +41,10 @@ public:
 
     static int riskLevel(const QString &risk);
     static QString riskName(int level);
+    // "sierra" (AT!), "qualcomm" (AT$QC), "quectel" (AT+Q…) or "3gpp".
+    static QString vendorOf(const QString &command);
+    // Adds "vendor" when missing; turns the v1.0 "ec25" flag into "support".
+    static void normalize(QVariantMap &entry);
 
 signals:
     void loaded();

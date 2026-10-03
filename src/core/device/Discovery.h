@@ -3,11 +3,16 @@
 #include <QString>
 #include <QVariantMap>
 
-// Locates the EC25 through sysfs and maps USB interface numbers to roles.
+#include "modems/ModemProfile.h"
+
+// Locates a supported modem through sysfs: the USB vendor/product id selects a
+// modem profile, whose "ports" map turns USB interface numbers into roles.
 // EC25 (2c7c:0125): if00 DM, if01 NMEA, if02 AT, if03 AT/modem, if04 QMI + netdev.
+// WP76xx (1199:68c0): if00 DM, if02 NMEA, if03 AT, if08 QMI + netdev, if19 ECM.
 struct ModemPorts
 {
     bool found = false;
+    QString profileId;   // matched modem profile ("quectel-ec25", …)
     QString usbPath;     // /sys/bus/usb/devices/2-1.5
     QString vendorId;
     QString productId;
@@ -19,18 +24,21 @@ struct ModemPorts
     QString at;          // /dev/ttyUSB2
     QString modem;       // /dev/ttyUSB3 (secondary AT, URCs by default)
     QString qmi;         // /dev/cdc-wdm0
-    QString netdev;      // wwp0s29u1u5i4
+    QString netdev;      // wwp0s29u1u5i4 (QMI/rmnet data interface)
     QString netDriver;   // qmi_wwan
-    QString serialDriver; // option
+    QString ecm;         // enp0s29u1u5i19 (Sierra: link to the module's Linux)
+    QString serialDriver; // option, qcserial
 
     QVariantMap toMap() const;
 };
 
 namespace Discovery {
 
-inline constexpr const char *QuectelVendor = "2c7c";
-inline constexpr const char *Ec25Product = "0125";
+inline constexpr const char *SysfsUsbDevices = "/sys/bus/usb/devices";
 
-ModemPorts findEc25(const QString &sysfsRoot = QStringLiteral("/sys/bus/usb/devices"));
+// First USB device matching a modem profile.
+ModemPorts find(const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
+// Resolve the ports of one device directory against a profile.
+ModemPorts portsFor(const QString &deviceDir, const ModemProfile &profile);
 
 } // namespace Discovery

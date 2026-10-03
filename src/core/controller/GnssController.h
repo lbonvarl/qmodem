@@ -13,7 +13,7 @@
 class QTcpSocket;
 class SerialPort;
 
-// GNSS data path: NMEA from the EC25 NMEA port (or gpsd when it owns the
+// GNSS data path: NMEA from the modem's NMEA port (or gpsd when it owns the
 // port), decoded into a fix, satellite view, track and TTFF measurement.
 class GnssController : public QObject
 {

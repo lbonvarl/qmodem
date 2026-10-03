@@ -8,7 +8,7 @@ QString prefixOf(const QString &line)
 {
     if (line.isEmpty()) return {};
     const QChar first = line.at(0);
-    if (first != u'+' && first != u'$' && first != u'^') return {};
+    if (first != u'+' && first != u'$' && first != u'^' && first != u'!') return {};
     const int colon = line.indexOf(u':');
     if (colon <= 1) return {};
     const QString prefix = line.left(colon);
@@ -91,7 +91,7 @@ QString responsePrefixFor(const QString &command)
     c = c.mid(2);
     if (c.isEmpty()) return {};
     const QChar lead = c.at(0);
-    if (lead != u'+' && lead != u'$' && lead != u'^') return {};
+    if (lead != u'+' && lead != u'$' && lead != u'^' && lead != u'!') return {};
     int end = 1;
     while (end < c.size() && (c.at(end).isLetterOrNumber() || c.at(end) == u'_')) ++end;
     return c.left(end).toUpper();

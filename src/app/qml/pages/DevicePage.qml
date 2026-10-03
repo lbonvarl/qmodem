@@ -15,6 +15,53 @@ Page {
     readonly property var health: App.modem.health
     readonly property var ports: App.modem.ports
     readonly property var cfg: App.modem.radioConfig
+    readonly property var prof: App.modem.profile
+    readonly property var caps: App.modem.capabilities
+    function ifLabel(name, role) {
+        const n = page.prof.ports ? page.prof.ports[role] : undefined
+        return n !== undefined ? name + " (if" + String(n).padStart(2, "0") + ")" : name
+    }
+
+    Card {
+        title: qsTr("Modem profile")
+        glyph: Icons.book
+        subtitle: page.prof.id ? Fmt.dash(page.prof.vendor) + " " + Fmt.dash(page.prof.name) : qsTr("not connected")
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Field { label: qsTr("Profile"); value: page.prof.id }
+        Field {
+            label: qsTr("Recognised by")
+            value: ({ usb: qsTr("USB id"), model: qsTr("ATI model"), forced: qsTr("forced in settings"), fallback: qsTr("fallback (unknown modem)") })[page.prof.resolvedBy]
+            valueColor: page.prof.resolvedBy === "fallback" ? Theme.yellow : Theme.foreground
+        }
+        Field { label: qsTr("Driver"); value: page.prof.driverName }
+        Field { label: qsTr("Definition"); value: page.prof.source }
+        Field { label: qsTr("eUICC access"); value: page.prof.euiccMethod === "csim" ? "AT+CSIM (MANAGE CHANNEL)" : page.prof.euiccMethod === "ccho" ? "AT+CCHO / AT+CGLA" : undefined }
+        Field { label: qsTr("Command sets"); value: page.prof.library ? page.prof.library.join(", ") : undefined }
+        Label {
+            text: qsTr("Profiles describe how qmodem recognises a modem and which ports and commands it uses. Put a JSON file in %1 to override a setting or add a modem that reuses a driver.").arg(App.displayPath(App.modemProfileDirectory))
+            dim: true
+            wrapMode: Text.WordWrap
+            font.pixelSize: Theme.bodySmall
+            Layout.fillWidth: true
+        }
+        RowLayout {
+            spacing: 6
+            Layout.fillWidth: true
+            QCombo {
+                id: forced
+                Layout.fillWidth: true
+                items: [{ value: "", label: qsTr("Recognise automatically") }].concat(App.modemProfiles.map(p => ({ value: p.id, label: p.vendor + " " + p.name + " (" + p.id + ")" })))
+                selectedValue: App.settings.modemProfile
+            }
+            QButton {
+                text: qsTr("Use")
+                enabled: forced.currentValue !== undefined && forced.currentValue !== App.settings.modemProfile
+                onClicked: { App.settings.modemProfile = forced.currentValue; App.modem.reconnect() }
+            }
+            QButton { text: qsTr("Reload files"); glyph: Icons.refresh; onClicked: App.reloadModemProfiles() }
+        }
+    }
 
     Card {
         title: qsTr("Module")
@@ -24,10 +71,14 @@ Page {
         Field { label: qsTr("Manufacturer"); value: page.id_.manufacturer }
         Field { label: qsTr("Model"); value: page.id_.model }
         Field { label: qsTr("Revision"); value: page.id_.revision }
-        Field { label: qsTr("Firmware"); value: page.id_.firmware; wrap: true }
-        Field { label: qsTr("Sub-edition"); value: page.id_.subEdition }
+        Field { label: qsTr("Firmware"); value: page.id_.firmware; wrap: true; visible: page.id_.firmware !== page.id_.revision }
+        Field { label: qsTr("Sub-edition"); value: page.id_.subEdition; visible: page.id_.subEdition !== undefined }
+        Field { label: qsTr("Hardware"); value: page.id_.hwRevision !== undefined ? qsTr("rev %1").arg(page.id_.hwRevision) + (page.id_.sku ? " · SKU " + page.id_.sku : "") : undefined; visible: page.id_.hwRevision !== undefined }
+        Field { label: qsTr("Carrier config"); value: page.id_.carrierConfig; visible: page.id_.carrierConfig !== undefined }
+        Field { label: qsTr("PRI"); value: page.id_.priPartNumber !== undefined ? page.id_.priPartNumber + " · " + Fmt.dash(page.id_.carrierPri) : undefined; wrap: true; visible: page.id_.priPartNumber !== undefined }
         Field { label: qsTr("IMEI"); value: App.redact("imei", page.id_.imei) }
-        Field { label: qsTr("USB product"); value: page.ports.product ? page.ports.manufacturer + " " + page.ports.product : undefined }
+        Field { label: qsTr("Serial (FSN)"); value: App.redact("imei", page.id_.fsn); visible: page.id_.fsn !== undefined }
+        Field { label: qsTr("USB product"); value: page.ports.product ? [page.ports.manufacturer, page.ports.product].filter(x => !!x).join(" ") : undefined }
     }
 
     Card {
@@ -50,6 +101,12 @@ Page {
             value: page.health.millivolts
             unit: "mV"
             valueColor: (page.health.millivolts || 3800) < 3400 ? Theme.red : Theme.foreground
+        }
+        Field {
+            label: qsTr("Thermal, power")
+            visible: page.health.tempState !== undefined
+            value: Fmt.dash(page.health.tempState) + " · " + Fmt.dash(page.health.voltState)
+            valueColor: page.health.tempState && page.health.tempState !== "Normal" ? Theme.yellow : Theme.foreground
         }
         LineChart {
             Layout.fillWidth: true
@@ -76,14 +133,16 @@ Page {
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("USB device"); value: page.ports.usbPath; wrap: true }
         Field { label: qsTr("IDs"); value: page.ports.vendorId ? page.ports.vendorId + ":" + page.ports.productId : undefined }
-        Field { label: qsTr("DM (if00)"); value: page.ports.dm }
-        Field { label: qsTr("NMEA (if01)"); value: page.ports.nmea }
-        Field { label: qsTr("AT (if02)"); value: page.ports.at; valueColor: App.modem.ready ? Theme.green : Theme.foreground }
-        Field { label: qsTr("AT / modem (if03)"); value: page.ports.modem }
-        Field { label: qsTr("QMI (if04)"); value: page.ports.qmi }
+        Field { label: page.ifLabel(qsTr("DM"), "dm"); value: page.ports.dm }
+        Field { label: page.ifLabel(qsTr("NMEA"), "nmea"); value: page.ports.nmea }
+        Field { label: page.ifLabel(qsTr("AT"), "at"); value: page.ports.at; valueColor: App.modem.ready ? Theme.green : Theme.foreground }
+        Field { label: page.ifLabel(qsTr("AT / modem"), "modem"); value: page.ports.modem; visible: !!page.ports.modem }
+        Field { label: page.ifLabel(qsTr("QMI"), "qmi"); value: page.ports.qmi }
         Field { label: qsTr("Network device"); value: page.ports.netdev; unit: page.ports.netDriver || "" }
+        Field { label: page.ifLabel(qsTr("ECM (module Linux)"), "ecm"); value: page.ports.ecm ? page.ports.ecm + (page.caps.legatoHost ? " → " + page.caps.legatoHost : "") : undefined; visible: !!page.ports.ecm }
         Field { label: qsTr("Serial driver"); value: page.ports.serialDriver }
-        Field { label: qsTr("USB network mode"); value: page.cfg.usbnetText }
+        Field { label: qsTr("USB network mode"); value: page.cfg.usbnetText; visible: !!page.caps.usbNet }
+        Field { label: qsTr("USB composition"); value: page.cfg.usbComposition; visible: page.cfg.usbComposition !== undefined }
         Field { label: qsTr("Command queue"); value: App.modem.engine.queueLength }
         QButton { text: qsTr("Reconnect AT port"); glyph: Icons.refresh; onClicked: App.modem.reconnect() }
     }
@@ -91,6 +150,7 @@ Page {
     Card {
         title: qsTr("Unsolicited results")
         glyph: Icons.broadcast
+        visible: !!page.caps.urcPort
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("URC port"); value: page.cfg.urcport }
@@ -178,7 +238,7 @@ Page {
             glyph: Icons.power
             danger: true
             enabled: App.modem.ready
-            onClicked: Ui.guarded(qsTr("Reboot module"), qsTr("Reboot the EC25 (AT+CFUN=1,1)? The data connection and GNSS session are interrupted."), "!",
+            onClicked: Ui.guarded(qsTr("Reboot module"), qsTr("Reboot the %1 (%2)? The data connection and GNSS session are interrupted.").arg(page.prof.name || qsTr("module")).arg(page.caps.rebootCommand || "AT+CFUN=1,1"), "!",
                                   () => App.modem.rebootModule())
         }
     }

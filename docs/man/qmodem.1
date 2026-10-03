@@ -1,12 +1,14 @@
 .TH QMODEM 1 "2026-10-03" "qmodem 1.0.0" "User Commands"
 .SH NAME
-qmodem \- modem workbench for the Quectel EC25
+qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx)
 .SH SYNOPSIS
 .B qmodem
 .RB [ \-\-at
 .IR device ]
 .RB [ \-\-nmea
 .IR device ]
+.RB [ \-\-profile
+.IR id ]
 .RB [ \-\-replay
 .IR file ]
 .RB [ \-\-no\-system ]
@@ -22,14 +24,19 @@ qmodem \- modem workbench for the Quectel EC25
 .IR ms ]]
 .SH DESCRIPTION
 .B qmodem
-is a graphical workbench for the Quectel EC25 LTE module (USB 2c7c:0125). It shows the radio,
+is a graphical workbench for cellular modules: the Quectel EC25 (USB 2c7c:0125), the Sierra
+Wireless WP76xx (USB 1199:68c0) and, with fewer details, any 3GPP modem. It shows the radio,
 SIM and eUICC, data connection and GNSS state of the module, and offers an AT terminal, a
 command library, and radio, SIM and GNSS controls. It follows the active Omarchy theme.
 .PP
+The modem is recognised by its USB id, or by its ATI answer when ports are given by hand, and
+a modem profile selects its ports and command set. Profiles can be overridden or added in
+.IR ~/.config/qmodem/modems/ .
+.PP
 ModemManager and NetworkManager run the data call; qmodem manages NetworkManager gsm profiles
-and talks to the AT port (interface 02, usually
+and talks to the AT port (usually
 .IR /dev/ttyUSB2 )
-and NMEA port (interface 01, usually
+and NMEA port (usually
 .IR /dev/ttyUSB1 )
 directly. The udev rule
 .I 78-qmodem.rules
@@ -44,6 +51,10 @@ Use this AT port instead of USB discovery.
 .TP
 .BI \-\-nmea " device"
 Use this NMEA port.
+.TP
+.BI \-\-profile " id"
+Use this modem profile instead of recognising the modem (see
+.BR "qmodemctl profiles" ).
 .TP
 .BI \-\-replay " file"
 Replay an NMEA log instead of reading the live GNSS port.
@@ -84,7 +95,10 @@ Quit.
 .SH FILES
 .TP
 .I ~/.config/qmodem/qmodem.ini
-Settings, including quick commands.
+Settings, including quick commands (per modem) and a forced modem profile.
+.TP
+.I ~/.config/qmodem/modems/*.json
+Modem profiles: overrides of the bundled ones (merged by id) and additional modems.
 .TP
 .I ~/.config/qmodem/commands.json
 Additional or overriding command library entries.

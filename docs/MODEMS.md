@@ -1,0 +1,135 @@
+# Supported modems and modem profiles
+
+qmodem recognises the connected modem, then loads a **profile** that says which USB
+interface carries which port and which **driver** speaks its command set. The pages
+show only what that modem supports.
+
+## Supported modems
+
+| Modem | USB id | Driver | Status |
+|---|---|---|---|
+| Quectel EC25 (EC25-E, EG25) | `2c7c:0125` | `quectel-ec25` | Full support, validated on EC25-E `EC25EFAR08A07M4G` |
+| Sierra Wireless WP76xx (WP7607 on a mangOH board) | `1199:68c0` | `sierra-wp76` | Full support, validated on WP7607 `SWI9X07Y_02.37.06.05` |
+| Any other 3GPP modem | (port override) | `generic` | Identity, SIM, registration, CSQ signal, PDP contexts, clock |
+
+### What each modem supports
+
+| Feature | EC25 | WP76xx | Generic |
+|---|---|---|---|
+| Serving cell | `AT+QENG` | `AT!GSTATUS?` + `AT!LTEINFO?` (RSRP per antenna, Tx power, EMM/RRC state) | Registration only |
+| Signal | `AT+QCSQ` (RSRP/RSRQ/SINR/RSSI) | `AT!GSTATUS?` | `AT+CSQ` (RSSI) |
+| Neighbour cells | LTE intra/inter, WCDMA | LTE intra/inter, WCDMA | – |
+| Bands | Mask editor (`AT+QCFG="band"`) | Module presets (`AT!BAND`) | – |
+| Access technology | `AT+QCFG="nwscanmode"` | `AT!SELRAT` (modes listed by the module) | – |
+| Scan order, roaming, service domain, cell lock | ✓ | – | – |
+| Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | – |
+| GNSS engine | `AT+QGPS`, `AT+QGPSCFG` | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | – |
+| eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CSIM` |
+| EID without reading the eUICC | – | `AT+CCID` | – |
+| Module ping, DNS, NTP, data counters | ✓ | – | – |
+
+## Ports and the udev rule
+
+Both modems expose one AT interface that qmodem drives itself and one NMEA interface.
+`78-qmodem.rules` tells ModemManager to leave them alone. ModemManager keeps the QMI
+port and runs the data call for NetworkManager.
+
+| Modem | qmodem | ModemManager |
+|---|---|---|
+| EC25 | if01 NMEA (ttyUSB1), if02 AT (ttyUSB2) | QMI (cdc-wdm0), if03 AT (ttyUSB3) |
+| WP76xx | if02 NMEA (ttyUSB1), if03 AT (ttyUSB2) | QMI (cdc-wdm0) only |
+
+The WP76xx has a single AT interface, so ModemManager runs it over QMI alone, which is
+all the data call needs. **Setup** checks that the installed rule lists the connected
+modem and offers **Update rule** when it doesn't.
+
+### WP76xx specifics
+
+- **Proprietary commands:** qmodem sends `AT!ENTERCND="A710"` when it connects. Change the
+  password with the profile setting `cndPassword` (see below).
+- **Band presets:** the module offers fixed band sets (`AT!BAND=?`): All bands, Europe,
+  Europe 3G, LTE ALL, and others. **Radio → Band preset** switches between them; **Revert**
+  goes back.
+- **GNSS:** with auto start set to "When the NMEA port is opened" (the factory default),
+  the engine starts as soon as qmodem opens the NMEA port.
+- **Module Linux:** the ECM interface (if19) links to the module's Legato Linux at
+  `192.168.2.2` (setting `legatoHost`). The Device page shows it. qmodem doesn't log in.
+
+## How a modem is recognised
+
+1. **Forced profile:** set in **Device → Modem profile** (saved as `modem/profile` in
+   `qmodem.ini`) or given with `--profile <id>` (`qmodem` and `qmodemctl`).
+2. **USB id:** discovery scans `/sys/bus/usb/devices` for a profile's `vid:pid`. When
+   several profiles share an id, the ATI text picks between them.
+3. **ATI model:** with `--at` port overrides (or the simulator) there is no USB id, so
+   qmodem matches the ATI answer against each profile's `modelPattern`.
+4. **Fallback:** the generic 3GPP profile. **Setup** shows a warning.
+
+**Device → Modem profile** shows which step applied ("Recognised by").
+
+## Profile files
+
+Profiles ship in `data/modems/*.json` (embedded in the binary). Files in
+`~/.config/qmodem/modems/` are merged over them by `id`. Then use **Device → Reload
+files** or restart qmodem.
+
+```json
+{
+  "id": "sierra-wp76",
+  "driver": "sierra-wp76",
+  "vendor": "Sierra Wireless",
+  "name": "WP76xx",
+  "usb": [ { "vid": "1199", "pid": "68c0" } ],
+  "modelPattern": "^Model:\\s*WP76",
+  "ports": { "dm": 0, "nmea": 2, "at": 3, "qmi": 8, "ecm": 19 },
+  "library": [ "3gpp", "qualcomm", "sierra" ],
+  "quickCommands": [ "ATI", "AT!GSTATUS?", "AT!LTEINFO?" ],
+  "settings": { "cndPassword": "A710", "legatoHost": "192.168.2.2" }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique profile id. A user file with an existing id overrides that profile. |
+| `driver` | `quectel-ec25`, `sierra-wp76` or `generic`. Defaults to `id`. |
+| `vendor`, `name` | Shown in the sidebar, Setup and Device pages. |
+| `usb` | USB ids that select this profile. |
+| `modelPattern` | Regular expression (case-insensitive, multi-line) matched against the ATI answer. |
+| `ports` | USB interface number per role: `at`, `nmea`, `dm`, `modem` (secondary AT), `qmi`, `ecm`. `bInterfaceNumber` is hex in sysfs; write the decimal value (0x13 → 19). |
+| `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`. |
+| `quickCommands` | Default quick commands for this modem. Your own edits are stored per modem. |
+| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands` (bands shown in the editor). WP76: `cndPassword`, `legatoHost`. |
+
+### Override a setting
+
+`~/.config/qmodem/modems/sierra-wp76.json`:
+
+```json
+{ "id": "sierra-wp76", "settings": { "cndPassword": "1234" } }
+```
+
+**Definition** on the Device page then reads `bundled+user`.
+
+### Add a modem that reuses a driver
+
+A sibling module with the same command set needs only a profile. For example, a WP7702
+with its own USB id:
+
+```json
+{
+  "id": "sierra-wp7702", "driver": "sierra-wp76",
+  "vendor": "Sierra Wireless", "name": "WP7702",
+  "usb": [ { "vid": "1199", "pid": "68c1" } ],
+  "modelPattern": "^Model:\\s*WP77",
+  "ports": { "nmea": 2, "at": 3, "qmi": 8 },
+  "library": [ "3gpp", "qualcomm", "sierra" ]
+}
+```
+
+The packaged udev rule only knows the bundled modems. For a new USB id, add a rule of your
+own (for example `/etc/udev/rules.d/79-qmodem-local.rules`) modelled on `78-qmodem.rules`.
+
+`qmodemctl profiles` lists every profile with its source and the user directory.
+
+A modem with a different command set needs a driver; see
+[DEVELOPER.md](DEVELOPER.md#add-a-modem).

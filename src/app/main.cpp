@@ -25,7 +25,7 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("Modem workbench for the Quectel EC25"));
+    cli.setApplicationDescription(QStringLiteral("Modem workbench for cellular modules (Quectel EC25, Sierra Wireless WP76xx, generic 3GPP)"));
     cli.addHelpOption();
     cli.addVersionOption();
     const QCommandLineOption atOpt(QStringLiteral("at"), QStringLiteral("AT port (skips discovery)."), QStringLiteral("device"));
@@ -37,7 +37,8 @@ int main(int argc, char *argv[])
     const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the window and exit."), QStringLiteral("file"));
     const QCommandLineOption delayOpt(QStringLiteral("screenshot-delay"), QStringLiteral("Delay before the screenshot (ms)."), QStringLiteral("ms"), QStringLiteral("4000"));
     const QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("Window size WxH."), QStringLiteral("size"));
-    cli.addOptions({ atOpt, nmeaOpt, replayOpt, noSystemOpt, pageOpt, themeOpt, shotOpt, delayOpt, sizeOpt });
+    const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id to use instead of recognising the modem (see qmodemctl profiles)."), QStringLiteral("id"));
+    cli.addOptions({ atOpt, nmeaOpt, replayOpt, noSystemOpt, pageOpt, themeOpt, shotOpt, delayOpt, sizeOpt, profileOpt });
     cli.process(app);
 
     Settings settings;
@@ -49,6 +50,7 @@ int main(int argc, char *argv[])
     options.nmeaPort = cli.value(nmeaOpt);
     options.replayNmea = cli.value(replayOpt);
     options.noSystem = cli.isSet(noSystemOpt);
+    options.profile = cli.value(profileOpt);
     AppContext ctx(options, &theme, &settings);
 
     qmlRegisterSingletonInstance("Qmodem.Core", 1, 0, "App", &ctx);

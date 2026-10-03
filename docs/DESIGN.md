@@ -422,8 +422,8 @@ the same subset the shell uses). No TOML library is needed.
 ├──────────┬──────────────────────────────────────────────────────────────────┤
 │ 󰕮 Overview│  ┌ Serving cell ───────────────┐  ┌ Signal (1h) ───────────────┐│
 │ 󰒢 Radio   │  │ PCI 114   EARFCN 2825 (B7)  │  │ RSRP ╲__╱‾╲__  -110        ││
-│ 󰒋 SIM     │  │ eNB 636418  sector 1        │  │ SINR _/‾╲___     1.6       ││
-│ 󰈀 Data    │  │ TAC 0xC1C5  BW 15/15 MHz    │  └────────────────────────────┘│
+│ 󰒋 SIM     │  │ eNB 107187  sector 1        │  │ SINR _/‾╲___     1.6       ││
+│ 󰈀 Data    │  │ TAC 0x1A2B  BW 15/15 MHz    │  └────────────────────────────┘│
 │ 󰆤 GNSS    │  └─────────────────────────────┘  ┌ Neighbours ────────────────┐│
 │ 󰍡 Messages│                                   │ 6300 PCI 417  -97  ▲ +13dB ││
 │  Terminal│                                   │ 1501 PCI 114 -101          ││

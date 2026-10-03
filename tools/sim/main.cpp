@@ -1,10 +1,15 @@
-// qmodem-sim: a fake Quectel EC25 on two pseudo terminals (AT + NMEA) for
-// developing and testing qmodem without hardware.
+// qmodem-sim: a fake modem (Quectel EC25 or Sierra Wireless WP7607) on two
+// pseudo terminals (AT + NMEA) for developing and testing qmodem without
+// hardware.
 //
-//   qmodem-sim [--info FILE] [--lat L --lon L] [--fix-delay S]
+//   qmodem-sim [--model ec25|wp76] [--info FILE] [--lat L --lon L] [--fix-delay S]
 //   qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M
 //
-// All identifiers are synthetic test values.
+// All identifiers are synthetic test values. The WP7607 answers come from
+// wp76.at (real captures with identifiers replaced), with live values for
+// signal, temperature, clock, RAT/band selection, GNSS and eUICC channels.
+
+#include "Transcript.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -87,9 +92,10 @@ QByteArray tlv(const QByteArray &tag, const QByteArray &value)
 class Simulator : public QObject
 {
 public:
-    Simulator(double lat, double lon, int fixDelay)
-        : m_baseLat(lat), m_baseLon(lon), m_fixDelay(fixDelay)
+    Simulator(double lat, double lon, int fixDelay, bool wp76)
+        : m_wp76(wp76), m_baseLat(lat), m_baseLon(lon), m_fixDelay(fixDelay)
     {
+        if (m_wp76) m_transcript = loadTranscript(QStringLiteral(":/sim/wp76.at"));
         m_at = openPty();
         m_nmea = openPty();
         auto *n = new QSocketNotifier(m_at.master, QSocketNotifier::Read, this);
@@ -101,6 +107,7 @@ public:
     }
 
     QString atPath() const { return m_at.slave; }
+    bool transcriptLoaded() const { return !m_wp76 || !m_transcript.isEmpty(); }
     QString nmeaPath() const { return m_nmea.slave; }
     bool ok() const { return m_at.master >= 0 && m_nmea.master >= 0; }
 
@@ -195,13 +202,16 @@ private:
 
         if (up == QLatin1String("ATE0")) { m_echo = false; reply({}); return; }
         if (up == QLatin1String("ATE1")) { m_echo = true; reply({}); return; }
+        if (m_wp76) {
+            if (!handleWp76(cmd, up) && !handleCommon(cmd, up) && !handleUicc(cmd, up)) reply({}, QStringLiteral("ERROR"));
+            return;
+        }
         if (fixed.contains(up)) { reply(fixed.value(up)); return; }
 
         if (up == QLatin1String("AT+QCSQ")) {
             reply({ QStringLiteral("+QCSQ: \"LTE\",%1,%2,%3,%4").arg(int(m_rssi)).arg(int(m_rsrp)).arg(int((m_sinr + 20) * 5)).arg(int(m_rsrq)) });
             return;
         }
-        if (up == QLatin1String("AT+CSQ")) { reply({ QStringLiteral("+CSQ: %1,99").arg(qBound(0, int((m_rssi + 113) / 2), 31)) }); return; }
         if (up == QLatin1String("AT+QENG=\"SERVINGCELL\"")) { reply({ servingLine() }); return; }
         if (up == QLatin1String("AT+QENG=\"NEIGHBOURCELL\"")) {
             reply({ QStringLiteral("+QENG: \"neighbourcell intra\",\"LTE\",%1,%2,%3,%4,%5,-20,22,7,30,12,62").arg(m_earfcn).arg(m_pci).arg(int(m_rsrq)).arg(int(m_rsrp)).arg(int(m_rssi)),
@@ -213,14 +223,6 @@ private:
         }
         if (up == QLatin1String("AT+CEREG?")) { reply({ QStringLiteral("+CEREG: 0,%1").arg(m_cfun == 1 ? 1 : 0) }); return; }
         if (up == QLatin1String("AT+QNWINFO")) { reply({ QStringLiteral("+QNWINFO: \"FDD LTE\",\"00101\",\"LTE BAND %1\",%2").arg(m_band).arg(m_earfcn) }); return; }
-        if (up == QLatin1String("AT+CFUN?")) { reply({ QStringLiteral("+CFUN: %1").arg(m_cfun) }); return; }
-        if (up.startsWith(QLatin1String("AT+CFUN="))) {
-            const QString v = up.mid(8);
-            if (v.startsWith(QLatin1String("1,1"))) { reply({}); urcLater(1500, QStringLiteral("RDY")); return; }
-            m_cfun = v.toInt();
-            reply({});
-            return;
-        }
         if (up == QLatin1String("AT+QCFG=\"BAND\"")) { reply({ QStringLiteral("+QCFG: \"band\",%1,%2,0x0").arg(m_gwMask, m_lteMask) }); return; }
         if (up.startsWith(QLatin1String("AT+QCFG=\"BAND\","))) {
             const QStringList f = cmd.mid(15).split(u',');
@@ -246,10 +248,6 @@ private:
         }
         if (up == QLatin1String("AT+QTEMP")) {
             reply({ QStringLiteral("+QTEMP: %1,%2,%3").arg(32 + m_tick % 3).arg(29).arg(30 + (m_tick / 7) % 4) });
-            return;
-        }
-        if (up == QLatin1String("AT+CCLK?")) {
-            reply({ QStringLiteral("+CCLK: \"%1+08\"").arg(QDateTime::currentDateTime().toString(QStringLiteral("yy/MM/dd,HH:mm:ss"))) });
             return;
         }
         if (up == QLatin1String("AT+QLTS=1")) {
@@ -282,20 +280,7 @@ private:
                         .arg(QDateTime::currentDateTimeUtc().toString(QStringLiteral("ddMMyy"))) });
             return;
         }
-        if (up == QLatin1String("AT+COPS=?")) {
-            QTimer::singleShot(3000, this, [this] {
-                reply({ QStringLiteral("+COPS: (2,\"SimNet\",\"SimNet\",\"00101\",7),(1,\"Other Mobile\",\"Other\",\"00102\",7),(3,\"Forbidden\",\"Forb\",\"00103\",2),,(0-4),(0-2)") });
-            });
-            return;
-        }
-        if (up.startsWith(QLatin1String("AT+COPS="))) { reply({}); return; }
-        if (up.startsWith(QLatin1String("AT+CPIN=\""))) {
-            if (cmd.contains(QLatin1String("\"0000\""))) reply({}, QStringLiteral("+CME ERROR: 16"));
-            else reply({});
-            return;
-        }
-        if (up.startsWith(QLatin1String("AT+CLCK=\"SC\",")) || up.startsWith(QLatin1String("AT+CPWD="))) { reply({}); return; }
-        if (up.startsWith(QLatin1String("AT+CGDCONT=")) || up.startsWith(QLatin1String("AT+QURCCFG="))) { reply({}); return; }
+        if (up.startsWith(QLatin1String("AT+QURCCFG="))) { reply({}); return; }
         if (up.startsWith(QLatin1String("AT+QPING="))) {
             static const QRegularExpression re(QStringLiteral("AT\\+QPING=\\d+,\"([^\"]+)\"(?:,(\\d+))?(?:,(\\d+))?"), QRegularExpression::CaseInsensitiveOption);
             const auto m = re.match(cmd);
@@ -323,8 +308,163 @@ private:
             urcLater(900, QStringLiteral("+QNTP: 0,\"%1+08\"").arg(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy/MM/dd,HH:mm:ss"))));
             return;
         }
-        if (handleUicc(cmd, up)) return;
+        if (handleCommon(cmd, up) || handleUicc(cmd, up)) return;
         reply({}, QStringLiteral("ERROR"));
+    }
+
+    // ---- 3GPP commands both models answer the same way
+    bool handleCommon(const QString &cmd, const QString &up)
+    {
+        if (up == QLatin1String("AT+CSQ")) { reply({ QStringLiteral("+CSQ: %1,99").arg(qBound(0, int((m_rssi + 113) / 2), 31)) }); return true; }
+        if (up == QLatin1String("AT+CFUN?")) { reply({ QStringLiteral("+CFUN: %1").arg(m_cfun) }); return true; }
+        if (up.startsWith(QLatin1String("AT+CFUN="))) {
+            const QString v = up.mid(8);
+            if (v.startsWith(QLatin1String("1,1"))) { reply({}); urcLater(1500, QStringLiteral("RDY")); return true; }
+            m_cfun = v.toInt();
+            reply({});
+            return true;
+        }
+        if (up == QLatin1String("AT+CCLK?")) {
+            reply({ QStringLiteral("+CCLK: \"%1+08\"").arg(QDateTime::currentDateTime().toString(QStringLiteral("yy/MM/dd,HH:mm:ss"))) });
+            return true;
+        }
+        if (up == QLatin1String("AT+COPS=?")) {
+            QTimer::singleShot(3000, this, [this] {
+                reply({ QStringLiteral("+COPS: (2,\"SimNet\",\"SimNet\",\"00101\",7),(1,\"Other Mobile\",\"Other\",\"00102\",7),(3,\"Forbidden\",\"Forb\",\"00103\",2),,(0-4),(0-2)") });
+            });
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT+COPS="))) { reply({}); return true; }
+        if (up.startsWith(QLatin1String("AT+CPIN=\""))) {
+            if (cmd.contains(QLatin1String("\"0000\""))) reply({}, QStringLiteral("+CME ERROR: 16"));
+            else reply({});
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT+CLCK=\"SC\",")) || up.startsWith(QLatin1String("AT+CPWD="))) { reply({}); return true; }
+        if (up.startsWith(QLatin1String("AT+CGDCONT="))) { reply({}); return true; }
+        return false;
+    }
+
+    // ---- Sierra WP7607
+    QStringList gstatusLines() const
+    {
+        auto pad = [](const QString &s, int w) { return s.leftJustified(w); };
+        return {
+            QStringLiteral("!GSTATUS: "),
+            QStringLiteral("Current Time:  %1\t\tTemperature: %2").arg(m_tick + 120).arg(temperature()),
+            QStringLiteral("Modem Mitigate Level: 0\t\tModemProc Mitigate Level: 0\t"),
+            QStringLiteral("Reset Counter: 1\t\tMode:        %1").arg(pad(m_cfun == 1 ? QStringLiteral("ONLINE") : QStringLiteral("LOW POWER"), 15)),
+            QStringLiteral("System mode:   LTE        \tPS state:    Attached     "),
+            QStringLiteral("LTE band:      B%1     \t\tLTE bw:      15 MHz  ").arg(m_band),
+            QStringLiteral("LTE Rx chan:   %1\t\tLTE Tx chan: %2").arg(m_earfcn).arg(m_earfcn + 18000),
+            QStringLiteral("LTE CA state:  INACTIVE    "),
+            QStringLiteral("EMM state:     Registered     \tNormal Service "),
+            QStringLiteral("RRC state:     %1").arg(pad(m_tick % 20 < 6 ? QStringLiteral("RRC Connected") : QStringLiteral("RRC Idle"), 15)),
+            QStringLiteral("PCC RxM RSSI:  %1\t\tRSRP (dBm):  %2").arg(int(m_rssi)).arg(int(m_rsrp)),
+            QStringLiteral("PCC RxD RSSI:  %1\t\tRSRP (dBm):  %2").arg(int(m_rssi) - 5).arg(int(m_rsrp) - 3),
+            QStringLiteral("Tx Power:      --\t\tTAC:         1A2B (6699)"),
+            QStringLiteral("RSRQ (dB):     %1\t\tCell ID:     %2 (%3)").arg(int(m_rsrq)).arg(m_ci.rightJustified(8, u'0')).arg(m_ci.toUInt(nullptr, 16)),
+            QStringLiteral("SINR (dB):     %1").arg(m_sinr, 4, 'f', 1),
+        };
+    }
+
+    int temperature() const { return 31 + m_tick % 3 + (m_tick / 7) % 4; }
+
+    QStringList bandRow(const QString &index) const
+    {
+        // The current preset as AT!BAND? prints it (with a comma after the name).
+        const QStringList presets = m_transcript.value(QStringLiteral("AT!BAND=?")).lines;
+        for (const QString &l : presets) {
+            if (!l.startsWith(index + u',')) continue;
+            const QString name = l.mid(3, 30).trimmed();
+            const QStringList masks = l.mid(33).split(u' ', Qt::SkipEmptyParts);
+            // AT!BAND? lists TDS before L Band Mask 2.
+            return { QStringLiteral("Index, Name,                        GW Band Mask     L Band Mask 1    TDS Band Mask    L Band Mask 2"),
+                     QStringLiteral("%1, %2 %3 %4 %5 %6").arg(index, (name + u',').leftJustified(30), masks.value(0), masks.value(1),
+                                                              masks.value(3), masks.value(2)) };
+        }
+        return {};
+    }
+
+    bool handleWp76(const QString &cmd, const QString &up)
+    {
+        if (up.startsWith(QLatin1String("AT!ENTERCND="))) { reply({}); return true; }
+        if (up == QLatin1String("AT!GSTATUS?")) { reply(gstatusLines()); return true; }
+        if (up == QLatin1String("AT!PCTEMP?")) {
+            reply({ QStringLiteral("Temp state: Normal"), QStringLiteral("Temperature: %1.00 degC").arg(temperature()) });
+            return true;
+        }
+        if (up == QLatin1String("AT!SELRAT?")) {
+            for (const QString &l : m_transcript.value(QStringLiteral("AT!SELRAT=?")).lines)
+                if (l.startsWith(m_selrat + u',')) { reply({ QStringLiteral("!SELRAT: ") + l }); return true; }
+            reply({}, QStringLiteral("ERROR"));
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT!SELRAT="))) {
+            const QString v = up.mid(10).trimmed();
+            for (const QString &l : m_transcript.value(QStringLiteral("AT!SELRAT=?")).lines)
+                if (v.size() == 2 && l.startsWith(v + u',')) { m_selrat = v; reply({}); return true; }
+            if (v != QLatin1String("?")) { reply({}, QStringLiteral("ERROR")); return true; }
+            return false;
+        }
+        if (up == QLatin1String("AT!BAND?")) { reply(bandRow(m_bandPreset)); return true; }
+        if (up.startsWith(QLatin1String("AT!BAND=")) && up != QLatin1String("AT!BAND=?")) {
+            const QString v = up.mid(8).trimmed();
+            if (bandRow(v).isEmpty()) { reply({}, QStringLiteral("ERROR")); return true; }
+            m_bandPreset = v;
+            reply({});
+            return true;
+        }
+        if (up == QLatin1String("AT!RESET")) {
+            reply({});
+            m_gpsOn = false;
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT!GPSTRACK="))) {
+            if (m_gpsOn) { reply({}, QStringLiteral("ERROR")); return true; }
+            m_gpsOn = true;
+            m_gpsSince = QDateTime::currentMSecsSinceEpoch();
+            reply({});
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT!GPSEND="))) { m_gpsOn = false; m_gpsEnded = true; reply({}); return true; }
+        if (up.startsWith(QLatin1String("AT!GPSCLRASSIST=")) && up != QLatin1String("AT!GPSCLRASSIST=?")) { reply({}); return true; }
+        if (up.startsWith(QLatin1String("AT!GPSAUTOSTART=")) && up != QLatin1String("AT!GPSAUTOSTART=?")) {
+            m_autostart = up.mid(16).section(u',', 0, 0).toInt();
+            reply({});
+            return true;
+        }
+        if (up == QLatin1String("AT!GPSAUTOSTART?")) {
+            QStringList l = m_transcript.value(up).lines;
+            if (!l.isEmpty()) l[0] = QStringLiteral("function:  %1").arg(m_autostart);
+            reply(l);
+            return true;
+        }
+        if (up == QLatin1String("AT!GPSSTATUS?")) {
+            const QString now = QDateTime::currentDateTime().toString(QStringLiteral("yyyy MM dd %1 HH:mm:ss"))
+                                    .arg(QDateTime::currentDateTime().date().dayOfWeek() % 7);
+            const QString session = m_gpsOn ? QStringLiteral("ACTIVE") : m_gpsEnded ? QStringLiteral("FAIL,  FAILCODE = 9") : QStringLiteral("NONE");
+            const QString last = hasFix() ? QStringLiteral("GOOD") : m_gpsEnded ? QStringLiteral("FAIL,  FAILCODE = 9") : QStringLiteral("NONE");
+            reply({ QStringLiteral("Current time: ") + now,
+                    now + QStringLiteral(" Last Fix Status    = ") + last,
+                    now + QStringLiteral(" Fix Session Status = ") + session,
+                    QStringLiteral("No TTFF available") });
+            return true;
+        }
+        if (up == QLatin1String("AT!GPSLOC?")) {
+            if (!hasFix()) { reply({ QStringLiteral("Not Available") }); return true; }
+            reply({ QStringLiteral("Lat: %1 Deg").arg(m_lat, 0, 'f', 6), QStringLiteral("Lon: %1 Deg").arg(m_lon, 0, 'f', 6),
+                    QStringLiteral("Time: %1").arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODate)), QStringLiteral("3D Fix") });
+            return true;
+        }
+        // Live answers from handleCommon() take precedence over the recording.
+        static const QStringList live = { QStringLiteral("AT+CCLK?"), QStringLiteral("AT+CFUN?"), QStringLiteral("AT+CSQ") };
+        if (live.contains(up)) return false;
+        const auto it = m_transcript.constFind(up);
+        if (it == m_transcript.cend()) return false;
+        reply(it->lines, it->final);
+        Q_UNUSED(cmd);
+        return true;
     }
 
     // ---- eUICC: ISD-R on logical channels with chunked GET RESPONSE
@@ -343,14 +483,81 @@ private:
             else reply({}, QStringLiteral("ERROR"));
             return true;
         }
+        if (up.startsWith(QLatin1String("AT+CSIM="))) return handleCsim(cmd);
         if (!up.startsWith(QLatin1String("AT+CGLA="))) return false;
         const QStringList f = cmd.mid(8).split(u',');
         const int ch = f.value(0).toInt();
         const QString apdu = f.value(2).remove(u'"').toUpper();
         if (!m_channels.contains(ch)) { reply({}, QStringLiteral("+CME ERROR: 3")); return true; }
 
+        QByteArray response = es10Response(apdu);
+        if (apdu.startsWith(QLatin1String("00C00000")) || apdu.startsWith(QLatin1String("01C00000"))) {
+            const QString hex = nextChunk(apdu.mid(8, 2).toInt(nullptr, 16));
+            reply({ QStringLiteral("+CGLA: %1,\"%2\"").arg(hex.size()).arg(hex) });
+            return true;
+        }
+        if (response.isEmpty()) {
+            reply({ QStringLiteral("+CGLA: 4,\"6D00\"") });
+            return true;
+        }
+        m_pending = response;
+        const QString sw = QStringLiteral("61%1").arg(qMin(255, int(m_pending.size())), 2, 16, QLatin1Char('0')).toUpper();
+        reply({ QStringLiteral("+CGLA: 4,\"%1\"").arg(sw) });
+        return true;
+    }
+
+    // Next GET RESPONSE chunk of m_pending as hex + status word.
+    QString nextChunk(int le)
+    {
+        const int take = qMin(le == 0 ? 256 : le, int(m_pending.size()));
+        const QByteArray part = m_pending.left(take);
+        m_pending.remove(0, take);
+        const QString sw = m_pending.isEmpty() ? QStringLiteral("9000")
+                                               : QStringLiteral("61%1").arg(qMin(255, int(m_pending.size())), 2, 16, QLatin1Char('0')).toUpper();
+        return QString::fromLatin1(part.toHex()).toUpper() + sw;
+    }
+
+    // AT+CSIM: MANAGE CHANNEL, SELECT ISD-R and STORE DATA with the channel
+    // in the class byte (WP7607 has no AT+CCHO/AT+CGLA).
+    bool handleCsim(const QString &cmd)
+    {
+        static const QRegularExpression re(QStringLiteral("^AT\\+CSIM=(\\d+),\"([0-9A-Fa-f]+)\"$"), QRegularExpression::CaseInsensitiveOption);
+        const auto m = re.match(cmd.trimmed());
+        if (!m.hasMatch() || m.captured(1).toInt() != m.captured(2).size()) { reply({}, QStringLiteral("ERROR")); return true; }
+        const QString apdu = m.captured(2).toUpper();
+        auto answer = [this](const QString &hex) { reply({ QStringLiteral("+CSIM: %1,\"%2\"").arg(hex.size()).arg(hex) }); };
+        const int cla = apdu.left(2).toInt(nullptr, 16);
+        const int ch = cla & 0x03;
+        const QString ins = apdu.mid(2, 2);
+        if (ins == QLatin1String("70")) {
+            if (apdu.mid(4, 2) == QLatin1String("00")) {
+                const int n = m_nextChannel++;
+                m_channels.insert(n);
+                answer(QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')) + QStringLiteral("9000"));
+            } else {
+                answer(m_channels.remove(apdu.mid(6, 2).toInt(nullptr, 16)) ? QStringLiteral("9000") : QStringLiteral("6881"));
+            }
+            return true;
+        }
+        if (ch != 0 && !m_channels.contains(ch)) { answer(QStringLiteral("6881")); return true; }
+        if (ins == QLatin1String("A4")) {
+            if (!apdu.contains(QLatin1String("A0000005591010FFFFFFFF8900000100"))) { answer(QStringLiteral("6A82")); return true; }
+            m_pending = QByteArray::fromHex("6F108410A0000005591010FFFFFFFF8900000100");
+            answer(QStringLiteral("61%1").arg(int(m_pending.size()), 2, 16, QLatin1Char('0')).toUpper());
+            return true;
+        }
+        if (ins == QLatin1String("C0")) { answer(nextChunk(apdu.mid(8, 2).toInt(nullptr, 16))); return true; }
+        // ES10 requests are built with CLA 80; compare without the channel bits.
+        const QByteArray response = es10Response(QStringLiteral("80") + apdu.mid(2));
+        if (response.isEmpty()) { answer(QStringLiteral("6D00")); return true; }
+        m_pending = response;
+        answer(QStringLiteral("61%1").arg(qMin(255, int(m_pending.size())), 2, 16, QLatin1Char('0')).toUpper());
+        return true;
+    }
+
+    QByteArray es10Response(const QString &apdu) const
+    {
         QByteArray response;
-        bool chunked = true;
         if (apdu == QLatin1String("80E2910006BF3E035C015A")) {
             response = tlv(QByteArray::fromHex("BF3E"), tlv(QByteArray::fromHex("5A"), QByteArray::fromHex("89049032123451234512345678901235")));
         } else if (apdu == QLatin1String("80E2910003BF2D00")) {
@@ -376,27 +583,8 @@ private:
             info += tlv(QByteArray::fromHex("83"), QByteArray::fromHex("010203"));
             info += tlv(QByteArray::fromHex("84"), QByteArray::fromHex("8101028203012340830200F0"));
             response = tlv(QByteArray::fromHex("BF22"), info);
-        } else if (apdu.startsWith(QLatin1String("00C00000")) || apdu.startsWith(QLatin1String("01C00000"))) {
-            chunked = false;
-            const int le = apdu.mid(8, 2).toInt(nullptr, 16);
-            const int take = qMin(le == 0 ? 256 : le, int(m_pending.size()));
-            const QByteArray part = m_pending.left(take);
-            m_pending.remove(0, take);
-            const QString sw = m_pending.isEmpty() ? QStringLiteral("9000")
-                                                   : QStringLiteral("61%1").arg(qMin(255, int(m_pending.size())), 2, 16, QLatin1Char('0')).toUpper();
-            const QString hex = QString::fromLatin1(part.toHex()).toUpper() + sw;
-            reply({ QStringLiteral("+CGLA: %1,\"%2\"").arg(hex.size()).arg(hex) });
-            return true;
-        } else {
-            reply({ QStringLiteral("+CGLA: 4,\"6D00\"") });
-            return true;
         }
-        if (chunked) {
-            m_pending = response;
-            const QString sw = QStringLiteral("61%1").arg(qMin(255, int(m_pending.size())), 2, 16, QLatin1Char('0')).toUpper();
-            reply({ QStringLiteral("+CGLA: 4,\"%1\"").arg(sw) });
-        }
-        return true;
+        return response;
     }
 
     // ---- dynamics
@@ -415,7 +603,7 @@ private:
         m_rxBytes += 1500 + QRandomGenerator::global()->bounded(9000);
         if (m_tick % 150 == 0) {
             m_pci = m_pci == 114 ? 211 : 114;
-            m_ci = m_pci == 114 ? QStringLiteral("9B60201") : QStringLiteral("9B60202");
+            m_ci = m_pci == 114 ? QStringLiteral("1A2B301") : QStringLiteral("1A2B302");
         }
     }
 
@@ -492,6 +680,12 @@ private:
         }
     }
 
+    bool m_wp76 = false;
+    QHash<QString, TranscriptEntry> m_transcript;
+    QString m_selrat = QStringLiteral("00");
+    QString m_bandPreset = QStringLiteral("00");
+    int m_autostart = 2;
+    bool m_gpsEnded = false;
     Pty m_at, m_nmea;
     QByteArray m_rx;
     QTimer m_nmeaTimer, m_walk;
@@ -499,7 +693,7 @@ private:
     int m_tick = 0;
     double m_rsrp = -101, m_rsrq = -11, m_sinr = 8, m_rssi = -71;
     int m_pci = 114, m_earfcn = 2825, m_band = 7;
-    QString m_ci = QStringLiteral("9B60201");
+    QString m_ci = QStringLiteral("1A2B301");
     int m_cfun = 1, m_scanMode = 0, m_roam = 255;
     QString m_gwMask = QStringLiteral("0xd3"), m_lteMask = QStringLiteral("0x1a0000800d5");
     QString m_lock;
@@ -520,16 +714,27 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qmodem-sim"));
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("Fake Quectel EC25 on pseudo terminals"));
+    cli.setApplicationDescription(QStringLiteral("Fake Quectel EC25 or Sierra Wireless WP7607 on pseudo terminals"));
     cli.addHelpOption();
     const QCommandLineOption infoOpt(QStringLiteral("info"), QStringLiteral("Write the PTY paths to this file."), QStringLiteral("file"));
     const QCommandLineOption latOpt(QStringLiteral("lat"), QStringLiteral("Simulated latitude."), QStringLiteral("deg"), QStringLiteral("48.85837"));
     const QCommandLineOption lonOpt(QStringLiteral("lon"), QStringLiteral("Simulated longitude."), QStringLiteral("deg"), QStringLiteral("2.29448"));
     const QCommandLineOption delayOpt(QStringLiteral("fix-delay"), QStringLiteral("Seconds from engine start to first fix."), QStringLiteral("s"), QStringLiteral("6"));
-    cli.addOptions({ infoOpt, latOpt, lonOpt, delayOpt });
+    const QCommandLineOption modelOpt(QStringLiteral("model"), QStringLiteral("Modem to simulate: ec25 or wp76."), QStringLiteral("model"), QStringLiteral("ec25"));
+    cli.addOptions({ infoOpt, latOpt, lonOpt, delayOpt, modelOpt });
     cli.process(app);
 
-    Simulator sim(cli.value(latOpt).toDouble(), cli.value(lonOpt).toDouble(), cli.value(delayOpt).toInt());
+    const QString model = cli.value(modelOpt).toLower();
+    if (model != QLatin1String("ec25") && model != QLatin1String("wp76")) {
+        fprintf(stderr, "qmodem-sim: unknown model %s (ec25 or wp76)\n", qPrintable(model));
+        return 2;
+    }
+    Simulator sim(cli.value(latOpt).toDouble(), cli.value(lonOpt).toDouble(), cli.value(delayOpt).toInt(),
+                  model == QLatin1String("wp76"));
+    if (!sim.transcriptLoaded()) {
+        fprintf(stderr, "qmodem-sim: WP7607 transcript missing\n");
+        return 1;
+    }
     if (!sim.ok()) {
         fprintf(stderr, "qmodem-sim: could not open pseudo terminals\n");
         return 1;

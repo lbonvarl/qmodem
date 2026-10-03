@@ -66,6 +66,25 @@ bool SystemStatus::portRuleInstalled() const
         || QFile::exists(QStringLiteral("/usr/lib/udev/rules.d/78-qmodem.rules"));
 }
 
+bool SystemStatus::ruleTextCovers(const QString &ruleText, const QString &vid, const QString &pid)
+{
+    const QString needle = QStringLiteral("ATTRS{idVendor}==\"%1\", ATTRS{idProduct}==\"%2\"").arg(vid.toLower(), pid.toLower());
+    for (const QString &line : ruleText.split(u'\n'))
+        if (!line.trimmed().startsWith(u'#') && line.contains(needle, Qt::CaseInsensitive)) return true;
+    return false;
+}
+
+bool SystemStatus::portRuleCovers(const QString &vid, const QString &pid) const
+{
+    if (vid.isEmpty()) return false;
+    for (const char *path : { "/etc/udev/rules.d/78-qmodem.rules", "/usr/lib/udev/rules.d/78-qmodem.rules" }) {
+        QFile f(QString::fromLatin1(path));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        return ruleTextCovers(QString::fromUtf8(f.readAll()), vid, pid); // the first one found wins
+    }
+    return false;
+}
+
 bool SystemStatus::canAccess(const QString &devicePath)
 {
     if (devicePath.isEmpty()) return false;

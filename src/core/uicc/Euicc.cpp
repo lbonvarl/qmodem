@@ -134,6 +134,26 @@ QString getResponseApdu(int le)
     return QStringLiteral("00C00000%1").arg(le & 0xff, 2, 16, QLatin1Char('0')).toUpper();
 }
 
+QString manageChannelCloseApdu(int channel)
+{
+    return QStringLiteral("007080") + QStringLiteral("%1").arg(channel & 0xff, 2, 16, QLatin1Char('0')).toUpper()
+           + QStringLiteral("00");
+}
+
+QString selectAidApdu(const QString &aid)
+{
+    return QStringLiteral("00A40400%1%2").arg(int(aid.size() / 2), 2, 16, QLatin1Char('0')).arg(aid).toUpper();
+}
+
+QString withChannel(const QString &apdu, int channel)
+{
+    if (channel < 0 || channel > 3 || apdu.size() < 2) return {};
+    bool ok = false;
+    const int cla = apdu.left(2).toInt(&ok, 16);
+    if (!ok) return {};
+    return QStringLiteral("%1").arg((cla & 0xFC) | channel, 2, 16, QLatin1Char('0')).toUpper() + apdu.mid(2);
+}
+
 ApduResponse splitResponse(const QString &hexText)
 {
     ApduResponse r;

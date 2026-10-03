@@ -11,9 +11,11 @@ target_compile_definitions(qmodemcore PUBLIC
     QMODEM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 file(GLOB QMODEM_THEME_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/data/themes/*.toml)
+file(GLOB QMODEM_MODEM_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/data/modems/*.json)
 qt_add_resources(qmodemcore "qmodem_data"
     PREFIX "/qmodem"
     BASE ${PROJECT_SOURCE_DIR}/data
     FILES
         ${PROJECT_SOURCE_DIR}/data/commands.json
-        ${QMODEM_THEME_FILES})
+        ${QMODEM_THEME_FILES}
+        ${QMODEM_MODEM_FILES})

@@ -31,7 +31,7 @@ Rectangle {
             ColumnLayout {
                 spacing: 0
                 Label { text: "qmodem"; strong: true; font.pixelSize: Theme.title }
-                Label { text: "EC25 workbench"; dim: true; font.pixelSize: Theme.caption }
+                Label { text: App.modem.profile.name ? App.modem.profile.name + " workbench" : qsTr("modem workbench"); dim: true; font.pixelSize: Theme.caption }
             }
         }
 

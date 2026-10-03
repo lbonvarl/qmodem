@@ -12,10 +12,10 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
-#include <QMap>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+#include <algorithm>
 #include <memory>
 
 namespace P = Ec25Parsers;
@@ -25,6 +25,7 @@ namespace {
 
 constexpr int kSeriesCapacity = 4000;
 constexpr int kMaxEvents = 300;
+const char *const kGroups[] = { "identity", "sim", "config", "fast", "medium", "packet", "slow", "gnss" };
 
 QString channelsFile()
 {
@@ -51,6 +52,25 @@ bool matches(const QString &value, const char *pattern)
     return QRegularExpression(QString::fromLatin1(pattern)).match(value).hasMatch();
 }
 
+// The APDU inside AT+CSIM=<len>,"<apdu>", upper case; empty for other commands.
+QString csimApdu(const QString &command)
+{
+    static const QRegularExpression re(QStringLiteral("^AT\\+CSIM=\\d+,\"?([0-9A-Fa-f]+)\"?$"), QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(command.trimmed());
+    return m.hasMatch() ? m.captured(1).toUpper() : QString();
+}
+
+QString csimCommand(const QString &apdu)
+{
+    return QStringLiteral("AT+CSIM=%1,\"%2\"").arg(apdu.size()).arg(apdu);
+}
+
+QString cellText(const QVariantMap &s)
+{
+    const QString ci = QStringLiteral("CI %1").arg(s.value(QStringLiteral("ciHex")).toString());
+    return s.contains(QStringLiteral("pci")) ? QStringLiteral("PCI %1 (%2)").arg(s.value(QStringLiteral("pci")).toString(), ci) : ci;
+}
+
 } // namespace
 
 ModemController::ModemController(Settings *settings, QObject *parent)
@@ -66,9 +86,9 @@ ModemController::ModemController(Settings *settings, QObject *parent)
     m_discoveryTimer.setSingleShot(true);
     connect(&m_discoveryTimer, &QTimer::timeout, this, &ModemController::start);
 
-    connect(&m_fastTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("fast"), fastSteps()); });
-    connect(&m_mediumTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("medium"), mediumSteps()); });
-    connect(&m_slowTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("slow"), slowSteps()); });
+    connect(&m_fastTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("fast")); });
+    connect(&m_mediumTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("medium")); });
+    connect(&m_slowTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("slow")); });
 
     connect(m_engine, &AtEngine::portLost, this, &ModemController::onPortLost);
     connect(m_engine, &AtEngine::commandFinished, this, &ModemController::trackChannels);
@@ -77,14 +97,15 @@ ModemController::ModemController(Settings *settings, QObject *parent)
         if (prefix == QLatin1String("+CEREG") || prefix == QLatin1String("+CGREG") || prefix == QLatin1String("+CREG")) {
             const QString key = prefix == QLatin1String("+CEREG") ? QStringLiteral("eps")
                               : prefix == QLatin1String("+CGREG") ? QStringLiteral("ps") : QStringLiteral("cs");
-            m_network.insert(key, P::creg(line, false));
-            emit networkChanged();
-            pollGroup(QStringLiteral("medium"), mediumSteps());
+            const ModemState before = m_s;
+            m_s.network.insert(key, P::creg(line, false));
+            commit(before);
+            pollGroup(QStringLiteral("medium"));
         } else if (prefix == QLatin1String("+CPIN")) {
-            pollGroup(QStringLiteral("sim"), simSteps());
+            pollGroup(QStringLiteral("sim"));
         } else if (prefix == QLatin1String("+CGEV")) {
             logEvent(QStringLiteral("data"), line.mid(7).trimmed());
-            pollGroup(QStringLiteral("packet"), packetSteps());
+            pollGroup(QStringLiteral("packet"));
         } else if (line.trimmed() == QLatin1String("RDY")) {
             logEvent(QStringLiteral("module"), tr("Module reports RDY (restarted)"));
         } else if (line.trimmed() == QLatin1String("POWERED DOWN")) {
@@ -160,12 +181,24 @@ void ModemController::start()
         m_ports.nmea = m_overrideNmea;
         m_ports.product = QStringLiteral("override");
     } else {
-        m_ports = Discovery::findEc25();
+        m_ports = Discovery::find();
+        // Provisional profile from the USB id, so the UI knows the modem even while the
+        // port is on hold; ATI confirms or refines it once the port is open.
+        if (m_ports.found && (!m_driver || m_driver->profile().id != m_ports.profileId)) {
+            QString reason;
+            const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
+                                 : m_settings ? m_settings->modemProfile() : QString();
+            const ModemProfile p = ModemProfiles::resolve(m_ports.vendorId, m_ports.productId, {}, forced, &reason);
+            if (!m_driver || m_driver->profile().id != p.id) useProfile(p, reason);
+        }
     }
     emit sessionChanged();
 
     if (!m_ports.found || m_ports.at.isEmpty()) {
-        setState(QStringLiteral("searching"), tr("Looking for a Quectel EC25 (USB 2c7c:0125)…"));
+        QStringList known;
+        for (const ModemProfile &p : ModemProfiles::all())
+            for (const ModemProfile::UsbId &u : p.usb) known << QStringLiteral("%1 %2 (%3:%4)").arg(p.vendor, p.name, u.vid, u.pid);
+        setState(QStringLiteral("searching"), tr("Looking for a supported modem: %1…").arg(known.join(QStringLiteral(", "))));
         m_discoveryTimer.start(3000);
         return;
     }
@@ -200,6 +233,7 @@ void ModemController::onPortLost(const QString &reason)
 {
     stopPolling();
     m_groupsInFlight.clear();
+    m_groupsRerun.clear();
     if (!m_openChannels.isEmpty()) {
         m_openChannels.clear(); // a module reset closes them
         persistChannels();
@@ -212,30 +246,81 @@ void ModemController::onPortLost(const QString &reason)
 
 void ModemController::initSession()
 {
-    sweepStaleChannels();
     m_engine->send(QStringLiteral("ATE0"), AtRequest::Action, [this](const AtResult &r) {
         if (!r.ok()) {
             setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, r.finalLine()));
             m_engine->close();
             m_discoveryTimer.start(5000);
-            return;
         }
-        setState(QStringLiteral("ready"), m_ports.at);
-        logEvent(QStringLiteral("port"), tr("Connected on %1").arg(m_ports.at));
-        startPolling();
     }, 3000, QStringLiteral("init"));
     m_engine->send(QStringLiteral("AT+CMEE=2"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
+    // ATI picks the profile when USB ids alone do not (port overrides, shared ids).
+    m_engine->send(QStringLiteral("ATI"), AtRequest::Action, [this](const AtResult &r) {
+        if (r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted || !m_engine->isOpen()) return;
+        QString reason;
+        const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
+                             : m_settings ? m_settings->modemProfile() : QString();
+        const ModemProfile profile = ModemProfiles::resolve(m_ports.vendorId, m_ports.productId,
+                                                            r.ok() ? r.lines.join(u'\n') : QString(), forced, &reason);
+        useProfile(profile, reason);
+        sweepStaleChannels();
+        for (const QString &cmd : m_driver->initCommands()) {
+            AtRequest req;
+            req.command = cmd;
+            req.priority = AtRequest::Action;
+            req.timeoutMs = 3000;
+            req.tag = QStringLiteral("init");
+            req.sensitive = cmd.contains(u'"'); // passwords (AT!ENTERCND="…")
+            m_engine->send(std::move(req));
+        }
+        setState(QStringLiteral("ready"), m_ports.at);
+        logEvent(QStringLiteral("port"), tr("Connected to %1 %2 on %3").arg(profile.vendor, profile.name, m_ports.at));
+        startPolling();
+    }, 3000, QStringLiteral("init"));
+}
+
+void ModemController::useProfile(const ModemProfile &profile, const QString &reason)
+{
+    const bool changed = !m_driver || m_driver->profile().id != profile.id;
+    if (changed) {
+        // A different modem: forget everything the previous one reported.
+        m_s = ModemState();
+        m_bandSnapshot.clear();
+        m_operators.clear();
+        emit identityChanged();
+        emit simChanged();
+        emit networkChanged();
+        emit servingChanged();
+        emit neighboursChanged();
+        emit signalChanged();
+        emit radioConfigChanged();
+        emit packetChanged();
+        emit healthChanged();
+        emit gnssEngineChanged();
+        emit uiccChanged();
+        emit operatorsChanged();
+    }
+    m_driver = createModemDriver(profile);
+    m_profileMap = profile.toMap();
+    m_profileMap.insert(QStringLiteral("resolvedBy"), reason);
+    m_profileMap.insert(QStringLiteral("driverName"), m_driver->name());
+    m_profileMap.insert(QStringLiteral("euiccMethod"), m_driver->euiccMethod());
+    if (m_settings) m_settings->setActiveModem(profile.id);
+    emit profileChanged();
+    updateCapabilities();
+}
+
+void ModemController::updateCapabilities()
+{
+    const QVariantMap caps = m_driver ? m_driver->capabilities(m_s) : QVariantMap();
+    if (caps == m_caps) return;
+    m_caps = caps;
+    emit capabilitiesChanged();
 }
 
 void ModemController::startPolling()
 {
-    pollGroup(QStringLiteral("identity"), identitySteps());
-    pollGroup(QStringLiteral("sim"), simSteps());
-    pollGroup(QStringLiteral("config"), configSteps());
-    pollGroup(QStringLiteral("fast"), fastSteps());
-    pollGroup(QStringLiteral("medium"), mediumSteps());
-    pollGroup(QStringLiteral("slow"), slowSteps());
-    pollGroup(QStringLiteral("gnss"), gnssSteps());
+    for (const char *g : kGroups) pollGroup(QString::fromLatin1(g));
     m_fastTimer.start();
     m_mediumTimer.start();
     m_slowTimer.start();
@@ -252,449 +337,169 @@ void ModemController::refresh(const QString &area)
 {
     if (!ready()) return;
     const bool all = area == QLatin1String("all");
-    if (all || area == QLatin1String("identity")) pollGroup(QStringLiteral("identity"), identitySteps());
-    if (all || area == QLatin1String("sim")) pollGroup(QStringLiteral("sim"), simSteps());
-    if (all || area == QLatin1String("config")) pollGroup(QStringLiteral("config"), configSteps());
-    if (all || area == QLatin1String("radio")) pollGroup(QStringLiteral("fast"), fastSteps());
-    if (all || area == QLatin1String("network")) pollGroup(QStringLiteral("medium"), mediumSteps());
-    if (all || area == QLatin1String("packet")) pollGroup(QStringLiteral("packet"), packetSteps());
-    if (all || area == QLatin1String("health")) pollGroup(QStringLiteral("slow"), slowSteps());
-    if (all || area == QLatin1String("gnss")) pollGroup(QStringLiteral("gnss"), gnssSteps());
+    static const QList<QPair<const char *, const char *>> areas = {
+        { "identity", "identity" }, { "sim", "sim" }, { "config", "config" }, { "radio", "fast" },
+        { "network", "medium" }, { "packet", "packet" }, { "health", "slow" }, { "gnss", "gnss" } };
+    for (const auto &a : areas)
+        if (all || area == QLatin1String(a.first)) pollGroup(QString::fromLatin1(a.second), true);
 }
 
-void ModemController::pollGroup(const QString &name, const QList<Step> &steps)
+void ModemController::pollGroup(const QString &name, bool rerun)
 {
-    if (!m_engine->isOpen() || steps.isEmpty() || m_groupsInFlight.contains(name)) return;
+    if (!m_engine->isOpen() || !m_driver) return;
+    if (m_groupsInFlight.contains(name)) {
+        if (rerun) m_groupsRerun.insert(name);
+        return;
+    }
+    const QList<DriverStep> steps = m_driver->steps(name);
+    if (steps.isEmpty()) return;
     m_groupsInFlight.insert(name);
     auto remaining = std::make_shared<int>(int(steps.size()));
-    for (const Step &s : steps) {
-        auto handler = s.handler;
-        m_engine->send(s.command, AtRequest::Poll, [this, handler, remaining, name](const AtResult &r) {
-            if (r.status != AtResult::Status::PortClosed && r.status != AtResult::Status::Aborted && handler)
-                handler(r);
-            if (--*remaining == 0) m_groupsInFlight.remove(name);
+    for (const DriverStep &s : steps) {
+        auto apply = s.apply;
+        m_engine->send(s.command, AtRequest::Poll, [this, apply, remaining, name](const AtResult &r) {
+            if (r.status != AtResult::Status::PortClosed && r.status != AtResult::Status::Aborted && apply) {
+                const ModemState before = m_s;
+                apply(r, m_s);
+                commit(before);
+            }
+            if (--*remaining == 0) {
+                m_groupsInFlight.remove(name);
+                if (m_groupsRerun.remove(name)) pollGroup(name);
+            }
         }, s.timeoutMs, QStringLiteral("poll:") + name);
     }
 }
 
-// ---------------------------------------------------------------- poll groups
+// ---------------------------------------------------------------- state
 
-QList<ModemController::Step> ModemController::identitySteps()
+void ModemController::decorateSignal()
 {
-    return {
-        { QStringLiteral("ATI"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantMap m = P::ati(r.lines);
-              for (auto it = m.begin(); it != m.end(); ++it) m_identity.insert(it.key(), it.value());
-              emit identityChanged();
-          } },
-        { QStringLiteral("AT+QGMR"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_identity.insert(QStringLiteral("firmware"), P::qgmr(r.lines));
-              emit identityChanged();
-          } },
-        { QStringLiteral("AT+CSUB"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_identity.insert(QStringLiteral("subEdition"), P::csub(r.lines));
-              emit identityChanged();
-          } },
-        { QStringLiteral("AT+CGSN"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_identity.insert(QStringLiteral("imei"), P::firstPlainLine(r.lines));
-              emit identityChanged();
-          } },
-    };
-}
-
-QList<ModemController::Step> ModemController::simSteps()
-{
-    return {
-        { QStringLiteral("AT+CPIN?"), [this](const AtResult &r) {
-              const QString before = m_sim.value(QStringLiteral("state")).toString();
-              QString state;
-              if (r.ok()) state = P::cpin(r.lines);
-              else if (r.status == AtResult::Status::CmeError) state = r.errorText;
-              else return;
-              m_sim.insert(QStringLiteral("state"), state);
-              m_sim.insert(QStringLiteral("ready"), state == QLatin1String("READY"));
-              if (!before.isEmpty() && before != state)
-                  logEvent(QStringLiteral("sim"), tr("SIM state: %1 → %2").arg(before, state));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+QPINC?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantMap m = P::qpinc(r.lines);
-              for (auto it = m.begin(); it != m.end(); ++it) m_sim.insert(it.key(), it.value());
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+CLCK=\"SC\",2"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("pinLocked"), P::clckLocked(r.lines));
-              emit simChanged();
-          }, 5000 },
-        { QStringLiteral("AT+CIMI"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QString imsi = P::firstPlainLine(r.lines);
-              m_sim.insert(QStringLiteral("imsi"), imsi);
-              if (imsi.size() >= 5) m_sim.insert(QStringLiteral("homeMcc"), imsi.left(3));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+QCCID"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("iccid"), P::qccid(r.lines));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+CNUM"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("msisdn"), P::cnum(r.lines));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+CSCA?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("smsc"), P::csca(r.lines));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+QINISTAT"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("init"), P::qinistat(r.lines));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+QSIMDET?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QStringList f = AtParse::firstFields(r.lines, QStringLiteral("+QSIMDET"));
-              m_sim.insert(QStringLiteral("hotplug"), f.value(0) == QLatin1String("1"));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+QSIMSTAT?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QStringList f = AtParse::firstFields(r.lines, QStringLiteral("+QSIMSTAT"));
-              m_sim.insert(QStringLiteral("inserted"), f.value(1) == QLatin1String("1"));
-              m_sim.insert(QStringLiteral("insertReport"), f.value(0) == QLatin1String("1"));
-              emit simChanged();
-          } },
-        { QStringLiteral("AT+CRSM=176,28486,0,0,17"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_sim.insert(QStringLiteral("spn"), P::crsmSpn(r.lines));
-              emit simChanged();
-          }, 5000 },
-    };
-}
-
-QList<ModemController::Step> ModemController::configSteps()
-{
-    auto qcfgInt = [this](const QString &key, std::function<QString(int)> text) {
-        return Step{ QStringLiteral("AT+QCFG=\"%1\"").arg(key), [this, key, text](const AtResult &r) {
-                         if (!r.ok()) return;
-                         const QStringList v = P::qcfg(r.lines, key);
-                         if (v.isEmpty()) return;
-                         bool ok = false;
-                         const int n = v.value(0).toInt(&ok);
-                         m_radioConfig.insert(key, ok ? QVariant(n) : QVariant(v.value(0)));
-                         if (ok && text) m_radioConfig.insert(key + QStringLiteral("Text"), text(n));
-                         emit radioConfigChanged();
-                     } };
-    };
-    return {
-        { QStringLiteral("AT+QCFG=\"band\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_radioConfig.insert(QStringLiteral("band"), P::qcfgBand(r.lines));
-              emit radioConfigChanged();
-          } },
-        qcfgInt(QStringLiteral("nwscanmode"), T::nwScanModeText),
-        { QStringLiteral("AT+QCFG=\"nwscanseq\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_radioConfig.insert(QStringLiteral("nwscanseq"), P::qcfg(r.lines, QStringLiteral("nwscanseq")).value(0));
-              emit radioConfigChanged();
-          } },
-        qcfgInt(QStringLiteral("roamservice"), T::roamServiceText),
-        qcfgInt(QStringLiteral("servicedomain"), T::serviceDomainText),
-        qcfgInt(QStringLiteral("usbnet"), T::usbNetText),
-        { QStringLiteral("AT+QURCCFG=\"urcport\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_radioConfig.insert(QStringLiteral("urcport"), P::qurccfg(r.lines).value(QStringLiteral("urcport")));
-              emit radioConfigChanged();
-          } },
-        { QStringLiteral("AT+QNWLOCK=\"common/4g\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_radioConfig.insert(QStringLiteral("lock"), P::qnwlock(r.lines));
-              emit radioConfigChanged();
-          } },
-        { QStringLiteral("AT+CFUN?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const int v = P::cfun(r.lines);
-              const int before = m_network.value(QStringLiteral("cfun"), -1).toInt();
-              m_network.insert(QStringLiteral("cfun"), v);
-              m_network.insert(QStringLiteral("cfunText"), T::cfunText(v));
-              if (before >= 0 && before != v) logEvent(QStringLiteral("radio"), tr("Functionality: %1").arg(T::cfunText(v)));
-              emit networkChanged();
-          } },
-    };
-}
-
-QList<ModemController::Step> ModemController::fastSteps()
-{
-    return {
-        { QStringLiteral("AT+QCSQ"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantMap q = P::qcsq(r.lines);
-              QVariantMap s = q;
-              const qint64 t = nowMs();
-              if (q.value(QStringLiteral("sysmode")) == QLatin1String("LTE")) {
-                  const double rsrp = q.value(QStringLiteral("rsrp")).toDouble();
-                  const double rsrq = q.value(QStringLiteral("rsrq")).toDouble();
-                  const double sinr = q.value(QStringLiteral("sinr")).toDouble();
-                  const double rssi = q.value(QStringLiteral("rssi")).toDouble();
-                  s.insert(QStringLiteral("rsrpQuality"), T::rsrpQuality(rsrp));
-                  s.insert(QStringLiteral("rsrqQuality"), T::rsrqQuality(rsrq));
-                  s.insert(QStringLiteral("sinrQuality"), T::sinrQuality(sinr));
-                  s.insert(QStringLiteral("rssiQuality"), T::rssiQuality(rssi));
-                  s.insert(QStringLiteral("percent"), T::rsrpPercent(rsrp));
-                  s.insert(QStringLiteral("quality"), T::rsrpQuality(rsrp));
-                  s.insert(QStringLiteral("qualityText"), T::qualityText(T::rsrpQuality(rsrp)));
-                  if (q.contains(QStringLiteral("rsrp"))) m_rsrp->append(t, rsrp);
-                  if (q.contains(QStringLiteral("rsrq"))) m_rsrq->append(t, rsrq);
-                  if (q.contains(QStringLiteral("sinr"))) m_sinr->append(t, sinr);
-                  if (q.contains(QStringLiteral("rssi"))) m_rssi->append(t, rssi);
-              } else if (q.contains(QStringLiteral("rssi"))) {
-                  const double rssi = q.value(QStringLiteral("rssi")).toDouble();
-                  s.insert(QStringLiteral("quality"), T::rssiQuality(rssi));
-                  s.insert(QStringLiteral("qualityText"), T::qualityText(T::rssiQuality(rssi)));
-                  s.insert(QStringLiteral("percent"), qBound(0, int((rssi + 110) * 2), 100));
-                  m_rssi->append(t, rssi);
-              } else {
-                  s.insert(QStringLiteral("quality"), 0);
-                  s.insert(QStringLiteral("qualityText"), T::qualityText(0));
-                  s.insert(QStringLiteral("percent"), 0);
-              }
-              m_signal = s;
-              emit signalChanged();
-          } },
-        { QStringLiteral("AT+QENG=\"servingcell\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantMap s = P::qengServing(r.lines);
-              const QString beforeKey = QStringLiteral("%1/%2/%3").arg(m_serving.value(QStringLiteral("ciHex")).toString(),
-                                                                       m_serving.value(QStringLiteral("pci")).toString(),
-                                                                       m_serving.value(QStringLiteral("earfcn")).toString());
-              const QString afterKey = QStringLiteral("%1/%2/%3").arg(s.value(QStringLiteral("ciHex")).toString(),
-                                                                      s.value(QStringLiteral("pci")).toString(),
-                                                                      s.value(QStringLiteral("earfcn")).toString());
-              if (!m_serving.isEmpty() && s.contains(QStringLiteral("pci")) && m_serving.contains(QStringLiteral("pci"))
-                  && beforeKey != afterKey) {
-                  logEvent(QStringLiteral("radio"),
-                           tr("Cell change: PCI %1 → %2 (EARFCN %3, band %4)")
-                               .arg(m_serving.value(QStringLiteral("pci")).toString(), s.value(QStringLiteral("pci")).toString(),
-                                    s.value(QStringLiteral("earfcn")).toString(), s.value(QStringLiteral("band")).toString()));
-              }
-              m_serving = s;
-              emit servingChanged();
-          } },
-    };
-}
-
-QList<ModemController::Step> ModemController::mediumSteps()
-{
-    auto reg = [this](const QString &cmd, const QString &prefix, const QString &key) {
-        return Step{ cmd, [this, prefix, key](const AtResult &r) {
-                         if (!r.ok()) return;
-                         for (const QString &l : r.lines) {
-                             if (AtParse::prefixOf(l) != prefix) continue;
-                             const QVariantMap m = P::creg(l, true);
-                             const int before = m_network.value(key).toMap().value(QStringLiteral("stat"), -1).toInt();
-                             const int after = m.value(QStringLiteral("stat"), -1).toInt();
-                             m_network.insert(key, m);
-                             if (key == QLatin1String("eps") || key == QLatin1String("ps")) {
-                                 const bool registered = m_network.value(QStringLiteral("eps")).toMap().value(QStringLiteral("registered")).toBool()
-                                                         || m_network.value(QStringLiteral("ps")).toMap().value(QStringLiteral("registered")).toBool();
-                                 m_network.insert(QStringLiteral("registered"), registered);
-                                 m_network.insert(QStringLiteral("roaming"),
-                                                  m_network.value(QStringLiteral("eps")).toMap().value(QStringLiteral("roaming")).toBool()
-                                                      || m_network.value(QStringLiteral("ps")).toMap().value(QStringLiteral("roaming")).toBool());
-                             }
-                             if (key == QLatin1String("eps") && before >= 0 && before != after)
-                                 logEvent(QStringLiteral("network"), tr("LTE registration: %1").arg(T::regStatusText(after)));
-                             emit networkChanged();
-                             break;
-                         }
-                     } };
-    };
-    QList<Step> steps = {
-        reg(QStringLiteral("AT+CEREG?"), QStringLiteral("+CEREG"), QStringLiteral("eps")),
-        reg(QStringLiteral("AT+CGREG?"), QStringLiteral("+CGREG"), QStringLiteral("ps")),
-        reg(QStringLiteral("AT+CREG?"), QStringLiteral("+CREG"), QStringLiteral("cs")),
-        { QStringLiteral("AT+COPS?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantMap c = P::cops(r.lines);
-              const QString before = m_network.value(QStringLiteral("cops")).toMap().value(QStringLiteral("actText")).toString();
-              m_network.insert(QStringLiteral("cops"), c);
-              m_network.insert(QStringLiteral("operator"), c.value(QStringLiteral("oper")));
-              const QString after = c.value(QStringLiteral("actText")).toString();
-              if (!before.isEmpty() && before != after) logEvent(QStringLiteral("network"), tr("Access technology: %1").arg(after));
-              emit networkChanged();
-          }, 10000 },
-        { QStringLiteral("AT+QNWINFO"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_network.insert(QStringLiteral("nwinfo"), P::qnwinfo(r.lines));
-              emit networkChanged();
-          } },
-        { QStringLiteral("AT+QSPN"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_network.insert(QStringLiteral("spn"), P::qspn(r.lines));
-              emit networkChanged();
-          } },
-        { QStringLiteral("AT+QENG=\"neighbourcell\""), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_neighbours = P::qengNeighbours(r.lines);
-              emit neighboursChanged();
-          }, 5000 },
-    };
-    steps += packetSteps();
-    return steps;
-}
-
-QList<ModemController::Step> ModemController::packetSteps()
-{
-    return {
-        { QStringLiteral("AT+CGDCONT?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_cgdcont = P::cgdcont(r.lines);
-              mergeContexts();
-          } },
-        { QStringLiteral("AT+CGACT?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_cgact = P::cgact(r.lines);
-              mergeContexts();
-          } },
-        { QStringLiteral("AT+CGPADDR"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_cgpaddr = P::cgpaddr(r.lines);
-              mergeContexts();
-          } },
-        { QStringLiteral("AT+CGCONTRDP"), [this](const AtResult &r) {
-              m_cgcontrdp = r.ok() ? P::cgcontrdp(r.lines) : QVariantList();
-              mergeContexts();
-          } },
-        { QStringLiteral("AT+QICSGP=1"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_packet.insert(QStringLiteral("qicsgp"), P::qicsgp(r.lines));
-              emit packetChanged();
-          } },
-        { QStringLiteral("AT+QGDCNT?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_packet.insert(QStringLiteral("counters"), P::qgdcnt(r.lines));
-              emit packetChanged();
-          } },
-        { QStringLiteral("AT$QCRMCALL?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_packet.insert(QStringLiteral("rmnet"), P::qcrmcall(r.lines));
-              emit packetChanged();
-          } },
-    };
-}
-
-QList<ModemController::Step> ModemController::slowSteps()
-{
-    QList<Step> steps = {
-        { QStringLiteral("AT+QTEMP"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariantList temps = P::qtemp(r.lines);
-              m_health.insert(QStringLiteral("temps"), temps);
-              int maxT = -1000;
-              for (const QVariant &t : temps) maxT = qMax(maxT, t.toMap().value(QStringLiteral("celsius")).toInt());
-              if (maxT > -1000) {
-                  m_health.insert(QStringLiteral("maxTemp"), maxT);
-                  m_temp->append(nowMs(), maxT);
-              }
-              emit healthChanged();
-          } },
-        { QStringLiteral("AT+CBC"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_health.insert(QStringLiteral("millivolts"), P::cbc(r.lines).value(QStringLiteral("millivolts")));
-              emit healthChanged();
-          } },
-        { QStringLiteral("AT+CCLK?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_health.insert(QStringLiteral("clock"), P::cclk(r.lines));
-              emit healthChanged();
-          } },
-        { QStringLiteral("AT+QLTS=1"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              m_health.insert(QStringLiteral("networkTime"), P::qlts(r.lines));
-              emit healthChanged();
-          } },
-    };
-    const QList<Step> sim = simSteps();
-    steps << sim.value(0) << sim.value(1); // CPIN?, QPINC?
-    steps << configSteps().last();         // CFUN?
-    steps << gnssSteps().first();          // QGPS?
-    return steps;
-}
-
-QList<ModemController::Step> ModemController::gnssSteps()
-{
-    auto cfg = [this](const QString &key) {
-        return Step{ QStringLiteral("AT+QGPSCFG=\"%1\"").arg(key), [this, key](const AtResult &r) {
-                         if (!r.ok()) return;
-                         m_gnssEngine.insert(key, P::qgpscfg(r.lines, key).join(QStringLiteral(",")));
-                         emit gnssEngineChanged();
-                     } };
-    };
-    return {
-        { QStringLiteral("AT+QGPS?"), [this](const AtResult &r) {
-              if (!r.ok()) return;
-              const QVariant on = P::qgps(r.lines);
-              if (!on.isValid()) return;
-              const bool before = m_gnssEngine.value(QStringLiteral("on")).toBool();
-              m_gnssEngine.insert(QStringLiteral("on"), on.toBool());
-              if (m_gnssEngine.contains(QStringLiteral("known")) && before != on.toBool())
-                  logEvent(QStringLiteral("gnss"), on.toBool() ? tr("GNSS engine on") : tr("GNSS engine off"));
-              m_gnssEngine.insert(QStringLiteral("known"), true);
-              emit gnssEngineChanged();
-          } },
-        cfg(QStringLiteral("outport")),
-        cfg(QStringLiteral("nmeasrc")),
-        cfg(QStringLiteral("gnssconfig")),
-        cfg(QStringLiteral("autogps")),
-        cfg(QStringLiteral("gpsnmeatype")),
-    };
-}
-
-void ModemController::mergeContexts()
-{
-    QMap<int, QVariantMap> byCid;
-    for (const QVariant &v : std::as_const(m_cgdcont)) {
-        const QVariantMap m = v.toMap();
-        QVariantMap &c = byCid[m.value(QStringLiteral("cid")).toInt()];
-        c.insert(m);
+    QVariantMap &s = m_s.signal;
+    const qint64 t = nowMs();
+    if (s.contains(QStringLiteral("rsrp"))) {
+        const double rsrp = s.value(QStringLiteral("rsrp")).toDouble();
+        s.insert(QStringLiteral("rsrpQuality"), T::rsrpQuality(rsrp));
+        if (s.contains(QStringLiteral("rsrq"))) s.insert(QStringLiteral("rsrqQuality"), T::rsrqQuality(s.value(QStringLiteral("rsrq")).toDouble()));
+        if (s.contains(QStringLiteral("sinr"))) s.insert(QStringLiteral("sinrQuality"), T::sinrQuality(s.value(QStringLiteral("sinr")).toDouble()));
+        if (s.contains(QStringLiteral("rssi"))) s.insert(QStringLiteral("rssiQuality"), T::rssiQuality(s.value(QStringLiteral("rssi")).toDouble()));
+        s.insert(QStringLiteral("percent"), T::rsrpPercent(rsrp));
+        s.insert(QStringLiteral("quality"), T::rsrpQuality(rsrp));
+        s.insert(QStringLiteral("qualityText"), T::qualityText(T::rsrpQuality(rsrp)));
+        m_rsrp->append(t, rsrp);
+        if (s.contains(QStringLiteral("rsrq"))) m_rsrq->append(t, s.value(QStringLiteral("rsrq")).toDouble());
+        if (s.contains(QStringLiteral("sinr"))) m_sinr->append(t, s.value(QStringLiteral("sinr")).toDouble());
+        if (s.contains(QStringLiteral("rssi"))) m_rssi->append(t, s.value(QStringLiteral("rssi")).toDouble());
+    } else if (s.contains(QStringLiteral("rssi"))) {
+        const double rssi = s.value(QStringLiteral("rssi")).toDouble();
+        s.insert(QStringLiteral("quality"), T::rssiQuality(rssi));
+        s.insert(QStringLiteral("qualityText"), T::qualityText(T::rssiQuality(rssi)));
+        s.insert(QStringLiteral("percent"), qBound(0, int((rssi + 110) * 2), 100));
+        m_rssi->append(t, rssi);
+    } else {
+        s.insert(QStringLiteral("quality"), 0);
+        s.insert(QStringLiteral("qualityText"), T::qualityText(0));
+        s.insert(QStringLiteral("percent"), 0);
     }
-    for (const QVariant &v : std::as_const(m_cgact)) {
-        const QVariantMap m = v.toMap();
-        byCid[m.value(QStringLiteral("cid")).toInt()].insert(QStringLiteral("active"), m.value(QStringLiteral("active")));
+}
+
+void ModemController::commit(const ModemState &b)
+{
+    ModemState &s = m_s;
+
+    if (s.identity != b.identity) emit identityChanged();
+
+    if (s.sim != b.sim) {
+        const QString before = b.sim.value(QStringLiteral("state")).toString();
+        const QString after = s.sim.value(QStringLiteral("state")).toString();
+        if (!before.isEmpty() && before != after) logEvent(QStringLiteral("sim"), tr("SIM state: %1 → %2").arg(before, after));
+        emit simChanged();
     }
-    for (const QVariant &v : std::as_const(m_cgpaddr)) {
-        const QVariantMap m = v.toMap();
-        byCid[m.value(QStringLiteral("cid")).toInt()].insert(QStringLiteral("addresses"), m.value(QStringLiteral("addresses")));
+    if (s.uicc != b.uicc) emit uiccChanged();
+
+    if (s.network != b.network) {
+        const int epsBefore = b.network.value(QStringLiteral("eps")).toMap().value(QStringLiteral("stat"), -1).toInt();
+        const int epsAfter = s.network.value(QStringLiteral("eps")).toMap().value(QStringLiteral("stat"), -1).toInt();
+        if (epsBefore >= 0 && epsAfter >= 0 && epsBefore != epsAfter)
+            logEvent(QStringLiteral("network"), tr("LTE registration: %1").arg(T::regStatusText(epsAfter)));
+        const QString actBefore = b.network.value(QStringLiteral("cops")).toMap().value(QStringLiteral("actText")).toString();
+        const QString actAfter = s.network.value(QStringLiteral("cops")).toMap().value(QStringLiteral("actText")).toString();
+        if (!actBefore.isEmpty() && actBefore != actAfter) logEvent(QStringLiteral("network"), tr("Access technology: %1").arg(actAfter));
+        const int cfunBefore = b.network.value(QStringLiteral("cfun"), -1).toInt();
+        const int cfunAfter = s.network.value(QStringLiteral("cfun"), -1).toInt();
+        if (cfunBefore >= 0 && cfunBefore != cfunAfter) logEvent(QStringLiteral("radio"), tr("Functionality: %1").arg(T::cfunText(cfunAfter)));
+        emit networkChanged();
     }
-    for (const QVariant &v : std::as_const(m_cgcontrdp)) {
-        const QVariantMap m = v.toMap();
-        QVariantMap &c = byCid[m.value(QStringLiteral("cid")).toInt()];
-        c.insert(QStringLiteral("dynamic"), m);
+
+    if (s.serving != b.serving) {
+        auto key = [](const QVariantMap &m) {
+            return QStringLiteral("%1/%2").arg(m.value(QStringLiteral("ciHex")).toString(), m.value(QStringLiteral("earfcn")).toString());
+        };
+        const bool comparable = b.serving.contains(QStringLiteral("ciHex")) && s.serving.contains(QStringLiteral("ciHex"));
+        if (comparable && key(b.serving) != key(s.serving)) {
+            logEvent(QStringLiteral("radio"), tr("Cell change: %1 → %2 (EARFCN %3, band %4)")
+                                                  .arg(cellText(b.serving), cellText(s.serving),
+                                                       s.serving.value(QStringLiteral("earfcn")).toString(),
+                                                       s.serving.value(QStringLiteral("band")).toString()));
+        }
+        emit servingChanged();
     }
-    QVariantList contexts;
-    const QVariantList previous = m_packet.value(QStringLiteral("contexts")).toList();
-    for (auto it = byCid.begin(); it != byCid.end(); ++it) {
-        it->insert(QStringLiteral("cid"), it.key());
-        contexts << *it;
-        for (const QVariant &p : previous) {
-            const QVariantMap pm = p.toMap();
-            if (pm.value(QStringLiteral("cid")).toInt() != it.key() || !pm.contains(QStringLiteral("active"))) continue;
-            if (pm.value(QStringLiteral("active")).toBool() != it->value(QStringLiteral("active")).toBool())
-                logEvent(QStringLiteral("data"), it->value(QStringLiteral("active")).toBool()
-                                                     ? tr("PDP context %1 activated").arg(it.key())
-                                                     : tr("PDP context %1 deactivated").arg(it.key()));
+    if (s.neighbours != b.neighbours) emit neighboursChanged();
+
+    if (s.signalSampled) {
+        s.signalSampled = false;
+        decorateSignal();
+        emit signalChanged();
+    } else if (s.signal != b.signal) {
+        emit signalChanged();
+    }
+
+    if (s.radioConfig != b.radioConfig) {
+        emit radioConfigChanged();
+        updateCapabilities();
+    }
+
+    bool contextsChanged = false;
+    for (const char *k : { "_cgdcont", "_cgact", "_cgpaddr", "_cgcontrdp" })
+        if (s.packet.value(QLatin1String(k)) != b.packet.value(QLatin1String(k))) contextsChanged = true;
+    if (contextsChanged) {
+        const QVariantList contexts = Common3gpp::mergeContexts(s.packet);
+        const QVariantList previous = s.packet.value(QStringLiteral("contexts")).toList();
+        for (const QVariant &c : contexts) {
+            const QVariantMap cm = c.toMap();
+            if (!cm.contains(QStringLiteral("active"))) continue;
+            for (const QVariant &p : previous) {
+                const QVariantMap pm = p.toMap();
+                if (pm.value(QStringLiteral("cid")) != cm.value(QStringLiteral("cid")) || !pm.contains(QStringLiteral("active"))) continue;
+                if (pm.value(QStringLiteral("active")).toBool() != cm.value(QStringLiteral("active")).toBool())
+                    logEvent(QStringLiteral("data"), cm.value(QStringLiteral("active")).toBool()
+                                                         ? tr("PDP context %1 activated").arg(cm.value(QStringLiteral("cid")).toInt())
+                                                         : tr("PDP context %1 deactivated").arg(cm.value(QStringLiteral("cid")).toInt()));
+            }
+        }
+        s.packet.insert(QStringLiteral("contexts"), contexts);
+    }
+    if (s.packet != b.packet) emit packetChanged();
+
+    if (s.tempSampled) {
+        s.tempSampled = false;
+        int maxT = -1000;
+        for (const QVariant &t : s.health.value(QStringLiteral("temps")).toList())
+            maxT = qMax(maxT, t.toMap().value(QStringLiteral("celsius")).toInt());
+        if (maxT > -1000) {
+            s.health.insert(QStringLiteral("maxTemp"), maxT);
+            m_temp->append(nowMs(), maxT);
         }
     }
-    m_packet.insert(QStringLiteral("contexts"), contexts);
-    emit packetChanged();
+    if (s.health != b.health) emit healthChanged();
+
+    if (s.gnssEngine != b.gnssEngine) {
+        const bool before = b.gnssEngine.value(QStringLiteral("on")).toBool();
+        const bool after = s.gnssEngine.value(QStringLiteral("on")).toBool();
+        if (b.gnssEngine.contains(QStringLiteral("known")) && before != after)
+            logEvent(QStringLiteral("gnss"), after ? tr("GNSS engine on") : tr("GNSS engine off"));
+        emit gnssEngineChanged();
+    }
 }
 
 // ---------------------------------------------------------------- events
@@ -733,6 +538,13 @@ bool ModemController::guardWrite(const QString &action)
     return true;
 }
 
+bool ModemController::supports(const QString &capability, const QString &action)
+{
+    if (m_caps.value(capability).toBool()) return true;
+    emit actionFinished(action, false, tr("Not supported by the %1").arg(m_profileMap.value(QStringLiteral("name")).toString()));
+    return false;
+}
+
 void ModemController::setBusy(const QString &action, bool busy)
 {
     const bool changed = busy ? !m_busy.contains(action) : m_busy.contains(action);
@@ -742,33 +554,40 @@ void ModemController::setBusy(const QString &action, bool busy)
 }
 
 void ModemController::runAction(const QString &name, const QStringList &commands, const QStringList &refreshAreas,
-                                int timeoutMs, bool sensitive)
+                                int timeoutMs, bool sensitive, ActionDone done)
 {
     if (!guardWrite(name)) return;
     setBusy(name, true);
     auto index = std::make_shared<int>(0);
+    auto results = std::make_shared<QList<AtResult>>();
     auto step = std::make_shared<std::function<void()>>();
-    *step = [this, name, commands, refreshAreas, timeoutMs, sensitive, index, step]() {
+    auto finish = [this, name, refreshAreas, results, done, step](bool ok, const QString &message) {
+        setBusy(name, false);
+        if (done) done(ok, *results);
+        emit actionFinished(name, ok, message);
+        if (!ok) logEvent(QStringLiteral("action"), tr("%1 failed: %2").arg(name, message));
+        for (const QString &a : refreshAreas) refresh(a);
+        *step = nullptr; // break the self-reference
+    };
+    *step = [this, name, commands, timeoutMs, sensitive, index, results, step, finish]() {
         if (*index >= commands.size()) {
-            setBusy(name, false);
-            emit actionFinished(name, true, QString());
-            for (const QString &a : refreshAreas) refresh(a);
-            *step = nullptr; // break the self-reference
+            finish(true, QString());
             return;
         }
+        QString command = commands.at(*index);
+        const bool tolerated = command.startsWith(u'?');
+        if (tolerated) command.remove(0, 1);
         AtRequest req;
-        req.command = commands.at(*index);
+        req.command = command;
         req.priority = AtRequest::Action;
         req.timeoutMs = timeoutMs;
         req.tag = QStringLiteral("action:") + name;
         req.sensitive = sensitive;
-        req.callback = [this, name, refreshAreas, index, step](const AtResult &r) {
-            if (!r.ok()) {
-                setBusy(name, false);
-                emit actionFinished(name, false, failureText(r));
-                logEvent(QStringLiteral("action"), tr("%1 failed: %2").arg(name, failureText(r)));
-                for (const QString &a : refreshAreas) refresh(a);
-                *step = nullptr;
+        req.callback = [index, results, step, finish, tolerated](const AtResult &r) {
+            results->append(r);
+            const bool refused = r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError;
+            if (!r.ok() && !(tolerated && refused)) {
+                finish(false, failureText(r));
                 return;
             }
             ++*index;
@@ -779,29 +598,43 @@ void ModemController::runAction(const QString &name, const QStringList &commands
     (*step)();
 }
 
+void ModemController::driverAction(const QString &name, const QString &action, const QVariantMap &args,
+                                   const QStringList &refreshAreas, int timeoutMs, ActionDone done)
+{
+    if (!guardWrite(name)) return;
+    const QStringList commands = m_driver ? m_driver->actionCommands(action, args, m_s) : QStringList();
+    if (commands.isEmpty()) {
+        emit actionFinished(name, false, tr("Not supported by the %1").arg(m_profileMap.value(QStringLiteral("name")).toString()));
+        return;
+    }
+    runAction(name, commands, refreshAreas, timeoutMs, false, std::move(done));
+}
+
 void ModemController::setFunctionality(int cfun)
 {
     if (cfun != 0 && cfun != 1 && cfun != 4) return;
-    runAction(QStringLiteral("cfun"), { QStringLiteral("AT+CFUN=%1").arg(cfun) }, { QStringLiteral("config"), QStringLiteral("network") }, 30000);
+    driverAction(QStringLiteral("cfun"), QStringLiteral("cfun"), { { QStringLiteral("value"), cfun } },
+                 { QStringLiteral("config"), QStringLiteral("network") }, 30000);
 }
 
 void ModemController::rebootModule()
 {
-    runAction(QStringLiteral("reboot"), { QStringLiteral("AT+CFUN=1,1") }, {}, 15000);
+    driverAction(QStringLiteral("reboot"), QStringLiteral("reboot"), {}, {}, 15000);
 }
 
 void ModemController::setBands(const QString &gwMask, const QString &lteMask)
 {
-    if (!matches(gwMask, "^0x[0-9a-fA-F]{1,8}$") || !matches(lteMask, "^0x[0-9a-fA-F]{1,16}$")) {
+    if (!matches(gwMask, "^0x[0-9a-fA-F]{1,16}$") || !matches(lteMask, "^0x[0-9a-fA-F]{1,16}$")) {
         emit actionFinished(QStringLiteral("bands"), false, tr("Invalid band mask"));
         return;
     }
     if (m_bandSnapshot.isEmpty()) {
-        const QVariantMap band = m_radioConfig.value(QStringLiteral("band")).toMap();
+        const QVariantMap band = m_s.radioConfig.value(QStringLiteral("band")).toMap();
         if (!band.isEmpty()) m_bandSnapshot = band;
     }
-    runAction(QStringLiteral("bands"), { QStringLiteral("AT+QCFG=\"band\",%1,%2,0,1").arg(gwMask, lteMask) },
-              { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
+    driverAction(QStringLiteral("bands"), QStringLiteral("bandMasks"),
+                 { { QStringLiteral("gwMask"), gwMask }, { QStringLiteral("lteMask"), lteMask } },
+                 { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
 }
 
 void ModemController::setLteBands(const QVariantList &bands)
@@ -812,9 +645,23 @@ void ModemController::setLteBands(const QVariantList &bands)
         emit actionFinished(QStringLiteral("bands"), false, tr("Select at least one LTE band"));
         return;
     }
-    const QVariantMap band = m_radioConfig.value(QStringLiteral("band")).toMap();
+    const QVariantMap band = m_s.radioConfig.value(QStringLiteral("band")).toMap();
     const QString gw = band.value(QStringLiteral("gwMask"), QStringLiteral("0x0")).toString();
     setBands(gw, QStringLiteral("0x%1").arg(T::lteMaskFromBands(list), 0, 16));
+}
+
+void ModemController::setBandPreset(const QString &index)
+{
+    if (!matches(index, "^[0-9A-Fa-f]{2}$")) {
+        emit actionFinished(QStringLiteral("bands"), false, tr("Invalid band preset"));
+        return;
+    }
+    if (m_bandSnapshot.isEmpty()) {
+        const QVariantMap band = m_s.radioConfig.value(QStringLiteral("band")).toMap();
+        if (!band.isEmpty()) m_bandSnapshot = band;
+    }
+    driverAction(QStringLiteral("bands"), QStringLiteral("bandPreset"), { { QStringLiteral("value"), index } },
+                 { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
 }
 
 void ModemController::revertBands()
@@ -822,14 +669,26 @@ void ModemController::revertBands()
     if (m_bandSnapshot.isEmpty()) return;
     const QVariantMap snap = m_bandSnapshot;
     m_bandSnapshot.clear();
-    setBands(snap.value(QStringLiteral("gwMask")).toString(), snap.value(QStringLiteral("lteMask")).toString());
+    if (snap.contains(QStringLiteral("presetIndex"))) setBandPreset(snap.value(QStringLiteral("presetIndex")).toString());
+    else setBands(snap.value(QStringLiteral("gwMask")).toString(), snap.value(QStringLiteral("lteMask")).toString());
+}
+
+void ModemController::setRatMode(const QString &value)
+{
+    bool known = false;
+    for (const QVariant &m : m_caps.value(QStringLiteral("ratModes")).toList())
+        if (m.toMap().value(QStringLiteral("value")).toString() == value) known = true;
+    if (!known) {
+        emit actionFinished(QStringLiteral("ratmode"), false, tr("Unknown RAT mode %1").arg(value));
+        return;
+    }
+    driverAction(QStringLiteral("ratmode"), QStringLiteral("ratMode"), { { QStringLiteral("value"), value } },
+                 { QStringLiteral("config"), QStringLiteral("network") });
 }
 
 void ModemController::setScanMode(int mode)
 {
-    if (mode < 0 || mode > 3) return;
-    runAction(QStringLiteral("nwscanmode"), { QStringLiteral("AT+QCFG=\"nwscanmode\",%1,1").arg(mode) },
-              { QStringLiteral("config"), QStringLiteral("network") });
+    setRatMode(QString::number(mode));
 }
 
 void ModemController::setScanSequence(const QString &sequence)
@@ -838,34 +697,36 @@ void ModemController::setScanSequence(const QString &sequence)
         emit actionFinished(QStringLiteral("nwscanseq"), false, tr("Scan sequence must be pairs like 0403010205"));
         return;
     }
-    runAction(QStringLiteral("nwscanseq"), { QStringLiteral("AT+QCFG=\"nwscanseq\",%1,1").arg(sequence) }, { QStringLiteral("config") });
+    driverAction(QStringLiteral("nwscanseq"), QStringLiteral("scanSequence"), { { QStringLiteral("value"), sequence } },
+                 { QStringLiteral("config") });
 }
 
 void ModemController::setRoamService(int mode)
 {
     if (mode != 1 && mode != 2 && mode != 255) return;
-    runAction(QStringLiteral("roamservice"), { QStringLiteral("AT+QCFG=\"roamservice\",%1,1").arg(mode) },
-              { QStringLiteral("config"), QStringLiteral("network") });
+    driverAction(QStringLiteral("roamservice"), QStringLiteral("roaming"), { { QStringLiteral("value"), mode } },
+                 { QStringLiteral("config"), QStringLiteral("network") });
 }
 
 void ModemController::setServiceDomain(int mode)
 {
     if (mode < 0 || mode > 2) return;
-    runAction(QStringLiteral("servicedomain"), { QStringLiteral("AT+QCFG=\"servicedomain\",%1,1").arg(mode) },
-              { QStringLiteral("config"), QStringLiteral("network") });
+    driverAction(QStringLiteral("servicedomain"), QStringLiteral("serviceDomain"), { { QStringLiteral("value"), mode } },
+                 { QStringLiteral("config"), QStringLiteral("network") });
 }
 
 void ModemController::lockCell(int earfcn, int pci)
 {
     if (earfcn < 0 || earfcn > 70000 || pci < 0 || pci > 503) return;
-    runAction(QStringLiteral("celllock"), { QStringLiteral("AT+QNWLOCK=\"common/4g\",1,%1,%2").arg(earfcn).arg(pci) },
-              { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
+    driverAction(QStringLiteral("celllock"), QStringLiteral("cellLock"),
+                 { { QStringLiteral("earfcn"), earfcn }, { QStringLiteral("pci"), pci } },
+                 { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
 }
 
 void ModemController::clearCellLock()
 {
-    runAction(QStringLiteral("celllock"), { QStringLiteral("AT+QNWLOCK=\"common/4g\",0") },
-              { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
+    driverAction(QStringLiteral("celllock"), QStringLiteral("cellUnlock"), {},
+                 { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
 }
 
 void ModemController::scanOperators()
@@ -937,12 +798,12 @@ void ModemController::defineContext(int cid, const QString &type, const QString 
 
 void ModemController::resetCounters()
 {
-    runAction(QStringLiteral("counters"), { QStringLiteral("AT+QGDCNT=0") }, { QStringLiteral("packet") });
+    driverAction(QStringLiteral("counters"), QStringLiteral("resetCounters"), {}, { QStringLiteral("packet") });
 }
 
 void ModemController::ping(const QString &host, int count)
 {
-    if (!ready() || !matches(host, "^[A-Za-z0-9._:-]{1,253}$")) return;
+    if (!ready() || !matches(host, "^[A-Za-z0-9._:-]{1,253}$") || !supports(QStringLiteral("modulePing"), QStringLiteral("ping"))) return;
     count = qBound(1, count, 10);
     setBusy(QStringLiteral("ping"), true);
     AtRequest req;
@@ -968,7 +829,7 @@ void ModemController::ping(const QString &host, int count)
 
 void ModemController::dnsLookup(const QString &host)
 {
-    if (!ready() || !matches(host, "^[A-Za-z0-9._-]{1,253}$")) return;
+    if (!ready() || !matches(host, "^[A-Za-z0-9._-]{1,253}$") || !supports(QStringLiteral("moduleDns"), QStringLiteral("dns"))) return;
     setBusy(QStringLiteral("dns"), true);
     AtRequest req;
     req.command = QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
@@ -995,7 +856,9 @@ void ModemController::dnsLookup(const QString &host)
 
 void ModemController::ntpSync(const QString &server)
 {
-    if (!guardWrite(QStringLiteral("ntp")) || !matches(server, "^[A-Za-z0-9._-]{1,253}$")) return;
+    if (!guardWrite(QStringLiteral("ntp")) || !matches(server, "^[A-Za-z0-9._-]{1,253}$")
+        || !supports(QStringLiteral("moduleNtp"), QStringLiteral("ntp")))
+        return;
     setBusy(QStringLiteral("ntp"), true);
     AtRequest req;
     req.command = QStringLiteral("AT+QNTP=1,\"%1\"").arg(server);
@@ -1019,17 +882,11 @@ void ModemController::ntpSync(const QString &server)
 
 void ModemController::setGnssEnabled(bool enabled)
 {
-    if (!guardWrite(QStringLiteral("gnss"))) return;
-    setBusy(QStringLiteral("gnss"), true);
-    const QString cmd = enabled ? QStringLiteral("AT+QGPS=1") : QStringLiteral("AT+QGPSEND");
-    m_engine->send(cmd, AtRequest::Action, [this, enabled](const AtResult &r) {
-        setBusy(QStringLiteral("gnss"), false);
-        // 504: already running, 505: not running — both mean "already there".
-        const bool ok = r.ok() || (r.status == AtResult::Status::CmeError && (r.errorCode == 504 || r.errorCode == 505));
-        if (ok && enabled && r.ok()) emit gnssEngineStarted();
-        emit actionFinished(QStringLiteral("gnss"), ok, ok ? QString() : failureText(r));
-        refresh(QStringLiteral("gnss"));
-    }, 10000, QStringLiteral("action:gnss"));
+    driverAction(QStringLiteral("gnss"), enabled ? QStringLiteral("gnssOn") : QStringLiteral("gnssOff"), {},
+                 { QStringLiteral("gnss") }, 10000, [this, enabled](bool ok, const QList<AtResult> &results) {
+        // A tolerated failure means "already running": no new session started.
+        if (ok && enabled && !results.isEmpty() && results.last().ok()) emit gnssEngineStarted();
+    });
 }
 
 void ModemController::setGnssConfig(const QString &key, const QString &value)
@@ -1038,34 +895,29 @@ void ModemController::setGnssConfig(const QString &key, const QString &value)
         emit actionFinished(QStringLiteral("gnsscfg"), false, tr("Invalid GNSS setting"));
         return;
     }
-    runAction(QStringLiteral("gnsscfg"), { QStringLiteral("AT+QGPSCFG=\"%1\",%2").arg(key, value) }, { QStringLiteral("gnss") });
+    driverAction(QStringLiteral("gnsscfg"), QStringLiteral("gnssConfig"),
+                 { { QStringLiteral("key"), key }, { QStringLiteral("value"), value } }, { QStringLiteral("gnss") });
 }
 
 void ModemController::gnssColdStart()
 {
-    if (!guardWrite(QStringLiteral("coldstart"))) return;
-    setBusy(QStringLiteral("coldstart"), true);
-    m_engine->send(QStringLiteral("AT+QGPSEND"), AtRequest::Action, [this](const AtResult &) {
-        m_engine->send(QStringLiteral("AT+QGPSDEL=0"), AtRequest::Action, [this](const AtResult &del) {
-            m_engine->send(QStringLiteral("AT+QGPS=1"), AtRequest::Action, [this, del](const AtResult &on) {
-                setBusy(QStringLiteral("coldstart"), false);
-                const bool ok = on.ok();
-                if (ok) {
-                    emit gnssEngineStarted();
-                    logEvent(QStringLiteral("gnss"), del.ok() ? tr("GNSS cold start") : tr("GNSS restart (assistance data kept)"));
-                }
-                emit actionFinished(QStringLiteral("coldstart"), ok, ok ? QString() : failureText(on));
-                refresh(QStringLiteral("gnss"));
-            }, 10000, QStringLiteral("action:coldstart"));
-        }, 10000, QStringLiteral("action:coldstart"));
-    }, 10000, QStringLiteral("action:coldstart"));
+    driverAction(QStringLiteral("coldstart"), QStringLiteral("gnssColdStart"), {}, { QStringLiteral("gnss") }, 10000,
+                 [this](bool ok, const QList<AtResult> &results) {
+        if (!ok) return;
+        // The first command stops the session (may fail when none runs); the
+        // following ones clear the assistance data and start again.
+        const bool cleared = std::all_of(results.begin() + qMin<qsizetype>(1, results.size()), results.end(),
+                                         [](const AtResult &r) { return r.ok(); });
+        emit gnssEngineStarted();
+        logEvent(QStringLiteral("gnss"), cleared ? tr("GNSS cold start") : tr("GNSS restart (assistance data kept)"));
+    });
 }
 
 void ModemController::setUrcPort(const QString &port)
 {
     static const QStringList ports = { QStringLiteral("usbat"), QStringLiteral("usbmodem"), QStringLiteral("uart1") };
     if (!ports.contains(port)) return;
-    runAction(QStringLiteral("urcport"), { QStringLiteral("AT+QURCCFG=\"urcport\",\"%1\"").arg(port) }, { QStringLiteral("config") });
+    driverAction(QStringLiteral("urcport"), QStringLiteral("urcPort"), { { QStringLiteral("value"), port } }, { QStringLiteral("config") });
 }
 
 quint64 ModemController::sendRaw(const QString &command, const QString &tag, int timeoutMs,
@@ -1089,6 +941,11 @@ quint64 ModemController::sendRaw(const QString &command, const QString &tag, int
 
 // ---------------------------------------------------------------- eUICC
 
+bool ModemController::usesCsim() const
+{
+    return m_driver && m_driver->euiccMethod() == QLatin1String("csim");
+}
+
 void ModemController::trackChannels(const AtResult &r)
 {
     const QString cmd = r.command.toUpper();
@@ -1106,6 +963,18 @@ void ModemController::trackChannels(const AtResult &r)
     } else if (cmd.startsWith(QLatin1String("AT+CCHC="))) {
         const int ch = cmd.mid(8).trimmed().toInt();
         if (m_openChannels.remove(ch)) changed = true;
+    } else if (cmd.startsWith(QLatin1String("AT+CSIM=")) && r.ok()) {
+        // MANAGE CHANNEL sent through AT+CSIM (by us or from the terminal).
+        static const QRegularExpression open(QStringLiteral("^0[0-3]70000001$"));
+        static const QRegularExpression close(QStringLiteral("^0[0-3]7080([0-9A-F]{2})"));
+        const QString apdu = csimApdu(cmd);
+        const Euicc::ApduResponse resp = Euicc::splitResponse(AtParse::firstFields(r.lines, QStringLiteral("+CSIM")).value(1));
+        if (open.match(apdu).hasMatch() && resp.valid && resp.sw == 0x9000 && resp.data.size() == 1) {
+            m_openChannels.insert(quint8(resp.data.at(0)));
+            changed = true;
+        } else if (const auto m = close.match(apdu); m.hasMatch() && resp.valid && resp.sw == 0x9000) {
+            if (m_openChannels.remove(m.captured(1).toInt(nullptr, 16))) changed = true;
+        }
     }
     if (changed) {
         persistChannels();
@@ -1113,6 +982,8 @@ void ModemController::trackChannels(const AtResult &r)
     }
 }
 
+// The file names the modem the channels belong to, so a later session only
+// closes channels on the same modem: "<profile id> <channel> <channel>…".
 void ModemController::persistChannels()
 {
     QFile f(channelsFile());
@@ -1121,7 +992,7 @@ void ModemController::persistChannels()
         return;
     }
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
-    QStringList ids;
+    QStringList ids = { profileId().isEmpty() ? QStringLiteral("unknown") : profileId() };
     for (int c : std::as_const(m_openChannels)) ids << QString::number(c);
     f.write(ids.join(u' ').toLatin1());
 }
@@ -1130,16 +1001,76 @@ void ModemController::sweepStaleChannels()
 {
     QFile f(channelsFile());
     if (!f.open(QIODevice::ReadOnly)) return;
-    const QStringList ids = QString::fromLatin1(f.readAll()).split(u' ', Qt::SkipEmptyParts);
+    QStringList ids = QString::fromLatin1(f.readAll()).split(u' ', Qt::SkipEmptyParts);
     f.close();
+    // Files from v1.0 hold channel numbers only (always the EC25).
+    bool legacy = false;
+    ids.value(0).toInt(&legacy);
+    const QString owner = legacy ? QStringLiteral("quectel-ec25") : ids.value(0);
+    if (!legacy) ids.removeFirst();
+    if (owner != profileId()) return; // another modem's channels: leave them alone
     f.remove();
-    for (const QString &id : ids) {
+    for (const QString &id : std::as_const(ids)) {
         bool ok = false;
         const int ch = id.toInt(&ok);
         if (!ok || ch <= 0 || ch > 19) continue;
-        m_engine->send(QStringLiteral("AT+CCHC=%1").arg(ch), AtRequest::Action, nullptr, 3000, QStringLiteral("init:sweep"));
+        closeChannel(ch);
         logEvent(QStringLiteral("sim"), tr("Closed logical channel %1 left open by a previous session").arg(ch));
     }
+}
+
+void ModemController::openChannel(std::function<void(int, const QString &)> done)
+{
+    if (!usesCsim()) {
+        m_engine->send(QStringLiteral("AT+CCHO=\"%1\"").arg(QLatin1String(Euicc::IsdrAid)), AtRequest::Action,
+                       [done](const AtResult &r) {
+            if (!r.ok()) {
+                done(0, r.status == AtResult::Status::CmeError || r.status == AtResult::Status::Error
+                            ? tr("No eUICC: the ISD-R applet is not present (%1)").arg(failureText(r))
+                            : failureText(r));
+                return;
+            }
+            bool found = false;
+            QString v = AtParse::firstFields(r.lines, QStringLiteral("+CCHO"), &found).value(0);
+            if (!found) v = P::firstPlainLine(r.lines);
+            const int ch = v.toInt();
+            done(ch, ch > 0 ? QString() : tr("Unexpected AT+CCHO answer"));
+        }, 8000, QStringLiteral("action:euicc"));
+        return;
+    }
+    // MANAGE CHANNEL (open), then SELECT the ISD-R on the channel the card gave.
+    m_engine->send(csimCommand(QString::fromLatin1(Euicc::ManageChannelOpenApdu)), AtRequest::Action,
+                   [this, done](const AtResult &r) {
+        const Euicc::ApduResponse resp = Euicc::splitResponse(AtParse::firstFields(r.lines, QStringLiteral("+CSIM")).value(1));
+        if (!r.ok() || !resp.valid || resp.sw != 0x9000 || resp.data.size() != 1) {
+            done(0, r.ok() ? tr("MANAGE CHANNEL refused (%1)").arg(ErrorCodes::statusWordText(resp.sw)) : failureText(r));
+            return;
+        }
+        const int ch = quint8(resp.data.at(0));
+        const QString select = Euicc::withChannel(Euicc::selectAidApdu(QString::fromLatin1(Euicc::IsdrAid)), ch);
+        if (select.isEmpty()) {
+            closeChannel(ch, [done, ch] { done(0, tr("Logical channel %1 cannot be addressed").arg(ch)); });
+            return;
+        }
+        euiccTransmit(ch, select, {}, [this, done, ch](bool ok, const QByteArray &, quint16 sw) {
+            if (ok) {
+                done(ch, QString());
+                return;
+            }
+            closeChannel(ch, [done, sw] {
+                done(-1, tr("No eUICC: the ISD-R applet is not present (%1)").arg(ErrorCodes::statusWordText(sw)));
+            });
+        });
+    }, 8000, QStringLiteral("action:euicc"));
+}
+
+void ModemController::closeChannel(int channel, std::function<void()> done, AtRequest::Priority priority)
+{
+    const QString cmd = usesCsim() ? csimCommand(Euicc::manageChannelCloseApdu(channel))
+                                   : QStringLiteral("AT+CCHC=%1").arg(channel);
+    m_engine->send(cmd, priority, [done](const AtResult &) {
+        if (done) done();
+    }, 5000, priority == AtRequest::Interactive ? QStringLiteral("shutdown") : QStringLiteral("action:euicc"));
 }
 
 void ModemController::euiccTransmit(int channel, const QString &apdu, QByteArray accumulated,
@@ -1149,13 +1080,19 @@ void ModemController::euiccTransmit(int channel, const QString &apdu, QByteArray
         done(false, accumulated, 0);
         return;
     }
-    const QString cmd = QStringLiteral("AT+CGLA=%1,%2,\"%3\"").arg(channel).arg(apdu.size()).arg(apdu);
-    m_engine->send(cmd, AtRequest::Action, [this, channel, accumulated, done, depth](const AtResult &r) {
+    const bool csim = usesCsim();
+    const QString body = csim ? Euicc::withChannel(apdu, channel) : apdu;
+    if (body.isEmpty()) {
+        done(false, accumulated, 0);
+        return;
+    }
+    const QString cmd = csim ? csimCommand(body) : QStringLiteral("AT+CGLA=%1,%2,\"%3\"").arg(channel).arg(body.size()).arg(body);
+    m_engine->send(cmd, AtRequest::Action, [this, channel, accumulated, done, depth, csim](const AtResult &r) {
         if (!r.ok()) {
             done(false, accumulated, 0);
             return;
         }
-        const QStringList f = AtParse::firstFields(r.lines, QStringLiteral("+CGLA"));
+        const QStringList f = AtParse::firstFields(r.lines, csim ? QStringLiteral("+CSIM") : QStringLiteral("+CGLA"));
         const Euicc::ApduResponse resp = Euicc::splitResponse(f.value(1));
         if (!resp.valid) {
             done(false, accumulated, 0);
@@ -1175,57 +1112,46 @@ void ModemController::readEuicc()
 {
     if (!ready() || m_busy.contains(QStringLiteral("euicc"))) return;
     setBusy(QStringLiteral("euicc"), true);
-    m_uicc.insert(QStringLiteral("error"), QString());
+    m_s.uicc.insert(QStringLiteral("error"), QString());
     emit uiccChanged();
 
-    m_engine->send(QStringLiteral("AT+CCHO=\"%1\"").arg(QLatin1String(Euicc::IsdrAid)), AtRequest::Action,
-                   [this](const AtResult &r) {
-        if (!r.ok()) {
-            m_uicc.insert(QStringLiteral("euicc"), false);
-            finishEuicc(0, r.status == AtResult::Status::CmeError || r.status == AtResult::Status::Error
-                               ? tr("No eUICC: the ISD-R applet is not present (%1)").arg(failureText(r))
-                               : failureText(r));
-            return;
-        }
-        bool found = false;
-        QString v = AtParse::firstFields(r.lines, QStringLiteral("+CCHO"), &found).value(0);
-        if (!found) v = P::firstPlainLine(r.lines);
-        const int ch = v.toInt();
+    openChannel([this](int ch, const QString &error) {
         if (ch <= 0) {
-            finishEuicc(0, tr("Unexpected AT+CCHO answer"));
+            if (error.startsWith(tr("No eUICC"))) m_s.uicc.insert(QStringLiteral("euicc"), false);
+            finishEuicc(0, error);
             return;
         }
-        m_uicc.insert(QStringLiteral("euicc"), true);
-        m_uicc.insert(QStringLiteral("channel"), ch);
+        m_s.uicc.insert(QStringLiteral("euicc"), true);
+        m_s.uicc.insert(QStringLiteral("channel"), ch);
 
         euiccTransmit(ch, Euicc::getEidApdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16 sw) {
-            if (ok) m_uicc.insert(QStringLiteral("eid"), Euicc::decodeEid(data));
-            else m_uicc.insert(QStringLiteral("eidError"), ErrorCodes::statusWordText(sw));
+            if (ok) m_s.uicc.insert(QStringLiteral("eid"), Euicc::decodeEid(data));
+            else m_s.uicc.insert(QStringLiteral("eidError"), ErrorCodes::statusWordText(sw));
             emit uiccChanged();
             euiccTransmit(ch, Euicc::profilesInfoApdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16 sw) {
                 if (ok) {
                     QString err;
-                    m_uicc.insert(QStringLiteral("profiles"), Euicc::decodeProfiles(data, &err));
-                    m_uicc.insert(QStringLiteral("profilesError"), err);
+                    m_s.uicc.insert(QStringLiteral("profiles"), Euicc::decodeProfiles(data, &err));
+                    m_s.uicc.insert(QStringLiteral("profilesError"), err);
                 } else {
-                    m_uicc.insert(QStringLiteral("profilesError"), ErrorCodes::statusWordText(sw));
+                    m_s.uicc.insert(QStringLiteral("profilesError"), ErrorCodes::statusWordText(sw));
                 }
                 emit uiccChanged();
                 euiccTransmit(ch, Euicc::euiccInfo2Apdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16) {
-                    if (ok) m_uicc.insert(QStringLiteral("info2"), Euicc::decodeEuiccInfo2(data));
+                    if (ok) m_s.uicc.insert(QStringLiteral("info2"), Euicc::decodeEuiccInfo2(data));
                     finishEuicc(ch, QString());
                 });
             });
         });
-    }, 8000, QStringLiteral("action:euicc"));
+    });
 }
 
 void ModemController::finishEuicc(int channel, const QString &error)
 {
     auto finish = [this, error] {
         setBusy(QStringLiteral("euicc"), false);
-        m_uicc.insert(QStringLiteral("error"), error);
-        m_uicc.insert(QStringLiteral("readAt"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
+        m_s.uicc.insert(QStringLiteral("error"), error);
+        m_s.uicc.insert(QStringLiteral("readAt"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
         emit uiccChanged();
         emit actionFinished(QStringLiteral("euicc"), error.isEmpty(), error);
     };
@@ -1233,8 +1159,7 @@ void ModemController::finishEuicc(int channel, const QString &error)
         finish();
         return;
     }
-    m_engine->send(QStringLiteral("AT+CCHC=%1").arg(channel), AtRequest::Action,
-                   [finish](const AtResult &) { finish(); }, 5000, QStringLiteral("action:euicc"));
+    closeChannel(channel, finish);
 }
 
 void ModemController::shutdown()
@@ -1242,16 +1167,15 @@ void ModemController::shutdown()
     stopPolling();
     m_discoveryTimer.stop();
     if (!m_engine->isOpen()) return;
-    for (const char *g : { "fast", "medium", "slow", "identity", "sim", "config", "packet", "gnss" })
-        m_engine->cancelTag(QStringLiteral("poll:") + QLatin1String(g));
+    for (const char *g : kGroups) m_engine->cancelTag(QStringLiteral("poll:") + QLatin1String(g));
     if (m_openChannels.isEmpty()) return;
     QEventLoop loop;
     auto remaining = std::make_shared<int>(int(m_openChannels.size()));
     const QList<int> channels = openChannels();
     for (int ch : channels) {
-        m_engine->send(QStringLiteral("AT+CCHC=%1").arg(ch), AtRequest::Interactive, [&loop, remaining](const AtResult &) {
+        closeChannel(ch, [&loop, remaining] {
             if (--*remaining == 0) loop.quit();
-        }, 1500, QStringLiteral("shutdown"));
+        }, AtRequest::Interactive);
     }
     QTimer::singleShot(2500, &loop, &QEventLoop::quit);
     loop.exec();

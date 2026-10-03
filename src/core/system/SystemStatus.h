@@ -25,6 +25,9 @@ public:
     // Added to /etc/group but not active in this session yet.
     bool uucpPending() const { return m_uucpPending; }
     bool portRuleInstalled() const;
+    // Whether the effective rule (/etc overrides /usr/lib) lists this USB id.
+    Q_INVOKABLE bool portRuleCovers(const QString &vid, const QString &pid) const;
+    static bool ruleTextCovers(const QString &ruleText, const QString &vid, const QString &pid);
     QString helperPath() const { return m_helper; }
     bool pkexecAvailable() const { return m_pkexec; }
     bool busy() const { return m_busy; }

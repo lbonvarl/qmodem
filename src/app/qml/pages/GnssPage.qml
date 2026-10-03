@@ -31,6 +31,7 @@ Page {
 
     readonly property var fix: App.gnss.fix
     readonly property var engine: App.modem.gnssEngine
+    readonly property string kind: App.modem.capabilities.gnss || ""
     readonly property var systemColors: ({
         "GPS": Theme.constellation("GPS"), "GLONASS": Theme.constellation("GLONASS"), "Galileo": Theme.constellation("Galileo"),
         "BeiDou": Theme.constellation("BeiDou"), "QZSS": Theme.constellation("QZSS"), "SBAS": Theme.constellation("SBAS"),
@@ -213,6 +214,8 @@ Page {
     Card {
         title: qsTr("Engine")
         glyph: Icons.power
+        subtitle: page.kind === "sierra" ? Fmt.dash(page.engine.sessionStatus) : ""
+        visible: page.kind.length > 0
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         RowLayout {
@@ -222,15 +225,43 @@ Page {
                 checked: page.engine.on === true
                 enabled: App.modem.ready
                 onToggled: (on) => Ui.guarded(on ? qsTr("Start GNSS") : qsTr("Stop GNSS"),
-                                              on ? qsTr("Start the GNSS engine (AT+QGPS=1)?") : qsTr("Stop the GNSS engine (AT+QGPSEND)?"),
+                                              on ? qsTr("Start the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSTRACK" : "AT+QGPS=1")
+                                                 : qsTr("Stop the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSEND" : "AT+QGPSEND"),
                                               "W", () => App.modem.setGnssEnabled(on))
             }
         }
-        Field { label: qsTr("NMEA output port"); value: page.engine.outport }
-        Field { label: qsTr("NMEA via AT"); value: page.engine.nmeasrc === "1" ? qsTr("enabled") : page.engine.nmeasrc === "0" ? qsTr("disabled") : undefined }
-        Field { label: qsTr("Constellations"); value: page.engine.gnssconfig; hint: qsTr("model-specific code, see AT+QGPSCFG=\"gnssconfig\"") }
-        Field { label: qsTr("Auto start"); value: page.engine.autogps === "1" ? qsTr("yes") : page.engine.autogps === "0" ? qsTr("no") : undefined }
-        Field { label: qsTr("GPS sentences"); value: page.engine.gpsnmeatype }
+
+        // Quectel: AT+QGPSCFG settings
+        Field { visible: page.kind === "quectel"; label: qsTr("NMEA output port"); value: page.engine.outport }
+        Field { visible: page.kind === "quectel"; label: qsTr("NMEA via AT"); value: page.engine.nmeasrc === "1" ? qsTr("enabled") : page.engine.nmeasrc === "0" ? qsTr("disabled") : undefined }
+        Field { visible: page.kind === "quectel"; label: qsTr("Constellations"); value: page.engine.gnssconfig; hint: qsTr("model-specific code, see AT+QGPSCFG=\"gnssconfig\"") }
+        Field { visible: page.kind === "quectel"; label: qsTr("Auto start"); value: page.engine.autogps === "1" ? qsTr("yes") : page.engine.autogps === "0" ? qsTr("no") : undefined }
+        Field { visible: page.kind === "quectel"; label: qsTr("GPS sentences"); value: page.engine.gpsnmeatype }
+
+        // Sierra: AT!GPS* status and configuration
+        Field { visible: page.kind === "sierra"; label: qsTr("Last fix"); value: page.engine.lastFix }
+        Field { visible: page.kind === "sierra" && page.engine.moduleTtff !== undefined; label: qsTr("Module TTFF"); value: page.engine.moduleTtff; unit: "s" }
+        Field { visible: page.kind === "sierra"; label: qsTr("NMEA output"); value: page.engine.nmeaEnabled === undefined ? undefined : page.engine.nmeaEnabled ? qsTr("enabled, every %1 s").arg(Fmt.dash(page.engine.nmeaRate)) : qsTr("disabled") }
+        Field { visible: page.kind === "sierra"; label: qsTr("XTRA assistance"); value: page.engine.xtraEnabled === undefined ? undefined : page.engine.xtraEnabled ? qsTr("enabled (%1 h validity)").arg(Fmt.dash(page.engine.xtraValidityHours)) : qsTr("disabled") }
+        RowLayout {
+            visible: page.kind === "sierra"
+            spacing: 6
+            Layout.fillWidth: true
+            Label { text: qsTr("Auto start"); dim: true }
+            QCombo {
+                id: autostart
+                Layout.fillWidth: true
+                items: [{ value: 0, label: qsTr("Disabled") }, { value: 1, label: qsTr("On boot") }, { value: 2, label: qsTr("When the NMEA port is opened") }]
+                selectedValue: page.engine.autostart
+            }
+            QButton {
+                text: qsTr("Apply")
+                enabled: App.modem.ready && autostart.currentValue !== undefined && autostart.currentValue !== page.engine.autostart
+                onClicked: Ui.guarded(qsTr("Auto start"), qsTr("Set GNSS auto start to \"%1\" (AT!GPSAUTOSTART)?").arg(autostart.currentText), "W",
+                                      () => App.modem.setGnssConfig("autostart", String(autostart.currentValue)))
+            }
+        }
+
         RowLayout {
             spacing: 6
             QButton {
@@ -241,15 +272,17 @@ Page {
                 onClicked: Ui.guarded(qsTr("Cold start"), qsTr("Delete assistance data and restart the engine? The next fix measures a true cold-start TTFF."), "W", () => App.modem.gnssColdStart())
             }
             QButton {
+                visible: page.kind === "quectel"
                 text: page.engine.autogps === "1" ? qsTr("Disable auto start") : qsTr("Enable auto start")
                 enabled: App.modem.ready
                 onClicked: Ui.guarded(qsTr("Auto start"), qsTr("Change GNSS auto start at boot?"), "W",
                                       () => App.modem.setGnssConfig("autogps", page.engine.autogps === "1" ? "0" : "1"))
             }
             QButton {
+                visible: page.kind === "quectel"
                 text: qsTr("NMEA to USB port")
                 enabled: App.modem.ready && page.engine.outport !== "usbnmea"
-                onClicked: Ui.guarded(qsTr("NMEA output"), qsTr("Send NMEA to the USB NMEA port (ttyUSB1)?"), "W",
+                onClicked: Ui.guarded(qsTr("NMEA output"), qsTr("Send NMEA to the USB NMEA port (%1)?").arg(Fmt.dash(App.modem.ports.nmea)), "W",
                                       () => App.modem.setGnssConfig("outport", "\"usbnmea\""))
             }
         }

@@ -1,0 +1,15 @@
+{
+  "id": "quectel-ec25",
+  "driver": "quectel-ec25",
+  "vendor": "Quectel",
+  "name": "EC25",
+  "usb": [ { "vid": "2c7c", "pid": "0125" } ],
+  "modelPattern": "^(EC25|EG25)",
+  "ports": { "dm": 0, "nmea": 1, "at": 2, "modem": 3, "qmi": 4 },
+  "library": [ "3gpp", "qualcomm", "quectel" ],
+  "quickCommands": [ "ATI", "AT+CSQ", "AT+QCSQ", "AT+COPS?", "AT+CEREG?", "AT+QNWINFO", "AT+QENG=\"servingcell\"",
+                     "AT+CPIN?", "AT+QCCID", "AT+CGDCONT?", "AT+CGPADDR", "AT+QGPS?", "AT+QGPSLOC=2", "AT+QTEMP", "AT+CCLK?" ],
+  "settings": {
+    "lteBands": [ 1, 3, 5, 7, 8, 20, 38, 40, 41 ]
+  }
+}

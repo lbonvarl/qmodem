@@ -195,22 +195,28 @@ QVariantMap creg(const QString &line, bool query)
         m.insert(QStringLiteral("registered"), s == 1 || s == 5);
         m.insert(QStringLiteral("roaming"), s == 5 || s == 7);
     }
-    if (f.size() > i) {
-        const QString lac = f.value(i++);
+    // Location fields: the first quoted value is the LAC/TAC and the last
+    // quoted one the cell id (Sierra inserts an extra quoted RAC/area field
+    // between them); the first unquoted number after them is the AcT.
+    QStringList quotedValues;
+    QVariant act;
+    for (int k = i; k < f.size(); ++k) {
+        if (quoted.value(k)) quotedValues << f.at(k);
+        else if (!act.isValid() && !quotedValues.isEmpty()) act = intOrNull(f.at(k));
+    }
+    if (!quotedValues.isEmpty()) {
+        const QString lac = quotedValues.first();
         putIf(m, QStringLiteral("lac"), intOrNull(lac, 16));
         if (!lac.isEmpty()) m.insert(QStringLiteral("lacHex"), lac.toUpper());
     }
-    if (f.size() > i) {
-        const QString ci = f.value(i++);
+    if (quotedValues.size() >= 2) {
+        const QString ci = quotedValues.last();
         putIf(m, QStringLiteral("ci"), intOrNull(ci, 16));
         if (!ci.isEmpty()) m.insert(QStringLiteral("ciHex"), ci.toUpper());
     }
-    if (f.size() > i) {
-        const QVariant act = intOrNull(f.value(i++));
-        if (act.isValid()) {
-            m.insert(QStringLiteral("act"), act);
-            m.insert(QStringLiteral("actText"), Ec25Tables::actText(act.toInt()));
-        }
+    if (act.isValid()) {
+        m.insert(QStringLiteral("act"), act);
+        m.insert(QStringLiteral("actText"), Ec25Tables::actText(act.toInt()));
     }
     return m;
 }
@@ -559,7 +565,9 @@ QVariantList cgdcont(const QStringList &lines)
         c.insert(QStringLiteral("cid"), f.value(0).toInt());
         c.insert(QStringLiteral("type"), f.value(1));
         c.insert(QStringLiteral("apn"), f.value(2));
-        c.insert(QStringLiteral("address"), f.value(3));
+        // Requested static address; "0.0.0.0" (or the dotted IPv6 zero) = none.
+        static const QRegularExpression zeros(QStringLiteral("^[0.:]*$"));
+        c.insert(QStringLiteral("address"), zeros.match(f.value(3)).hasMatch() ? QString() : f.value(3));
         out << c;
     }
     return out;
@@ -584,8 +592,9 @@ QVariantList cgpaddr(const QStringList &lines)
         QVariantMap c;
         c.insert(QStringLiteral("cid"), f.value(0).toInt());
         QStringList addrs;
+        static const QRegularExpression zeros(QStringLiteral("^[0.:]+$"));
         for (int i = 1; i < f.size(); ++i)
-            if (!f.at(i).isEmpty() && f.at(i) != QLatin1String("0.0.0.0")) addrs << f.at(i);
+            if (!f.at(i).isEmpty() && !zeros.match(f.at(i)).hasMatch()) addrs << f.at(i);
         c.insert(QStringLiteral("addresses"), addrs);
         out << c;
     }

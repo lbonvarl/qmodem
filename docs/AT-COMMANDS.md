@@ -10,6 +10,10 @@ Command Library page, terminal autocomplete and the risk guard. Add your own ent
 - **EC25:** ✓ = run and parsed on EC25-E `EC25EFAR08A07M4G` during design (2026-10-02).
   ✗ = returned `ERROR` there. Blank = not yet verified. Check the syntax against the
   Quectel EC2x AT Commands Manual for the firmware in use.
+- **WP76:** the Sierra Wireless WP7607 (`SWI9X07Y_02.37.06.05`) has its own section,
+  [§12](#12-sierra-wireless-wp76xx). In the library the marks are per modem profile
+  (`"support": { "quectel-ec25": …, "sierra-wp76": … }`), and the Commands page shows the
+  connected modem's.
 - **Std:** 3GPP TS 27.007 / 27.005, V.250, or `Q` = Quectel extension.
 - **Timeout:** typical upper bound the AT engine should allow (the default is 2 s).
 
@@ -215,7 +219,7 @@ retry with xx · `6A82` file or applet not found · `6A88` reference data not fo
   "template": "AT+QPING={cid},\"{host}\",{timeout},{count}",
   "summary": "Ping from the module",
   "risk": "R",
-  "ec25": "verified",
+  "support": { "quectel-ec25": "verified" },
   "urc": "+QPING",
   "params": [
     { "name": "cid", "type": "int", "default": "1" },
@@ -232,3 +236,42 @@ retry with xx · `6A82` file or applet not found · `6A88` reference data not fo
 - `type`: `int`, `string`, `hex`, `enum` (with `options: [{value, label}]`) or `secret` (masked, never logged).
 - `urc`: the command completes on that URC after `OK`. `timeoutMs` overrides the default 15 s.
 - `sensitive`: hide the value in history and logs.
+- `vendor`: `3gpp`, `quectel`, `sierra` or `qualcomm`. Derived from the prefix when absent. The
+  Commands page shows the sets listed in the connected modem's profile.
+- `support`: per modem profile id, `verified` or `unsupported`. The v1.0 field `ec25` is still read.
+- Macros may carry `"modems": ["<profile id>"]` to appear only for those modems.
+
+## 12. Sierra Wireless WP76xx
+
+Verified on a WP7607 (`SWI9X07Y_02.37.06.05`, Legato 21.05) on a mangOH board, 2026-10-03.
+Proprietary `!` commands need `AT!ENTERCND="A710"` first; qmodem sends it when it connects. Read
+answers are multi-line text (`Key: value` pairs separated by tabs) rather than `+PREFIX:` fields.
+
+| Command | Purpose | Risk | Notes |
+|---|---|---|---|
+| `ATI` | Manufacturer, model, revision, IMEI, IMEI SV, FSN | R | `Key: value` lines |
+| `AT!PRIID?`, `AT!IMPREF?`, `AT!SKU?`, `AT!HWID?` | Carrier PRI, firmware/carrier image, SKU, hardware revision | R | |
+| `AT!USBCOMP?` | USB composition | R | `0008010D (diag,nmea,modem,rmnet0,ecm)` |
+| `AT!USBCOMP=<cfg>,<type>,<mask>` | Change the USB composition | ! | Can hide the AT port after reset |
+| `AT!RESET` | Reset the module | ! | The USB ports disappear while it restarts |
+| `AT!GSTATUS?` | Mode, band, bandwidth, EARFCN, RSSI and RSRP per antenna (RxM/RxD), RSRQ, SINR, Tx power, TAC, cell id, EMM/RRC/PS state, temperature | R | qmodem's fast poll |
+| `AT!LTEINFO?` | Serving cell (EARFCN, PLMN, TAC, CID, band, bandwidth, PCI, RSRQ/RSRP/RSSI, RXLV), intra-/inter-frequency LTE and WCDMA neighbours | R | The intra list repeats the serving cell |
+| `AT!SELRAT?`, `AT!SELRAT=?` | RAT selection and the modes the module offers | R | 00 Automatic, 01 UMTS, 02 GSM, 05 GSM+UMTS, 06 LTE, 07 GSM+UMTS+LTE, 11 UMTS+LTE, 12 GSM+LTE |
+| `AT!SELRAT=<nn>` | Select the RAT | W | |
+| `AT!BAND?`, `AT!BAND=?` | Current band preset with masks; presets and the band legend | R | Mask column order differs between the two |
+| `AT!BAND=<nn>` | Select a band preset | W | 00 All bands, 06 Europe, 09 LTE ALL… |
+| `AT!PCTEMP?`, `AT!PCVOLT?` | Temperature and voltage with thermal/power state | R | |
+| `AT+CPINR` | PIN/PUK retries | R | 3GPP |
+| `AT+CCID` | ICCID and EID | R | `+CCID: <iccid>,<eid>` |
+| `AT+CEREG?` | EPS registration | R | Adds the RAC field: `2,5,"<tac>","<rac>","<ci>",7` |
+| `AT+CGPADDR` | PDP addresses | R | Unquoted; zero addresses for inactive contexts |
+| `AT+CCHO` / `AT+CGLA` | Logical channels | – | ✗ `Parameters error`: use `AT+CSIM` |
+| `AT+CSIM=10,"0070000001"` | MANAGE CHANNEL open | ! | Answer `<channel>9000`; put the channel in the CLA of later APDUs (`8N…`, `0N…`) |
+| `AT+CSIM=10,"007080<nn>00"` | MANAGE CHANNEL close | ! | Close only the channel you opened |
+| `AT!GPSSTATUS?` | Session and last fix status, TTFF | R | `Fix Session Status = ACTIVE/NONE/FAIL` |
+| `AT!GPSTRACK=1,255,50,1000,1` | Start a tracking session (standalone, continuous, 1 s) | W | `ERROR` while a session runs |
+| `AT!GPSEND=0` | End the session | W | `OK` even without a session |
+| `AT!GPSCLRASSIST=1,1,1,1,1` | Delete ephemeris, almanac, position, time, iono | W | Cold start (syntax from `=?`; qmodem runs it after `AT!GPSEND=0`) |
+| `AT!GPSAUTOSTART?` / `=<0-2>` | Auto start: disabled, on boot, when the NMEA port is opened | R/W | Factory default 2 |
+| `AT!GPSNMEACONFIG?`, `AT!GPSXTRADATAENABLE?`, `AT!GPSLOC?` | NMEA output, XTRA settings, last position | R | |
+| `AT+QCSQ`, `AT+QENG` | Quectel signal and cell | – | ✗ `ERROR` |

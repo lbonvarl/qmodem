@@ -26,9 +26,9 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("State"); value: page.sim.state; valueColor: page.sim.ready ? Theme.green : Theme.red }
-        Field { label: qsTr("Initialisation"); value: page.sim.init ? page.sim.init.text : undefined }
-        Field { label: qsTr("Inserted"); value: page.sim.inserted === undefined ? undefined : page.sim.inserted ? qsTr("yes") : qsTr("no") }
-        Field { label: qsTr("Hot-plug detect"); value: page.sim.hotplug === undefined ? undefined : page.sim.hotplug ? qsTr("enabled") : qsTr("disabled") }
+        Field { label: qsTr("Initialisation"); value: page.sim.init ? page.sim.init.text : undefined; visible: page.sim.init !== undefined }
+        Field { label: qsTr("Inserted"); value: page.sim.inserted === undefined ? undefined : page.sim.inserted ? qsTr("yes") : qsTr("no"); visible: page.sim.inserted !== undefined }
+        Field { label: qsTr("Hot-plug detect"); value: page.sim.hotplug === undefined ? undefined : page.sim.hotplug ? qsTr("enabled") : qsTr("disabled"); visible: page.sim.hotplug !== undefined }
         Field {
             label: qsTr("PIN lock")
             value: page.sim.pinLocked === undefined ? undefined : page.sim.pinLocked ? qsTr("enabled (PIN asked at boot)") : qsTr("disabled")
@@ -45,12 +45,13 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("ICCID"); value: App.redact("iccid", page.sim.iccid) }
+        Field { label: qsTr("EID"); value: App.redact("eid", page.sim.eid); visible: page.sim.eid !== undefined }
         Field { label: qsTr("IMSI"); value: App.redact("imsi", page.sim.imsi) }
         Field { label: qsTr("Home MCC"); value: page.sim.homeMcc }
         Field { label: qsTr("MSISDN"); value: page.sim.msisdn ? App.redact("msisdn", page.sim.msisdn) : qsTr("not stored on SIM") }
-        Field { label: qsTr("Provider (EF_SPN)"); value: page.sim.spn }
+        Field { label: qsTr("Provider (EF_SPN)"); value: page.sim.spn; visible: page.sim.spn !== undefined || !!App.modem.capabilities.simDetails }
         Field { label: qsTr("SMS centre"); value: page.sim.smsc }
-        Field { label: qsTr("Registered on"); value: App.modem.network.spn ? App.modem.network.spn.fullName + " (" + App.modem.network.spn.rplmn + ")" : undefined }
+        Field { label: qsTr("Registered on"); value: App.modem.network.spn ? App.modem.network.spn.fullName + " (" + App.modem.network.spn.rplmn + ")" : App.modem.network.operator }
     }
 
     Card {
@@ -128,7 +129,8 @@ Page {
         ]
 
         Label {
-            text: qsTr("Reads the ISD-R over a logical channel (AT+CCHO / AT+CGLA, ES10c GetEID, GetProfilesInfo, EuiccInfo2). Read-only; the channel is always closed afterwards.")
+            text: qsTr("Reads the ISD-R over a logical channel (%1; ES10c GetEID, GetProfilesInfo, EuiccInfo2). Read-only; the channel is always closed afterwards.")
+                  .arg(App.modem.profile.euiccMethod === "csim" ? "AT+CSIM with MANAGE CHANNEL" : "AT+CCHO / AT+CGLA")
             wrapMode: Text.WordWrap
             dim: true
             font.pixelSize: Theme.bodySmall

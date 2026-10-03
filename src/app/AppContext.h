@@ -22,6 +22,7 @@ struct AppOptions
     QString nmeaPort;
     QString replayNmea;
     bool noSystem = false; // skip ModemManager/NetworkManager integration (simulator)
+    QString profile;       // forced modem profile id
 };
 
 // Builds and wires every backend object; exposed to QML as the `App` singleton.
@@ -42,6 +43,9 @@ class AppContext : public QObject
     Q_PROPERTY(bool systemIntegration READ systemIntegration CONSTANT)
     Q_PROPERTY(bool mmManagesModem READ mmManagesModem NOTIFY integrationChanged)
     Q_PROPERTY(QString integrationIssue READ integrationIssue NOTIFY integrationChanged)
+    // Every known modem profile (bundled + ~/.config/qmodem/modems).
+    Q_PROPERTY(QVariantList modemProfiles READ modemProfiles NOTIFY modemProfilesChanged)
+    Q_PROPERTY(QString modemProfileDirectory READ modemProfileDirectory CONSTANT)
 
 public:
     AppContext(const AppOptions &options, Theme *theme, Settings *settings, QObject *parent = nullptr);
@@ -64,6 +68,10 @@ public:
     bool systemIntegration() const { return !m_options.noSystem; }
     bool mmManagesModem() const;
     QString integrationIssue() const { return m_issue; }
+    QVariantList modemProfiles() const;
+    QString modemProfileDirectory() const;
+    // Re-reads the profile files and reconnects so the modem is recognised again.
+    Q_INVOKABLE void reloadModemProfiles();
 
     // Masks identifiers when redaction mode is on. kind: imei, imsi, iccid,
     // eid, msisdn, ip, location, cell.
@@ -72,9 +80,12 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text) const;
     Q_INVOKABLE void openUrl(const QString &url) const;
     Q_INVOKABLE QString stateDirectory() const;
+    // For display: the home directory shown as ~.
+    Q_INVOKABLE QString displayPath(const QString &path) const;
 
 signals:
     void integrationChanged();
+    void modemProfilesChanged();
 
 private:
     void updateIntegration();

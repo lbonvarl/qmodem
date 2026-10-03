@@ -15,6 +15,9 @@ Page {
     readonly property var sig: App.modem.signal
     readonly property var cfg: App.modem.radioConfig
     readonly property var bandCfg: cfg.band || ({})
+    readonly property var caps: App.modem.capabilities
+    readonly property var supportedBands: caps.lteBands || []
+    readonly property var presets: cfg.bandPresets || []
     property var selectedBands: []
     property int chartWindow: 900
 
@@ -42,7 +45,10 @@ Page {
         Field { label: qsTr("RSRQ"); value: page.srv.rsrq; unit: "dB"; valueColor: Theme.quality(page.sig.rsrqQuality || 0) }
         Field { label: qsTr("SINR"); value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
         Field { label: qsTr("RSSI"); value: page.srv.rssi; unit: "dBm" }
+        Field { label: qsTr("RSRP diversity"); value: page.sig.rsrpRxD; unit: "dBm"; visible: page.sig.rsrpRxD !== undefined }
         Field { label: qsTr("Srxlev"); value: page.srv.srxlev }
+        Field { label: qsTr("Tx power"); value: page.srv.txPower; unit: "dBm"; visible: page.srv.emmState !== undefined }
+        Field { label: qsTr("EMM · PS"); value: page.srv.emmState ? page.srv.emmState + " · " + Fmt.dash(page.srv.psState) : undefined; visible: page.srv.emmState !== undefined }
     }
 
     Card {
@@ -154,6 +160,7 @@ Page {
         title: qsTr("LTE bands")
         glyph: Icons.sliders
         subtitle: qsTr("mask %1").arg(Fmt.dash(page.bandCfg.lteMask))
+        visible: page.caps.bandEditor === "mask"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
 
@@ -168,7 +175,7 @@ Page {
             Layout.fillWidth: true
             spacing: 14
             Repeater {
-                model: [1, 3, 5, 7, 8, 20, 38, 40, 41]
+                model: page.supportedBands
                 QCheck {
                     required property int modelData
                     text: "B" + modelData + (page.srv.band === modelData ? " ●" : "")
@@ -199,8 +206,56 @@ Page {
                 onClicked: Ui.guarded(qsTr("Revert bands"), qsTr("Restore the band masks from before the last change?"), "W", () => App.modem.revertBands())
             }
             QButton {
-                text: qsTr("All EC25-E bands")
-                onClicked: page.selectedBands = [1, 3, 5, 7, 8, 20, 38, 40, 41]
+                text: qsTr("All supported")
+                onClicked: page.selectedBands = page.supportedBands.slice()
+            }
+        }
+    }
+
+    Card {
+        title: qsTr("Band preset")
+        glyph: Icons.sliders
+        subtitle: page.bandCfg.presetIndex !== undefined ? page.bandCfg.presetIndex + " · " + Fmt.dash(page.bandCfg.presetName) : ""
+        visible: page.caps.bandEditor === "presets"
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+
+        Label {
+            text: qsTr("The module offers fixed band sets. Choosing one that excludes the serving band forces a reselection.")
+            dim: true
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            font.pixelSize: Theme.bodySmall
+        }
+        Field {
+            label: qsTr("LTE bands")
+            value: page.bandCfg.lteBands ? page.bandCfg.lteBands.map(b => "B" + b + (page.srv.band === b ? " ●" : "")).join("  ") : undefined
+            wrap: true
+        }
+        Field { label: qsTr("2G/3G bands"); value: page.bandCfg.gwBands ? (page.bandCfg.gwBands.length ? page.bandCfg.gwBands.join(", ") : qsTr("none")) : undefined; wrap: true }
+        Field { label: qsTr("Supported"); value: page.supportedBands.length ? page.supportedBands.map(b => "B" + b).join(" ") : undefined; wrap: true }
+        RowLayout {
+            spacing: 6
+            Layout.fillWidth: true
+            QCombo {
+                id: preset
+                Layout.fillWidth: true
+                items: page.presets.map(p => ({ value: p.value, label: p.value + " · " + p.label
+                    + ((p.lteBands && p.lteBands.length) ? "  (" + p.lteBands.map(b => "B" + b).join(" ") + ")" : "") }))
+                selectedValue: page.bandCfg.presetIndex
+            }
+            QButton {
+                text: qsTr("Apply")
+                primary: true
+                busy: App.modem.busyActions.indexOf("bands") >= 0
+                enabled: App.modem.ready && preset.currentValue !== undefined && preset.currentValue !== page.bandCfg.presetIndex
+                onClicked: Ui.guarded(qsTr("Band preset"),
+                                      qsTr("Switch to band preset %1? The module may drop the current cell.").arg(preset.currentText),
+                                      "W", () => App.modem.setBandPreset(preset.currentValue))
+            }
+            QButton {
+                text: qsTr("Revert")
+                onClicked: Ui.guarded(qsTr("Revert bands"), qsTr("Restore the band preset from before the last change?"), "W", () => App.modem.revertBands())
             }
         }
     }
@@ -217,53 +272,62 @@ Page {
             rowSpacing: 8
             Layout.fillWidth: true
 
-            Label { text: qsTr("Scan mode"); dim: true }
+            Label { text: qsTr("Access technology"); dim: true; visible: ratMode.visible }
             QCombo {
-                id: scanMode
+                id: ratMode
+                visible: (page.caps.ratModes || []).length > 0
                 Layout.fillWidth: true
-                items: [{ value: 0, label: qsTr("Automatic") }, { value: 1, label: qsTr("GSM only") }, { value: 2, label: qsTr("WCDMA only") }, { value: 3, label: qsTr("LTE only") }]
-                selectedValue: page.cfg.nwscanmode
+                items: page.caps.ratModes || []
+                selectedValue: page.cfg.ratMode
             }
             QButton {
+                visible: ratMode.visible
                 text: qsTr("Apply")
-                enabled: App.modem.ready && scanMode.currentValue !== undefined && scanMode.currentValue !== page.cfg.nwscanmode
-                onClicked: Ui.guarded(qsTr("Scan mode"), qsTr("Set RAT scan mode to %1?").arg(scanMode.currentText), "W", () => App.modem.setScanMode(scanMode.currentValue))
+                busy: App.modem.busyActions.indexOf("ratmode") >= 0
+                enabled: App.modem.ready && ratMode.currentValue !== undefined && String(ratMode.currentValue) !== String(page.cfg.ratMode)
+                onClicked: Ui.guarded(qsTr("Access technology"), qsTr("Set the radio access technology to %1?").arg(ratMode.currentText), "W", () => App.modem.setRatMode(String(ratMode.currentValue)))
             }
 
-            Label { text: qsTr("Scan order"); dim: true }
+            Label { text: qsTr("Scan order"); dim: true; visible: !!page.caps.scanSequence }
             QField {
                 id: scanSeq
+                visible: !!page.caps.scanSequence
                 Layout.fillWidth: true
                 text: Fmt.dash(page.cfg.nwscanseq) === "—" ? "" : page.cfg.nwscanseq
                 placeholderText: "0403010205"
             }
             QButton {
+                visible: !!page.caps.scanSequence
                 text: qsTr("Apply")
                 enabled: App.modem.ready && scanSeq.text !== page.cfg.nwscanseq
                 onClicked: Ui.guarded(qsTr("Scan order"), qsTr("Set the RAT scan order to %1 (04 LTE, 03 WCDMA, 01 GSM)?").arg(scanSeq.text), "W", () => App.modem.setScanSequence(scanSeq.text))
             }
 
-            Label { text: qsTr("Roaming"); dim: true }
+            Label { text: qsTr("Roaming"); dim: true; visible: !!page.caps.roaming }
             QCombo {
                 id: roam
+                visible: !!page.caps.roaming
                 Layout.fillWidth: true
                 items: [{ value: 255, label: qsTr("Automatic") }, { value: 2, label: qsTr("Enabled") }, { value: 1, label: qsTr("Disabled") }]
                 selectedValue: page.cfg.roamservice
             }
             QButton {
+                visible: !!page.caps.roaming
                 text: qsTr("Apply")
                 enabled: App.modem.ready && roam.currentValue !== undefined && roam.currentValue !== page.cfg.roamservice
                 onClicked: Ui.guarded(qsTr("Roaming"), qsTr("Set roaming service to %1?").arg(roam.currentText), "W", () => App.modem.setRoamService(roam.currentValue))
             }
 
-            Label { text: qsTr("Service domain"); dim: true }
+            Label { text: qsTr("Service domain"); dim: true; visible: !!page.caps.serviceDomain }
             QCombo {
                 id: domain
+                visible: !!page.caps.serviceDomain
                 Layout.fillWidth: true
                 items: [{ value: 2, label: qsTr("CS and PS") }, { value: 1, label: qsTr("PS only") }, { value: 0, label: qsTr("CS only") }]
                 selectedValue: page.cfg.servicedomain
             }
             QButton {
+                visible: !!page.caps.serviceDomain
                 text: qsTr("Apply")
                 enabled: App.modem.ready && domain.currentValue !== undefined && domain.currentValue !== page.cfg.servicedomain
                 onClicked: Ui.guarded(qsTr("Service domain"), qsTr("Set the service domain to %1?").arg(domain.currentText), "W", () => App.modem.setServiceDomain(domain.currentValue))
@@ -313,9 +377,10 @@ Page {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.controlColor, 0.15) }
+        Rectangle { visible: !!page.caps.cellLock; Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.controlColor, 0.15) }
 
         RowLayout {
+            visible: !!page.caps.cellLock
             spacing: 8
             Label { text: qsTr("Cell lock"); strong: true }
             Badge {
@@ -329,6 +394,7 @@ Page {
             }
         }
         RowLayout {
+            visible: !!page.caps.cellLock
             spacing: 6
             QField { id: lockEarfcn; placeholderText: "EARFCN"; Layout.preferredWidth: 110; text: page.srv.earfcn !== undefined ? String(page.srv.earfcn) : "" }
             QField { id: lockPci; placeholderText: "PCI"; Layout.preferredWidth: 80; text: page.srv.pci !== undefined ? String(page.srv.pci) : "" }

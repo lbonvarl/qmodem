@@ -1,0 +1,16 @@
+{
+  "id": "sierra-wp76",
+  "driver": "sierra-wp76",
+  "vendor": "Sierra Wireless",
+  "name": "WP76xx",
+  "usb": [ { "vid": "1199", "pid": "68c0" } ],
+  "modelPattern": "^Model:\\s*WP76",
+  "ports": { "dm": 0, "nmea": 2, "at": 3, "qmi": 8, "ecm": 19 },
+  "library": [ "3gpp", "qualcomm", "sierra" ],
+  "quickCommands": [ "ATI", "AT!GSTATUS?", "AT!LTEINFO?", "AT+CSQ", "AT+COPS?", "AT+CEREG?", "AT!SELRAT?", "AT!BAND?",
+                     "AT+CPIN?", "AT+CCID", "AT+CGPADDR", "AT!PCTEMP?", "AT!PCVOLT?", "AT!GPSSTATUS?", "AT!GPSLOC?" ],
+  "settings": {
+    "cndPassword": "A710",
+    "legatoHost": "192.168.2.2"
+  }
+}

@@ -9,13 +9,17 @@ The original design and its decisions are in [DESIGN.md](DESIGN.md).
 qmodem/
 ├── CMakeLists.txt            top level: Qt 6.5+, C++20, subdirectories, install rules
 ├── data/
-│   ├── commands.json         command library (115 entries, 5 macros), embedded as :/qmodem/commands.json
+│   ├── commands.json         command library (145 entries, 11 macros), embedded as :/qmodem/commands.json
+│   ├── modems/*.json         modem profiles (EC25, WP76xx, generic), embedded as :/qmodem/modems
 │   └── themes/*.toml         fallback palettes when no Omarchy theme is found
 ├── src/core/                 libqmodem: QtCore/Network/DBus only, no GUI
 │   ├── at/                   AtEngine, AtParse (field tokenizer), ErrorCodes (CME/CMS/SW)
 │   ├── controller/           ModemController (session, polling, actions), GnssController
-│   ├── device/               Discovery (sysfs → port roles)
-│   ├── ec25/                 Ec25Parsers (pure functions), Ec25Tables (EARFCN, bands, codes)
+│   ├── device/               Discovery (sysfs → profile → port roles)
+│   ├── modems/               ModemProfile (registry), ModemDriver (+ ModemState, Common3gpp),
+│   │                         QuectelEc25Driver, SierraWp76Driver, GenericDriver
+│   ├── ec25/                 Ec25Parsers (3GPP + Quectel, pure functions), Ec25Tables (EARFCN, bands, codes)
+│   ├── sierra/               SierraParsers (!GSTATUS, !LTEINFO, !BAND, !SELRAT, !GPS*, …)
 │   ├── gnss/                 NmeaDecoder
 │   ├── library/              CommandLibrary (JSON, risk classification, build, completion)
 │   ├── serial/               SerialPort (raw termios + QSocketNotifier)
@@ -33,7 +37,7 @@ qmodem/
 │   ├── shaders/maptint.frag  map tile recolouring (compiled with qt_add_shaders)
 │   └── qml/                  Main, Fmt/Icons/Ui singletons, components/, pages/
 ├── src/cli/                  qmodemctl
-├── tools/sim/                qmodem-sim (PTY EC25 simulator)
+├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|wp76), wp76.at (recorded WP7607 answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tests/                    QtTest suites
 ├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example
@@ -45,6 +49,7 @@ qmodem/
 ```
 QML pages ──► App (AppContext) ──┬─► ModemController ──► AtEngine ──► SerialPort ──► /dev/ttyUSB2
                                  │        │ poll groups, actions, eUICC, events, Series
+                                 │        └─► ModemDriver (from the ModemProfile) ──► ModemState
                                  ├─► GnssController ──► NmeaDecoder ◄── SerialPort /dev/ttyUSB1 | gpsd :2947
                                  ├─► TerminalModel ──► ModemController::sendRaw (same queue)
                                  ├─► NetworkManagerClient ──► nmcli ──► NetworkManager ──► ModemManager (cdc-wdm0)
@@ -68,37 +73,93 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
 - **Activity** (`Idle`/`Sending`/`Receiving`) drives the status-strip dot. Receiving is held
   150 ms after the last byte.
 
+### Modem profiles and drivers (`src/core/modems`)
+
+Supporting several modems rests on two pieces (user side: [MODEMS.md](MODEMS.md)):
+
+- **`ModemProfile`** is data: USB ids, an ATI `modelPattern`, interface number per port role,
+  the command sets for the library, default quick commands and driver `settings`.
+  `ModemProfiles::all()` merges `:/qmodem/modems/*.json` with `~/.config/qmodem/modems/*.json`
+  by id (`settings` key by key). `ModemProfiles::resolve(vid, pid, atiText, forcedId)` picks
+  the profile: forced, USB id (ATI breaks ties), ATI model, then the generic fallback.
+- **`ModemDriver`** is code: one subclass per command set, created by
+  `createModemDriver(profile)` from the profile's `driver` key.
+  - `initCommands()`: sent after `ATE0`/`AT+CMEE=2` (Sierra: `AT!ENTERCND`).
+  - `steps(group)`: the `DriverStep`s (`command`, `apply(result, state)`, `timeoutMs`) of each
+    poll group: `identity`, `sim`, `config`, `fast`, `medium`, `packet`, `slow`, `gnss`.
+  - `capabilities(state)`: what the UI may offer (`bandEditor: "mask" | "presets"`,
+    `ratModes`, `cellLock`, `modulePing`, `gnss: "quectel" | "sierra"`, `rebootCommand`, …).
+    It may depend on the state: the WP76 lists its own RAT modes.
+  - `actionCommands(action, args, state)`: the commands for a named action, or none when
+    unsupported. A leading `?` tolerates an `ERROR`/`+CME ERROR` answer (for example "GNSS
+    already running").
+  - `euiccMethod()`: `ccho` (`AT+CCHO`/`AT+CGLA`) or `csim` (`AT+CSIM` + MANAGE CHANNEL).
+- **`Common3gpp`** holds the steps every modem shares (ATI, CPIN, CIMI, CLCK, CREG/CGREG/CEREG,
+  COPS, CSQ, CCLK, PDP contexts) for drivers to compose with their own.
+
+#### State model
+
+Drivers write into **`ModemState`**, plain maps with modem-independent keys. QML only reads
+these keys, so a page works with every driver that fills them.
+
+| Map | Main keys |
+|---|---|
+| `identity` | `manufacturer`, `model`, `revision`, `firmware`, `imei`, `atiText`; EC25 `subEdition`; WP76 `fsn`, `sku`, `hwRevision`, `carrierPri`, `carrierConfig` |
+| `sim` | `state`, `ready`, `iccid`, `imsi`, `eid`, `pin1`/`puk1`/`pin2`/`puk2`, `pinLocked`, `msisdn`, `smsc`, `spn` |
+| `network` | `eps`/`ps`/`cs` (`stat`, `lac`, `ci`, `act`…), `registered`, `roaming`, `cops`, `operator`, `cfun`; EC25 `nwinfo`, `spn` |
+| `serving` | `rat`, `earfcn`, `band`, `pci`, `ci`/`ciHex`, `enbId`, `tac`, `dlMHz`, `dlBwMHz`, `rsrp`, `rsrq`, `sinr`, `rssi`, `srxlev`; WP76 `emmState`, `rrcState`, `psState`, `txPower` |
+| `signal` | `sysmode`, `rsrp`, `rsrq`, `sinr`, `rssi`; WP76 `rsrpRxD`, `rssiRxD`. The controller adds the qualities and `percent`. |
+| `neighbours` | `[{rat, kind: intra/inter/wcdma, earfcn/uarfcn, band, pci/psc, rsrp/rscp, rsrq/ecno, srxlev}]` |
+| `radioConfig` | `ratMode`, `ratModeText`, `band` (`lteMask`, `gwMask`, `lteBands`, `gwBands`, WP76 `presetIndex`, `presetName`); WP76 `ratModes`, `bandPresets`, `supportedLteBands`; EC25 `nwscanseq`, `roamservice`, `servicedomain`, `lock`, `urcport`, `usbnet` |
+| `packet` | `_cgdcont`/`_cgact`/`_cgpaddr`/`_cgcontrdp` (raw), merged by the controller into `contexts`; EC25 `counters`, `qicsgp`, `rmnet` |
+| `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`. The controller adds `maxTemp`. |
+| `gnssEngine` | `on`, `known`; EC25 `outport`, `nmeasrc`, `gnssconfig`, `autogps`; WP76 `sessionStatus`, `lastFix`, `autostart`, `nmeaEnabled`, `xtraEnabled` |
+| `uicc` | `euicc`, `eid`, `profiles`, `info2`, `channel`, `error` |
+
+`signalSampled` and `tempSampled` mark a fresh measurement so charts get a point even when the
+value didn't change.
+
 ### ModemController (`src/core/controller`)
 
 - **Session:**
-  - discovery, or `--at`/`--nmea` overrides
-  - opening the port (exclusive by default) and `ATE0`, `AT+CMEE=2`
+  - discovery (USB id → profile → ports), or `--at`/`--nmea` overrides
+  - opening the port (exclusive by default), then `ATE0`, `AT+CMEE=2` and `ATI`
+  - resolving the profile, creating the driver, sending its init commands
   - `ready`, or `hold` while ModemManager still owns the port
   - reconnection after a port is lost
-- **Poll groups:**
-  - `fast` (QCSQ, serving cell)
-  - `medium` (registration, operator, network info, neighbours, packet data)
-  - `slow` (temperatures, voltage, clock, SIM, CFUN, GNSS state)
-  - one-shot `identity`, `sim`, `config` and `gnss` groups at start and on `refresh(area)`
-
-  A group isn't re-queued while it's still in flight.
-- **State** is exposed as `QVariantMap`/`QVariantList` properties (`identity`, `sim`, `network`,
-  `serving`, `neighbours`, `signal`, `radioConfig`, `packet`, `health`, `gnssEngine`, `uicc`,
-  `diagnostics`, `events`) plus `Series` objects for charts.
-- **Actions** go through `runAction()`. It checks read-only mode and readiness, runs commands
-  in sequence, emits `actionFinished(name, ok, message)` and refreshes the affected areas.
+- **Poll groups:** the driver's `fast`, `medium` and `slow` groups on timers; the one-shot
+  `identity`, `sim`, `config`, `packet` and `gnss` groups at start and on `refresh(area)`.
+  A group isn't queued twice. An explicit refresh of a group in flight runs it once more when
+  it completes, so a value written by an action is read back.
+- **Commit:** every step applies to `m_s` (a `ModemState`). `commit(before)` compares it with the
+  copy taken before the step: it emits only the change signals that apply, logs events (SIM
+  state, registration, technology, CFUN, cell change, GNSS on/off, PDP contexts) and derives the
+  computed keys.
+- **State** is exposed as properties (`identity`, `sim`, `network`, `serving`, `neighbours`,
+  `signal`, `radioConfig`, `packet`, `health`, `gnssEngine`, `uicc`, `diagnostics`, `events`),
+  plus `profile` (the profile, `resolvedBy`, `driverName`, `euiccMethod`) and `capabilities`,
+  and `Series` objects for charts.
+- **Actions** go through `driverAction()` (driver commands) or `runAction()` (3GPP commands).
+  Both check read-only mode and readiness, run the commands in sequence, emit
+  `actionFinished(name, ok, message)` and refresh the affected areas. An action the driver
+  doesn't support fails with "Not supported by the <modem>".
 - **eUICC:**
-  - `AT+CCHO` on the ISD-R, then STORE DATA APDUs with `AT+CGLA`
-  - `61xx`/`6Cxx` answers followed with GET RESPONSE
-  - every channel tracked, persisted in `open-channels` and closed on exit or the next start
+  - opens a logical channel on the ISD-R: `AT+CCHO`, or MANAGE CHANNEL + SELECT through
+    `AT+CSIM` with the channel number in the class byte
+  - STORE DATA APDUs (`AT+CGLA` or `AT+CSIM`); `61xx`/`6Cxx` answers followed with GET RESPONSE
+  - only the channel the card returned is used and closed; every channel is tracked,
+    persisted with its profile id in `open-channels`, and closed on exit or the next start on the
+    same modem
 
 ### Hybrid data path
 
 - **NetworkManager** owns the connection. `NetworkManagerClient` shells out to `nmcli` (terse
   output, escaped `:`) and refreshes in a chain: general → devices → device details → gsm
   profiles → per-profile details. It emits `refreshed()` at the end of a cycle.
-- **ModemManager** owns `cdc-wdm0` and `ttyUSB3`. `78-qmodem.rules` sets `ID_MM_PORT_IGNORE` on
-  interfaces 01 and 02, so qmodem can own them.
+- **ModemManager** owns the QMI port (and on the EC25 `ttyUSB3`). `78-qmodem.rules` sets
+  `ID_MM_PORT_IGNORE` on the AT and NMEA interfaces of each bundled modem (EC25 01/02, WP76
+  02/03), so qmodem can own them. `tst_system` checks the rule against the profiles' `ports`, and
+  that `qmodem-setup` embeds the same text.
 - **Conflict check:** `AppContext::updateIntegration()` compares ModemManager's port list with
   qmodem's ports and puts the controller on hold if they overlap.
 
@@ -146,25 +207,63 @@ Edit `data/commands.json` (or `~/.config/qmodem/commands.json` locally):
   becomes the pattern, with `{param}` matching anything.
 - **`urc`:** for commands that finish on a later result. Also add a completion predicate in
   `ModemController::sendRaw` if the default (first URC line) isn't enough.
-- **Other fields:** `timeoutMs`, `sensitive`, `notes`, and `ec25` (`verified`, `unsupported`,
-  or absent).
+- **`vendor`:** the command set (`3gpp`, `quectel`, `sierra`, `qualcomm`). Derived from the
+  prefix when absent (`AT!` Sierra, `AT$QC` Qualcomm, `AT+Q` Quectel, otherwise 3GPP). The
+  Commands page shows the sets in the modem's profile `library`.
+- **`support`:** per modem profile id, `verified` or `unsupported`
+  (`{ "quectel-ec25": "verified", "sierra-wp76": "verified" }`). The v1.0 field `ec25` still loads.
+- **Other fields:** `timeoutMs`, `sensitive`, `notes`.
+
+Macros take an optional `"modems": [ "<profile id>" ]`; the Terminal page shows the macros
+of the connected modem.
 
 `tst_library` checks that the file loads and classifies a set of commands.
 
 ### Add a value to a page
 
-1. Write a pure parser in `Ec25Parsers` (`QStringList lines → QVariantMap`) with a test in
-   `tst_parsers` using a captured response, with identifiers replaced.
-2. Add a `Step` to the right poll group in `ModemController` (`fastSteps()`, `mediumSteps()`, …)
-   that stores the result in a state map and emits its signal.
-3. Bind it in QML: `Field { label: qsTr("…"); value: App.modem.<map>.<key> }`.
-4. Teach `qmodem-sim` the command so the UI and the session test exercise it.
+1. Write a pure parser (`QStringList lines → QVariantMap`) in the vendor's parsers
+   (`Ec25Parsers` for 3GPP and Quectel, `SierraParsers`), with a test using a captured response
+   with identifiers replaced.
+2. Add a `DriverStep` to the right group in the driver's `steps()` that writes the result
+   under a state-model key. Reuse an existing key when the meaning is the same, so other
+   modems' pages show it too.
+3. Bind it in QML: `Field { label: qsTr("…"); value: App.modem.<map>.<key> }`. Add
+   `visible: App.modem.<map>.<key> !== undefined` when only some modems provide it.
+4. Teach `qmodem-sim` the command (or record it in `tools/sim/wp76.at`) so the UI and the
+   session tests exercise it.
 
 ### Add a modem action
 
-Add a `Q_INVOKABLE` to `ModemController` that validates its arguments and calls
-`runAction(name, commands, refreshAreas, timeoutMs)`. In QML, wrap the call in
-`Ui.guarded(title, message, risk, () => App.modem.yourAction(...))`.
+1. Name the action and its arguments, and return its commands from each driver's
+   `actionCommands()` that supports it (validate the arguments there too).
+2. Add a `Q_INVOKABLE` to `ModemController` that validates the arguments and calls
+   `driverAction(name, action, args, refreshAreas, timeoutMs)`.
+3. When only some modems support it, add a capability and gate the control in QML on
+   `App.modem.capabilities.<key>`. Wrap the call in
+   `Ui.guarded(title, message, risk, () => App.modem.yourAction(...))`.
+
+### Add a modem
+
+A modem that reuses an existing command set only needs a profile (see
+[MODEMS.md](MODEMS.md#add-a-modem-that-reuses-a-driver)). A new command set needs a driver:
+
+1. **Capture** its answers. Recording each command's verbatim response (tabs and trailing
+   spaces included) in a transcript like `tools/sim/wp76.at` gives fixtures for the parser and
+   driver tests and the simulator at once.
+2. **Profile:** `data/modems/<id>.json` with USB ids, `modelPattern`, `ports`, `library`
+   and `quickCommands`.
+3. **Parsers:** `src/core/<vendor>/<Vendor>Parsers` for the proprietary answers. Reuse
+   `Ec25Parsers` for 3GPP ones (`creg`, `cops`, `cgdcont`, `cgpaddr`, …).
+4. **Driver:** subclass `ModemDriver`, compose `Common3gpp` steps with your own, fill the state
+   model keys, declare `capabilities()` and `actionCommands()`. Register it in
+   `createModemDriver()`.
+5. **Library:** add the vendor's commands to `data/commands.json` with `support` marks, and
+   macros with `"modems"`.
+6. **udev rule:** add the AT and NMEA interfaces to `packaging/78-qmodem.rules` *and* the copy
+   in `packaging/qmodem-setup` (`tst_system` checks both).
+7. **Tests:** parser and driver-state tests against the transcript (see `tst_sierra`), a
+   simulator model and a session test (see `TstSession::wp76Session`), a discovery test on a
+   fake sysfs tree.
 
 ## Testing
 
@@ -181,14 +280,15 @@ ctest --test-dir build --output-on-failure
 | `tst_toml` | Theme file parsing |
 | `tst_library` | Library loading, risk classification, build, completion, user overrides |
 | `tst_atengine` | The engine on a PTY: echo, CME errors, URC routing, URC completion, timeout and resync, priorities, activity states, PIN masking |
-| `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery on a fake tree |
-| `tst_session` | End to end against `qmodem-sim`: session, state, read-only guard, eUICC, ping, writes, terminal, quick commands, GNSS |
+| `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, unknown device) on fake trees, udev rule vs profiles and helper |
+| `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
+| `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 
 Tests don't touch your settings: `tst_session` runs QStandardPaths in test mode.
 
-**Without hardware:** `qmodem-sim` prints its PTYs. Run `qmodem --no-system --at … --nmea …`, or
-`tools/screenshots.sh build` to render every page into `screenshots/`. Use
-`PAGES="radio gnss"` and `DELAY=ms` to narrow it down, and
+**Without hardware:** `qmodem-sim [--model wp76]` prints its PTYs. Run
+`qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
+`screenshots/`. Use `MODEL=wp76`, `PAGES="radio gnss"`, `DELAY=ms` and `OUT=dir` to narrow it down, and
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
 rendering when available (the map tint needs it). CI forces the software renderer.
 
@@ -220,7 +320,9 @@ Run them with the GUI closed.
 ## Privacy rule for fixtures
 
 Responses captured from real hardware are welcome as test fixtures. Replace the IMEI, IMSI,
-ICCID, EID, MSISDN and coordinates with test values first. Check before committing:
+ICCID, EID, MSISDN, serial numbers (FSN), coordinates and the cell identity (cell id, TAC, and
+the PLMN if you like) with test values first: a cell id with its TAC and PLMN locates the cell
+site. Check before committing:
 
 ```sh
 git grep -n -E '<your IMEI>|<your ICCID>|<your EID>'

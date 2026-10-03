@@ -1,17 +1,20 @@
 .TH QMODEMCTL 1 "2026-10-03" "qmodem 1.0.0" "User Commands"
 .SH NAME
-qmodemctl \- command-line access to the Quectel EC25 (JSON output)
+qmodemctl \- command-line access to the modem (JSON output)
 .SH SYNOPSIS
 .B qmodemctl
 .RB [ \-\-port
 .IR device ]
 .RB [ \-\-timeout
 .IR ms ]
+.RB [ \-\-profile
+.IR id ]
 .I command
 .RI [ arguments ]
 .SH DESCRIPTION
 .B qmodemctl
-queries and controls the EC25 for scripts and bar widgets. Except for
+queries and controls the modem (Quectel EC25, Sierra Wireless WP76xx or a generic 3GPP
+modem) for scripts and bar widgets. Except for
 .BR at ,
 output is JSON on standard output; errors go to standard error and set a non-zero exit status.
 .PP
@@ -22,11 +25,17 @@ the AT port.
 .SH COMMANDS
 .TP
 .B ports
-USB interfaces of the discovered EC25 (AT, NMEA, QMI, network device, drivers).
+USB interfaces of the discovered modem (AT, NMEA, QMI, network device, drivers) and its
+profile id.
+.TP
+.B profiles
+Every modem profile (bundled and from
+.IR ~/.config/qmodem/modems/ )
+with its source.
 .TP
 .B status
-Identity, firmware, SIM state, functionality, registration, operator, network, signal, serving
-cell, PDP addresses, temperatures and GNSS engine state.
+The modem's state as its driver reads it: identity, SIM, network, serving cell, signal,
+neighbours, radio configuration, PDP contexts, health and GNSS engine.
 .TP
 .BI at " command"
 Send one AT command and print the response lines and the final result.
@@ -35,7 +44,7 @@ Send one AT command and print the response lines and the final result.
 Read the eUICC: EID, EuiccInfo2 and profile list.
 .TP
 .B gnss
-GNSS engine state and current fix; exits with status 1 when there is no fix.
+GNSS engine state; on the EC25 also the current fix (exits with status 1 when there is none).
 .TP
 .B data
 NetworkManager state, IP configuration and gsm profiles.
@@ -55,6 +64,9 @@ Delete a gsm profile by name or UUID.
 .TP
 .BI \-\-port " device"
 AT port to use instead of the discovered one.
+.TP
+.BI \-\-profile " id"
+Modem profile to use instead of recognising the modem.
 .TP
 .BI \-\-timeout " ms"
 Timeout for

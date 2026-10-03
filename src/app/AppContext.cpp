@@ -39,6 +39,7 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
     m_library->loadDefaults();
     m_terminal = new TerminalModel(m_modem, m_library, m_settings, this);
     m_modem->setPortOverrides(options.atPort, options.nmeaPort);
+    if (!options.profile.isEmpty()) m_modem->setProfileOverride(options.profile);
     m_notifier->setEnabled(m_settings->notifications());
     connect(m_settings, &Settings::changed, this, [this] { m_notifier->setEnabled(m_settings->notifications()); });
 
@@ -102,6 +103,32 @@ AppContext::~AppContext() = default;
 QString AppContext::version() const
 {
     return QStringLiteral(QMODEM_VERSION);
+}
+
+QVariantList AppContext::modemProfiles() const
+{
+    QVariantList out;
+    for (const ModemProfile &p : ModemProfiles::all()) out << p.toMap();
+    return out;
+}
+
+QString AppContext::modemProfileDirectory() const
+{
+    return ModemProfiles::userDirectory();
+}
+
+QString AppContext::displayPath(const QString &path) const
+{
+    const QString home = QDir::homePath();
+    if (path.startsWith(home + u'/')) return QStringLiteral("~") + path.mid(home.size());
+    return path;
+}
+
+void AppContext::reloadModemProfiles()
+{
+    ModemProfiles::reload();
+    emit modemProfilesChanged();
+    m_modem->reconnect();
 }
 
 void AppContext::start()

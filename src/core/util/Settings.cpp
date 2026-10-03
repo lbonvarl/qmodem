@@ -1,9 +1,18 @@
 #include "util/Settings.h"
 
+#include "modems/ModemProfile.h"
+
 Settings::Settings(QObject *parent)
     : QObject(parent)
     , m_s(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("qmodem"), QStringLiteral("qmodem"))
 {
+    // v1.0 kept one list, always for the EC25.
+    const QString legacy = QStringLiteral("terminal/quickCommands");
+    if (m_s.contains(legacy)) {
+        if (!m_s.contains(QStringLiteral("quickCommands/quectel-ec25")))
+            m_s.setValue(QStringLiteral("quickCommands/quectel-ec25"), m_s.value(legacy));
+        m_s.remove(legacy);
+    }
 }
 
 QString Settings::defaultTileUrl()
@@ -70,16 +79,36 @@ void Settings::setPage(int v) { set("ui/page", v); }
 QString Settings::preferredProfile() const { return get("data/profile", QString()).toString(); }
 void Settings::setPreferredProfile(const QString &v) { set("data/profile", v); }
 
+QString Settings::modemProfile() const { return get("modem/profile", QString()).toString(); }
+void Settings::setModemProfile(const QString &v) { set("modem/profile", v); }
+
+QString Settings::activeModem() const
+{
+    return get("modem/active", QStringLiteral("quectel-ec25")).toString();
+}
+
+void Settings::setActiveModem(const QString &id)
+{
+    if (!id.isEmpty()) set("modem/active", id);
+}
+
+QString Settings::quickCommandsKey() const
+{
+    return QStringLiteral("quickCommands/") + activeModem();
+}
+
 QStringList Settings::quickCommands() const
 {
-    if (!m_s.contains(QStringLiteral("terminal/quickCommands"))) return defaultQuickCommands();
-    return m_s.value(QStringLiteral("terminal/quickCommands")).toStringList();
+    const QString key = quickCommandsKey();
+    if (m_s.contains(key)) return m_s.value(key).toStringList();
+    const QStringList defaults = ModemProfiles::byId(activeModem()).quickCommands;
+    return defaults.isEmpty() ? defaultQuickCommands() : defaults;
 }
 
 void Settings::setQuickCommands(const QStringList &v)
 {
     if (quickCommands() == v) return;
-    m_s.setValue(QStringLiteral("terminal/quickCommands"), v);
+    m_s.setValue(quickCommandsKey(), v);
     emit changed();
 }
 
@@ -101,6 +130,6 @@ void Settings::removeQuickCommand(const QString &command)
 
 void Settings::resetQuickCommands()
 {
-    m_s.remove(QStringLiteral("terminal/quickCommands"));
+    m_s.remove(quickCommandsKey());
     emit changed();
 }

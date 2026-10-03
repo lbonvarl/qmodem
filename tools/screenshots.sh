@@ -1,15 +1,18 @@
 #!/bin/bash
 # Render every page against the simulator into screenshots/<page>.png.
 #   tools/screenshots.sh [build-dir] [extra qmodem args...]
+# Environment: MODEL=ec25|wp76 (simulated modem), OUT=<dir>, PAGES="radio sim",
+# DELAY=<ms before each capture>.
 set -euo pipefail
 
 BUILD=${1:-build}
 shift || true
-OUT=screenshots
+OUT=${OUT:-screenshots}
+MODEL=${MODEL:-ec25}
 mkdir -p "$OUT"
 
 rm -f "$OUT/sim.info"
-"$BUILD/tools/sim/qmodem-sim" --info "$OUT/sim.info" --fix-delay 2 >/dev/null &
+"$BUILD/tools/sim/qmodem-sim" --model "$MODEL" --info "$OUT/sim.info" --fix-delay 2 >/dev/null &
 SIM=$!
 trap 'kill $SIM 2>/dev/null || true' EXIT
 for _ in $(seq 50); do [[ -s $OUT/sim.info ]] && break; sleep 0.1; done

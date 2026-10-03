@@ -25,6 +25,8 @@ class Settings : public QObject
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY changed)
     Q_PROPERTY(QString preferredProfile READ preferredProfile WRITE setPreferredProfile NOTIFY changed)
     Q_PROPERTY(QStringList quickCommands READ quickCommands WRITE setQuickCommands NOTIFY changed)
+    Q_PROPERTY(QString modemProfile READ modemProfile WRITE setModemProfile NOTIFY changed)
+    Q_PROPERTY(QString activeModem READ activeModem NOTIFY changed)
 
 public:
     explicit Settings(QObject *parent = nullptr);
@@ -66,6 +68,13 @@ public:
     void setPage(int v);
     QString preferredProfile() const;
     void setPreferredProfile(const QString &v);
+    // Profile id forced by the user; empty = recognise the modem.
+    QString modemProfile() const;
+    void setModemProfile(const QString &v);
+    // Profile id of the connected (or last connected) modem; quick commands
+    // are kept per modem and default to the profile's list.
+    QString activeModem() const;
+    void setActiveModem(const QString &id);
     QStringList quickCommands() const;
     void setQuickCommands(const QStringList &v);
     // Returns false when the command is empty or already present.
@@ -77,6 +86,7 @@ signals:
     void changed();
 
 private:
+    QString quickCommandsKey() const;
     QVariant get(const char *key, const QVariant &def) const;
     void set(const char *key, const QVariant &v);
     mutable QSettings m_s;

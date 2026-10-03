@@ -1,0 +1,259 @@
+# Sierra Wireless WP7607 responses (SWI9X07Y_02.37.06.05, Legato 21.05),
+# captured on the module's internal AT channel. Response shapes, spacing and
+# tabs are verbatim; identifiers (IMEI, FSN, ICCID, EID, IMSI, SMSC), cell
+# identity, operator, APN and addresses are replaced by test values.
+#
+# "### <command>" starts an entry; the following lines are the response, the
+# last one being the final result code. Used by qmodem-sim --model wp76 and by
+# tests/tst_sierra.
+
+### ATI
+Manufacturer: Sierra Wireless, Incorporated
+Model: WP7607
+Revision: SWI9X07Y_02.37.06.05 b15b59 jenkins 2022/09/27 07:54:33
+IMEI: 354000000000017
+IMEI SV: 18
+FSN: VN123456789012
++GCAP: +CGSM
+OK
+### AT+CGMR
+SWI9X07Y_02.37.06.05 b15b59 jenkins 2022/09/27 07:54:33
+OK
+### AT+CGSN
+354000000000017
+OK
+### AT!PRIID?
+PRI Part Number: 9907327
+Revision: 001.003
+Customer: Qualified
+Carrier PRI: 9999999_9907152_SWI9X07Y_02.37.06.05_00_GENERIC_002.128_000
+OK
+### AT!IMPREF?
+!IMPREF: 
+ preferred fw version:    02.37.06.05
+ preferred carrier name:  GENERIC
+ preferred config name:   GENERIC_002.128_000
+ preferred subpri index:  000
+ current fw version:      02.37.06.05
+ current carrier name:    GENERIC
+ current config name:     GENERIC_002.128_000
+ current subpri index:    000
+
+OK
+### AT!SKU?
+!SKU: 1103511
+OK
+### AT!HWID?
+Revision: 0.3
+OK
+### AT!USBCOMP?
+Config Index: 1
+Config Type:  1 (Generic)
+Interface bitmask: 0008010D (diag,nmea,modem,rmnet0,ecm)
+OK
+### AT+CPIN?
++CPIN: READY
+OK
+### AT+CPINR
++CPINR: SIM PIN,3
++CPINR: SIM PUK,10
++CPINR: SIM PIN2,3
++CPINR: SIM PUK2,10
++CPINR: PH-NET PIN,255
++CPINR: PH-NETSUB PIN,255
++CPINR: PH-SP PIN,255
++CPINR: PH-CORP PIN,255
++CPINR: PH-FSIM PIN,255
+OK
+### AT+CLCK="SC",2
++CLCK: 0
+OK
+### AT+CIMI
+001010123456789
+OK
+### AT+CCID
++CCID: 8988211000000000003,89049032123451234512345678901235
+OK
+### AT+CNUM
+OK
+### AT+CSCA?
++CSCA: "+10000000000",145
+OK
+### AT!SELRAT=?
+!SELRAT: Index, Name
+00, Automatic
+01, UMTS 3G Only
+02, GSM 2G Only
+05, GSM and UMTS Only
+06, LTE Only
+07, GSM, UMTS, LTE
+11, UMTS and LTE Only
+12, GSM and LTE Only
+OK
+### AT!SELRAT?
+!SELRAT: 00, Automatic
+OK
+### AT!BAND=?
+Index, Name,                        GW Band Mask     L Band Mask 1    L Band Mask 2    TDS Band Mask
+00, All bands                     0002000000400180 00000000080800C5 0000000000000000 0000000000000000
+01, Europe 3G                     0002000000400000 0000000000000000 0000000000000000 0000000000000000
+03, Europe 2G                     0000000000000180 0000000000000000 0000000000000000 0000000000000000
+05, GSM ALL                       0000000000000180 0000000000000000 0000000000000000 0000000000000000
+06, Europe                        0002000000400180 00000000000800C5 0000000000000000 0000000000000000
+07, North America                 0000000000000000 0000000000000040 0000000000000000 0000000000000000
+08, WCDMA ALL                     0002000000400000 0000000000000000 0000000000000000 0000000000000000
+09, LTE ALL                       0000000000000000 00000000080800C5 0000000000000000 0000000000000000
+0000000008000000 - B28
+0000000000080000 - B20
+0000000000000080 - B8
+0000000000000040 - B7
+0000000000000004 - B3
+0000000000000001 - B1
+0002000000000000 - B8  (900)
+0000000000400000 - B1 (2100)
+0000000000000100 -     G900E
+0000000000000080 -     G1800
+OK
+### AT!BAND?
+Index, Name,                        GW Band Mask     L Band Mask 1    TDS Band Mask    L Band Mask 2
+00, All bands,                      0002000000400180 00000000080800C5 0000000000000000 0000000000000000
+OK
+### AT+CFUN?
++CFUN: 1
+OK
+### AT!GSTATUS?
+!GSTATUS: 
+Current Time:  2237		Temperature: 33
+Modem Mitigate Level: 0		ModemProc Mitigate Level: 0	
+Reset Counter: 1		Mode:        ONLINE         
+System mode:   LTE        	PS state:    Attached     
+IMS reg state: UNKNOWN         	IMS mode:    Not Support  
+IMS Srv State: UNKNOWN SMS,UNKNOWN VoIP
+LTE band:      B7     		LTE bw:      15 MHz  
+LTE Rx chan:   2825		LTE Tx chan: 20825
+LTE CA state:  INACTIVE    
+EMM state:     Registered     	Normal Service 
+RRC state:     RRC Idle       
+
+PCC RxM RSSI:  -79		RSRP (dBm):  -113
+PCC RxD RSSI:  -84		RSRP (dBm):  -116
+Tx Power:      --		TAC:         1A2B (6699)
+RSRQ (dB):     -14		Cell ID:     01A2B301 (27439873)
+SINR (dB):      1.2
+
+OK
+### AT!LTEINFO?
+!LTEINFO: 
+Serving:   EARFCN MCC MNC   TAC      CID Bd D U SNR PCI  RSRQ   RSRP   RSSI RXLV
+             2825 001  01 6699 01A2B301  7 4 4  -4 114 -12.5 -113.3  -78.0  16
+
+IntraFreq:                                          PCI  RSRQ   RSRP   RSSI RXLV
+                                                    114 -12.5 -113.3  -78.0  16
+                                                    349 -15.7 -115.3  -91.1  16
+
+InterFreq: EARFCN ThresholdLow ThresholdHi Priority PCI  RSRQ   RSRP   RSSI RXLV
+             1501            0           0        6 114 -14.9 -105.4  -81.5  12
+             1501            0           0        6 349 -14.6 -104.9  -81.3  13
+             6300            0          12        4 322 -16.3  -95.9  -70.5  34
+             6300            0          12        4 417 -16.0  -95.6  -70.6  34
+
+GSM:       ThreshL ThreshH Prio NCC ARFCN 1900 valid BSIC RSSI RXLV
+
+WCDMA:     UARFCN ThreshL ThreshH Prio PSC   RSCP  ECN0 RXLV
+             3075       6      32    2 408  -75.0  -5.5  39
+             3075       6      32    2 312  -80.0 -10.5  34
+             3075       6      32    2 152  -85.0 -15.0  29
+
+CDMA 1x:   Chan BC Offset Phase Str
+
+CDMA HRPD: Chan BC Offset Phase Str
+
+OK
+### AT+CEREG?
++CEREG: 2,5,"1A2B","95","1A2B301",7
+OK
+### AT+CGREG?
++CGREG: 2,5,"FFFE","1A2B301",7
+OK
+### AT+CREG?
++CREG: 2,5,"FFFE","1A2B301",7
+OK
+### AT+COPS?
++COPS: 0,0,"SimNet",7
+OK
+### AT+CSQ
++CSQ: 16,99
+OK
+### AT+CGDCONT?
++CGDCONT: 1,"IP","internet","0.0.0.0",0,0,0,0
++CGDCONT: 2,"IPV4V6","ims","0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",0,0,0,0
++CGDCONT: 3,"IPV4V6","sos","0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",0,0,0,1
++CGDCONT: 4,"IPV4V6","xcap","0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",0,0,0,0
+OK
+### AT+CGACT?
++CGACT: 1,1
++CGACT: 2,0
++CGACT: 3,0
++CGACT: 4,0
+OK
+### AT+CGPADDR
++CGPADDR: 1,10.64.12.34
++CGPADDR: 2,0.0.0.0,0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
++CGPADDR: 3,0.0.0.0,0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
++CGPADDR: 4,0.0.0.0,0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
+OK
+### AT+CGCONTRDP
++CGCONTRDP: 1,5,internet,10.64.12.34,,8.8.8.8,8.8.4.4
+OK
+### AT+CCLK?
++CCLK: "26/10/03,15:46:10+08"
+OK
+### AT!PCTEMP?
+Temp state: Normal
+Temperature: 33.00 degC
+OK
+### AT!PCVOLT?
+Volt state: Normal
+Power supply voltage: 4185 mV (ADC: 38942)
+OK
+### AT!GPSSTATUS?
+Current time: 2026 10 03 5 15:49:07
+
+2026 10 03 5 15:49:07 Last Fix Status    = NONE
+2026 10 03 5 15:49:07 Fix Session Status = NONE
+
+No TTFF available
+
+OK
+### AT!GPSAUTOSTART?
+function:  2
+fixtype: 1
+maxtime: 180 seconds
+maxdist: 50 meters
+fixrate: 1 seconds
+OK
+### AT!GPSNMEACONFIG?
+Enabled: 1
+Output Rate: 1
+OK
+### AT!GPSXTRADATAENABLE?
+XTRA Data Enabled: 2
+XTRA Data Retry Number: 3
+XTRA Data Retry Interval: 10
+XTRA Data Autodownload Enabled: 0
+XTRA Data Autodownload Interval: 24
+XTRA Data Validity Time: 168
+OK
+### AT!GPSLOC?
+Not Available
+OK
+### AT!GPSCLRASSIST=?
+!GPSCLRASSIST=<eph>,<alm>,<pos>,<time>,<iono>
+0 = Ignore, 1 = Delete
+OK
+### AT+CCHO="A0000005591010FFFFFFFF8900000100"
++CME ERROR: Parameters error
+### AT+QCSQ
+ERROR
+### AT+QENG="servingcell"
+ERROR

@@ -3,7 +3,7 @@
 pkgname=qmodem
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Modem workbench for the Quectel EC25: radio, SIM/eSIM, data, GNSS and AT terminal (Qt 6)"
+pkgdesc="Cellular modem workbench (Quectel EC25, Sierra Wireless WP76xx): radio, SIM/eSIM, data, GNSS and AT terminal (Qt 6)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/lbonvarl/qmodem"
 license=('custom')

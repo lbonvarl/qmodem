@@ -49,9 +49,10 @@ bool CommandLibrary::loadJson(const QByteArray &json, QString *error)
     const QJsonObject root = doc.object();
 
     // Later files extend earlier ones; entries with an existing id replace it.
-    auto merge = [](QVariantList &target, const QJsonArray &source) {
+    auto merge = [](QVariantList &target, const QJsonArray &source, bool commands = false) {
         for (const QJsonValue &v : source) {
-            const QVariantMap m = v.toObject().toVariantMap();
+            QVariantMap m = v.toObject().toVariantMap();
+            if (commands) normalize(m);
             const QString id = m.value(QStringLiteral("id")).toString();
             bool replaced = false;
             for (QVariant &existing : target) {
@@ -65,11 +66,34 @@ bool CommandLibrary::loadJson(const QByteArray &json, QString *error)
         }
     };
     merge(m_areas, root.value(QStringLiteral("areas")).toArray());
-    merge(m_commands, root.value(QStringLiteral("commands")).toArray());
+    merge(m_commands, root.value(QStringLiteral("commands")).toArray(), true);
     merge(m_macros, root.value(QStringLiteral("macros")).toArray());
     compile();
     emit loaded();
     return true;
+}
+
+QString CommandLibrary::vendorOf(const QString &command)
+{
+    const QString c = command.trimmed().toUpper();
+    if (c.startsWith(QLatin1String("AT!"))) return QStringLiteral("sierra");
+    if (c.startsWith(QLatin1String("AT$QC"))) return QStringLiteral("qualcomm");
+    if (c.startsWith(QLatin1String("AT+Q"))) return QStringLiteral("quectel");
+    return QStringLiteral("3gpp");
+}
+
+void CommandLibrary::normalize(QVariantMap &entry)
+{
+    if (!entry.contains(QStringLiteral("vendor")))
+        entry.insert(QStringLiteral("vendor"), vendorOf(entry.value(QStringLiteral("template")).toString()));
+    // v1.0 files: "ec25": "verified" | "unsupported".
+    if (entry.contains(QStringLiteral("ec25"))) {
+        QVariantMap support = entry.value(QStringLiteral("support")).toMap();
+        if (!support.contains(QStringLiteral("quectel-ec25")))
+            support.insert(QStringLiteral("quectel-ec25"), entry.value(QStringLiteral("ec25")));
+        entry.insert(QStringLiteral("support"), support);
+        entry.remove(QStringLiteral("ec25"));
+    }
 }
 
 void CommandLibrary::loadDefaults()

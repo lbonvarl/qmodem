@@ -1,6 +1,7 @@
 # qmodem user guide
 
-qmodem 1.0 · Quectel EC25 (USB `2c7c:0125`) · Linux, Qt 6
+qmodem 1.1 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`), generic
+3GPP modems · Linux, Qt 6. Modem support and profiles: [MODEMS.md](MODEMS.md).
 
 - [1. Installation](#1-installation)
 - [2. First-run setup](#2-first-run-setup)
@@ -60,20 +61,22 @@ Open the **Setup** page (`Ctrl+9`). Each line is a check with its fix:
 
 | Check | Why | Fix |
 |---|---|---|
-| EC25 detected | qmodem looks for USB `2c7c:0125` in sysfs | Check the cable or adapter and `lsusb` |
+| Modem detected | qmodem looks for a supported USB id in sysfs (`2c7c:0125`, `1199:68c0`, or a profile of yours) and shows which profile it uses | Check the cable or adapter and `lsusb`; see [MODEMS.md](MODEMS.md) |
 | Serial port access | `/dev/ttyUSB*` are `root:uucp 0660` | **Add me to uucp**, then log out and back in |
 | ModemManager running | Runs the data call for NetworkManager | **Enable and start** |
-| Port rule | Without it ModemManager also uses `ttyUSB1`/`ttyUSB2` and commands would interleave | **Install rule** (restarts ModemManager) |
+| Port rule | Without it ModemManager also uses the AT and NMEA ports and commands would interleave. The check also verifies that the installed rule lists the connected modem | **Install rule** or **Update rule** (restarts ModemManager) |
 | No port conflict | Confirms ModemManager no longer uses qmodem's ports | Install the rule |
 | NetworkManager and mobile radio | NetworkManager must run with WWAN enabled | **Enable WWAN** |
 | Data profile | A NetworkManager gsm profile with your APN | **Open Data** |
-| AT session | qmodem talks to `ttyUSB2` | **Retry** |
-| GNSS data | NMEA is arriving from `ttyUSB1` (or gpsd) | **Open GNSS** |
+| AT session | qmodem talks to the AT port (`ttyUSB2` on both modems) | **Retry** |
+| GNSS data | NMEA is arriving from the NMEA port (`ttyUSB1`) or gpsd | **Open GNSS** |
 
 Privileged fixes run `qmodem-setup` through `pkexec`, so Omarchy's polkit agent asks for your
 password. Each failed check also shows the equivalent terminal command, with a copy button.
 
 ### How the ports are shared
+
+Quectel EC25:
 
 ```
 ttyUSB0 (if00)  DM / diagnostics        unused
@@ -83,10 +86,29 @@ ttyUSB3 (if03)  AT / modem              ModemManager
 cdc-wdm0 (if04) QMI + wwp… netdev       ModemManager → NetworkManager data call
 ```
 
+Sierra Wireless WP76xx:
+
+```
+ttyUSB0 (if00)  DM / diagnostics        unused
+ttyUSB1 (if02)  NMEA                    qmodem GNSS (or gpsd)
+ttyUSB2 (if03)  AT                      qmodem AT engine (exclusive)
+cdc-wdm0 (if08) QMI + wwp… netdev       ModemManager (QMI only) → NetworkManager data call
+enp…i19 (if19)  ECM                     link to the module's Linux (192.168.2.2)
+```
+
 ModemManager and NetworkManager bring the data link up and configure IP, routes and DNS, with
 no root needed at runtime. qmodem drives them for the connection and talks to the module
-directly for everything else. If ModemManager still holds `ttyUSB2`, qmodem stays on hold
+directly for everything else. If ModemManager still holds the AT port, qmodem stays on hold
 rather than interleave with it, and shows a banner.
+
+### Which modem qmodem uses
+
+qmodem recognises the modem by its USB id, or by its `ATI` answer when you give ports by hand,
+and loads the matching **modem profile**. The sidebar shows the modem's name. Pages show only
+what that modem supports: for example, the WP76xx has band presets instead of a band mask
+editor, and no cell lock. **Device → Modem profile** shows how the modem was recognised and
+lets you force a profile. [MODEMS.md](MODEMS.md) lists what each modem supports and how to
+customise a profile or add a modem.
 
 ---
 
@@ -122,7 +144,7 @@ mode · `Ctrl+Q` quit.
 
 - Signal: RSRP, RSRQ, SINR and RSSI with quality colours, plus a 15-minute RSRP chart.
 - Network: operator, registration, RAT, band, EARFCN, cell, TAC.
-- Data connection: NetworkManager state, IP, DNS, throughput, module counters, and a
+- Data connection: NetworkManager state, IP, DNS, throughput, module counters (EC25), and a
   **Connect / Disconnect** button for your preferred profile.
 - SIM, GNSS and module summaries.
 - Event log: registration changes, cell changes, SIM state, PDP context changes, GNSS fix
@@ -131,26 +153,34 @@ mode · `Ctrl+Q` quit.
 ### Radio (`Ctrl+2`)
 
 - **Serving cell:** technology, PLMN, cell ID split into eNB and sector, PCI, EARFCN and band,
-  downlink/uplink frequency and bandwidth, TAC, RSRP/RSRQ/SINR/RSSI, srxlev.
+  downlink/uplink frequency and bandwidth, TAC, RSRP/RSRQ/SINR/RSSI, srxlev. The WP76xx adds the
+  diversity-antenna RSRP, Tx power and EMM/PS state.
 - **Signal history:** four live charts with quality bands. Pick a 5 min, 15 min or 1 h window,
   or pause them.
 - **Neighbour cells:** LTE intra- and inter-frequency and WCDMA, sorted by level, with the
   difference against the serving cell (a stronger neighbour is highlighted).
-- **LTE bands:** tick the EC25-E bands (B1/3/5/7/8/20/38/40/41) and choose **Apply**, or
-  **Revert** to go back to the masks before your last change. The serving band is marked ●.
+- **LTE bands (EC25):** tick the module's bands (EC25-E: B1/3/5/7/8/20/38/40/41, set by the
+  profile) and choose **Apply**, or **Revert** to go back to the masks before your last change.
+  The serving band is marked ●.
+- **Band preset (WP76xx):** the module's own band sets (`AT!BAND=?`) with their LTE and 2G/3G
+  bands. Pick one and **Apply**, or **Revert**.
 - **Network selection:**
-  - scan mode (automatic, or GSM / WCDMA / LTE only), scan order, roaming and service domain
+  - access technology: the modes the modem offers (EC25: automatic, GSM, WCDMA or LTE only;
+    WP76xx: the eight `AT!SELRAT` modes)
+  - EC25: scan order, roaming and service domain
   - an **operator scan** (up to 3 minutes) with manual **Select**, or **Automatic** to go back
-  - **cell lock** to an EARFCN and PCI, with **Clear lock**
+  - EC25: **cell lock** to an EARFCN and PCI, with **Clear lock**
 
 ### SIM / eSIM (`Ctrl+3`)
 
 - Card status, initialisation, insertion and hot-plug settings, PIN lock, and the retries left
   for PIN1, PUK1, PIN2 and PUK2 (yellow or red when low).
-- Identity: ICCID, IMSI, MSISDN, the service provider name from EF_SPN, SMS centre.
+- Identity: ICCID, EID (WP76xx, from `AT+CCID`), IMSI, MSISDN, the service provider name from
+  EF_SPN (EC25), SMS centre.
 - PIN: unlock, enable or disable the lock, change the PIN. Retries are shown before you send,
   and PINs are never stored or logged.
-- **eUICC: Read eUICC** opens a logical channel to the ISD-R and reads:
+- **eUICC: Read eUICC** opens a logical channel to the ISD-R (EC25: `AT+CCHO`/`AT+CGLA`;
+  WP76xx: MANAGE CHANNEL through `AT+CSIM`) and reads:
   - the EID
   - the SGP.22, profile and firmware versions and free memory (EuiccInfo2)
   - the profile list: ICCID, name, provider, class, enabled or disabled
@@ -170,11 +200,11 @@ mode · `Ctrl+Q` quit.
   IP type, route metric, connect automatically, home network only. A metric above Wi-Fi's 600
   (the default is 700) keeps cellular as a fallback; lower it to prefer cellular.
 - **Traffic:** host download and upload rates with a 10-minute chart, plus the module's own
-  counters (with **Reset**).
+  counters with **Reset** (EC25).
 - **Module contexts:** the PDP contexts stored in the module (CGDCONT, CGACT, CGPADDR,
-  CGCONTRDP) and the TCP/IP context. **Define CID 1** changes only the module's stored
-  definition.
-- **Diagnostics:** ping, DNS lookup and NTP sync, all run *from the module*, so they work
+  CGCONTRDP) and, on the EC25, the TCP/IP context. **Define CID 1** changes only the module's
+  stored definition.
+- **Diagnostics (EC25):** ping, DNS lookup and NTP sync, all run *from the module*, so they work
   without the host link.
 
 ### GNSS (`Ctrl+5`)
@@ -190,46 +220,61 @@ mode · `Ctrl+Q` quit.
   faded means not tracked.
 - **Signal strength:** C/N0 per satellite, with the 30 dB-Hz reference line.
 - **Engine:**
-  - start or stop the engine, **Cold start** (deletes assistance data, so the next fix measures
-    a true cold TTFF), auto-start at boot, NMEA to USB port
-  - the current output port, constellation configuration and sentence mask
+  - start or stop the engine, and **Cold start** (deletes assistance data, so the next fix
+    measures a true cold TTFF)
+  - EC25: auto-start at boot, NMEA to USB port, and the current output port, constellation
+    configuration and sentence mask
+  - WP76xx: session and last fix status, NMEA output, XTRA assistance, and auto start (disabled,
+    on boot, or when the NMEA port is opened; the factory default is the last one, so the
+    engine runs as soon as qmodem reads the NMEA port)
 - **NMEA:** a live console with a sentence filter and pause.
 - **Record track** writes `~/.local/state/qmodem/tracks/qmodem-<date>.gpx` and `.nmea`.
   **Export GPX** saves the current track.
 
-Sources: qmodem reads NMEA from `ttyUSB1`. If gpsd is running on `localhost:2947`, it uses gpsd's
+Sources: qmodem reads NMEA from the modem's NMEA port. If gpsd is running on `localhost:2947`, it uses gpsd's
 stream instead of fighting it for the port.
 
 ### Terminal (`Ctrl+6`)
 
-See [section 5](#5-terminal-and-quick-commands). The side panel holds **Macros**
-(Full status, Serving and neighbour cells, Radio configuration, SIM status, GNSS status) and
-**Restore defaults** for the quick commands.
+See [section 5](#5-terminal-and-quick-commands). The side panel holds the connected modem's
+**Macros** (Full status, Serving and neighbour cells, Radio configuration, SIM status, GNSS
+status) and **Restore defaults** for the quick commands.
 
 ### Commands (`Ctrl+7`)
 
 Three panes:
 
 - **Left:** the terminal, the same one as on the Terminal page.
-- **Top right:** the command library (115 entries). Search by text and filter by area. Each row
-  shows its risk (**R** read, **W** write, **!** dangerous), ✓ when verified on the EC25,
-  ✗ when not supported, and ⚡ when it's in your quick commands.
+- **Top right:** the command library (145 entries). It lists the command sets of the connected
+  modem (3GPP plus Quectel, Sierra or Qualcomm); the button next to the area filter switches to
+  all modems. Search by text and filter by area. Each row shows its risk (**R** read, **W**
+  write, **!** dangerous), ✓ when verified on the connected modem, ✗ when not supported, and ⚡
+  when it's in your quick commands.
 - **Bottom right:** details for the selected command:
-  - syntax, summary, risk, EC25 status, notes, and a **sensitive** marker for PINs
+  - syntax, summary, risk, command set, status on the connected modem, notes, and a
+    **sensitive** marker for PINs
   - a parameter form, with the resulting command shown underneath
   - **Run** sends it to the terminal beside it, **Edit in terminal** puts it in the input,
     **Add to quick commands** saves it, and **Copy** copies it
 
 ### Device (`Ctrl+8`)
 
-- Module identity, temperatures (PMIC, XO, PA) and supply voltage, with a 1-hour chart.
+- **Modem profile:** the profile in use, how the modem was recognised (USB id, ATI model,
+  forced, or fallback), its driver, whether it is bundled or changed by a file of yours, how
+  the eUICC is reached, and the command sets. Force another profile with the selector and
+  **Use**, or reread your profile files with **Reload files**.
+- Module identity (WP76xx: also serial number, SKU, hardware revision, carrier PRI),
+  temperatures (EC25: PMIC, XO, PA; WP76xx: module, with the thermal state) and supply voltage,
+  with a 1-hour chart.
 - Module clock and network time.
-- USB interface map: device path, IDs, which tty is which interface, network device, drivers,
-  USB network mode, command queue. **Reconnect AT port** is here.
-- URC output port (and how to change it).
+- USB interface map: device path, IDs, which tty is which interface (numbers from the profile),
+  network device, drivers, USB network mode (EC25) or composition (WP76xx), the ECM link to the
+  module's Linux (WP76xx), command queue. **Reconnect AT port** is here.
+- URC output port and how to change it (EC25).
 - Radio power: full, flight or minimum. When ModemManager manages the modem, this uses
   **Enable / Disable modem** through ModemManager instead.
-- **Reboot module:** the USB ports disappear for about 20 s, and qmodem reconnects on its own.
+- **Reboot module** (`AT+CFUN=1,1` or `AT!RESET`): the USB ports disappear while the module restarts (about 20 s on the EC25),
+  and qmodem reconnects on its own.
 
 ### Setup (`Ctrl+9`) and Settings (`Ctrl+0`)
 
@@ -273,14 +318,14 @@ never interleave with background traffic. Interactive commands go to the front o
 ### Quick commands
 
 Quick commands are chips under the terminal, shared by both terminal panes and saved in your
-settings:
+settings. Each modem keeps its own list, starting from its profile's defaults:
 
 - Click a chip to send it.
 - Hover a chip and click **×** to remove it.
 - **Add input** saves what is in the input box.
 - On the Commands page, **Add to quick commands** saves the command you built, parameters
   included.
-- **Restore defaults** (Terminal page) puts back the original list.
+- **Restore defaults** (Terminal page) puts back the modem's default list.
 
 Commands marked sensitive (PIN entry, PIN changes) can be added. Their chip shows 🔒 and masks
 the quoted value, but the command sent is the real one. The value is stored in plain text in
@@ -354,13 +399,14 @@ unmasked session.
 ### qmodem
 
 ```
-qmodem [--at DEV] [--nmea DEV] [--replay FILE] [--no-system] [--page NAME]
+qmodem [--at DEV] [--nmea DEV] [--profile ID] [--replay FILE] [--no-system] [--page NAME]
        [--theme NAME] [--size WxH] [--screenshot FILE [--screenshot-delay MS]]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--at`, `--nmea` | Use these ports instead of USB discovery (for example the simulator) |
+| `--profile` | Use this modem profile instead of recognising the modem (`qmodemctl profiles` lists them) |
 | `--replay FILE` | Play an NMEA log instead of the live GNSS port |
 | `--no-system` | Don't talk to ModemManager or NetworkManager |
 | `--page` | Open on overview, radio, sim, data, gnss, terminal, commands, device, setup or settings |
@@ -375,24 +421,26 @@ port.
 
 | Command | Output |
 |---|---|
-| `qmodemctl ports` | Discovered USB interfaces |
-| `qmodemctl status` | Identity, firmware, SIM, CFUN, registration, operator, network, signal, serving cell, addresses, temperature, GNSS engine |
+| `qmodemctl ports` | Discovered USB interfaces and the matching profile |
+| `qmodemctl profiles` | Every modem profile (bundled and yours) and your profile directory |
+| `qmodemctl status` | The modem's state as the driver reads it: identity, SIM, network, serving cell, signal, neighbours, radio configuration, PDP contexts, health, GNSS engine |
 | `qmodemctl at 'AT+QENG="servingcell"' [--timeout MS]` | Raw response lines and the final result |
 | `qmodemctl eid` | eUICC EID, EuiccInfo2 and profiles |
-| `qmodemctl gnss` | Engine state and the current fix (exit code 1 without a fix) |
+| `qmodemctl gnss` | Engine state; on the EC25 also the current fix (exit code 1 without a fix) |
 | `qmodemctl data` | NetworkManager state and gsm profiles |
 | `qmodemctl connect [PROFILE]` | Connect a profile by name or UUID (the first one by default) |
 | `qmodemctl disconnect` | Disconnect the modem device |
 | `qmodemctl profile-add NAME APN` | New profile (IPv4v6, metric 700, no autoconnect) |
 | `qmodemctl profile-delete PROFILE` | Delete a profile |
 
-`--port DEV` overrides the discovered AT port.
+`--port DEV` overrides the discovered AT port, and `--profile ID` the recognised profile.
 
 ### qmodem-sim (source builds)
 
-`qmodem-sim [--info FILE] [--lat DEG --lon DEG] [--fix-delay S]` runs a simulated EC25 on two
-pseudo terminals and prints `AT=/dev/pts/N` and `NMEA=/dev/pts/M`. Start qmodem with
-`--no-system --at … --nmea …` to explore the UI without hardware.
+`qmodem-sim [--model ec25|wp76] [--info FILE] [--lat DEG --lon DEG] [--fix-delay S]` runs a
+simulated EC25 or WP7607 on two pseudo terminals and prints `AT=/dev/pts/N` and
+`NMEA=/dev/pts/M`. Start qmodem with `--no-system --at … --nmea …` to explore the UI without
+hardware; the modem is recognised from its `ATI` answer.
 
 ---
 
@@ -400,13 +448,14 @@ pseudo terminals and prints `AT=/dev/pts/N` and `NMEA=/dev/pts/M`. Start qmodem 
 
 | Path | Content |
 |---|---|
-| `~/.config/qmodem/qmodem.ini` | Settings (read-only, polling, theme, map, terminal, quick commands, last page) |
+| `~/.config/qmodem/qmodem.ini` | Settings (read-only, polling, theme, map, terminal, quick commands per modem, forced modem profile, last page) |
+| `~/.config/qmodem/modems/*.json` | Your modem profiles and overrides, merged by `id` (see [MODEMS.md](MODEMS.md)) |
 | `~/.config/qmodem/commands.json` | Your own command library entries (same format as `data/commands.json`, merged by `id`) |
 | `~/.config/qmodem/theme.toml` | Colour overrides |
 | `~/.local/state/qmodem/history` | Terminal history |
 | `~/.local/state/qmodem/terminal-*.log` | Exported terminal sessions |
 | `~/.local/state/qmodem/tracks/` | Recorded GPX and NMEA |
-| `~/.local/state/qmodem/open-channels` | Logical channels to close after a crash |
+| `~/.local/state/qmodem/open-channels` | Logical channels to close after a crash, with the modem they belong to |
 | `~/.cache/qmodem/tiles/` | Map tile cache (200 MB maximum) |
 
 ---
@@ -417,11 +466,13 @@ pseudo terminals and prints `AT=/dev/pts/N` and `NMEA=/dev/pts/M`. Start qmodem 
 |---|---|
 | Nothing happens from the menu | Run `qmodem` in a terminal to see the error. After an update, rebuild with `makepkg -sfiC` |
 | Banner: "No permission to open /dev/ttyUSB2" | Not in `uucp`, or the session predates it. Use Setup → **Add me to uucp**, then log out and back in |
-| Banner: "ModemManager is using ttyUSB2" | The port rule isn't installed or ModemManager wasn't restarted. Use Setup → **Install rule** |
-| "Looking for a Quectel EC25…" | The USB device isn't present. Check `lsusb` for `2c7c:0125` |
+| Banner: "ModemManager is using ttyUSB2" | The port rule isn't installed, doesn't list this modem (rules from qmodem 1.0 only know the EC25), or ModemManager wasn't restarted. Use Setup → **Install rule** / **Update rule** |
+| "Looking for a supported modem…" | The USB device isn't present, or its USB id has no profile. Check `lsusb` for `2c7c:0125` or `1199:68c0`, or add a profile ([MODEMS.md](MODEMS.md)) |
+| Setup: "no profile matches, using generic 3GPP commands" | The modem answered `ATI` with a model no profile knows. Force a profile in Device → Modem profile, or add one |
+| WP76xx: proprietary commands answer `ERROR` | The `AT!ENTERCND` password differs from the factory `A710`. Set `cndPassword` in a profile override |
 | `qmodemctl` says busy | The GUI holds the port exclusively. Close it, or turn off "Exclusive AT port" |
 | No GNSS data | The engine is off: start it on the GNSS page. Check that the NMEA port is `usbnmea` (**NMEA to USB port**). If gpsd is running, qmodem uses it |
-| Only GPS satellites | The module's constellation setting. Check `AT+QGPSCFG="gnssconfig"` in the Commands page |
+| Only GPS satellites | The module's constellation setting. On the EC25, check `AT+QGPSCFG="gnssconfig"` in the Commands page |
 | Connect fails | Check the APN on the Data page, that WWAN is enabled, and that ModemManager shows the modem (`mmcli -L`). The error from NetworkManager appears under the profile list |
 | Map stays blank | No internet route, or the tile server refuses. Set another tile URL in Settings → Map |
 | Map isn't tinted | The theme tint needs GPU rendering. The software renderer shows plain tiles |

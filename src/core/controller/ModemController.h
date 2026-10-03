@@ -2,6 +2,7 @@
 
 #include "at/AtEngine.h"
 #include "device/Discovery.h"
+#include "modems/ModemDriver.h"
 
 #include <QObject>
 #include <QSet>
@@ -10,12 +11,14 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <memory>
 
 #include "util/Series.h"
 class Settings;
 
-// Owns the AT session with the EC25: discovery, init, polling groups, parsed
-// state per area, history series, event log and all modem-side actions.
+// Owns the AT session with the modem: discovery, profile resolution, init,
+// polling groups (commands from the modem's driver), the normalized state per
+// area, history series, event log and all modem-side actions.
 class ModemController : public QObject
 {
     Q_OBJECT
@@ -27,6 +30,8 @@ class ModemController : public QObject
     Q_PROPERTY(QString holdReason READ holdReason NOTIFY sessionChanged)
     Q_PROPERTY(bool readOnly READ readOnly NOTIFY readOnlyChanged)
     Q_PROPERTY(AtEngine *engine READ engine CONSTANT)
+    Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
+    Q_PROPERTY(QVariantMap capabilities READ capabilities NOTIFY capabilitiesChanged)
 
     Q_PROPERTY(QVariantMap identity READ identity NOTIFY identityChanged)
     Q_PROPERTY(QVariantMap sim READ sim NOTIFY simChanged)
@@ -61,6 +66,8 @@ public:
     // A non-empty reason closes the AT port and keeps it closed (for example
     // while ModemManager still uses it).
     void setHold(const QString &reason);
+    // Use this modem profile instead of recognising the modem (--profile).
+    void setProfileOverride(const QString &id) { m_profileOverride = id; }
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void reconnect();
@@ -76,18 +83,22 @@ public:
     QString holdReason() const { return m_hold; }
     bool readOnly() const;
     AtEngine *engine() const { return m_engine; }
+    QVariantMap profile() const { return m_profileMap; }
+    QString profileId() const { return m_driver ? m_driver->profile().id : QString(); }
+    QVariantMap capabilities() const { return m_caps; }
+    const ModemDriver *driver() const { return m_driver.get(); }
 
-    QVariantMap identity() const { return m_identity; }
-    QVariantMap sim() const { return m_sim; }
-    QVariantMap network() const { return m_network; }
-    QVariantMap serving() const { return m_serving; }
-    QVariantList neighbours() const { return m_neighbours; }
-    QVariantMap signal() const { return m_signal; }
-    QVariantMap radioConfig() const { return m_radioConfig; }
-    QVariantMap packet() const { return m_packet; }
-    QVariantMap health() const { return m_health; }
-    QVariantMap gnssEngine() const { return m_gnssEngine; }
-    QVariantMap uicc() const { return m_uicc; }
+    QVariantMap identity() const { return m_s.identity; }
+    QVariantMap sim() const { return m_s.sim; }
+    QVariantMap network() const { return m_s.network; }
+    QVariantMap serving() const { return m_s.serving; }
+    QVariantList neighbours() const { return m_s.neighbours; }
+    QVariantMap signal() const { return m_s.signal; }
+    QVariantMap radioConfig() const { return m_s.radioConfig; }
+    QVariantMap packet() const { return m_s.packet; }
+    QVariantMap health() const { return m_s.health; }
+    QVariantMap gnssEngine() const { return m_s.gnssEngine; }
+    QVariantMap uicc() const { return m_s.uicc; }
     QVariantList operators() const { return m_operators; }
     bool scanning() const { return m_scanning; }
     QVariantMap diagnostics() const { return m_diagnostics; }
@@ -106,8 +117,10 @@ public:
     Q_INVOKABLE void rebootModule();
     Q_INVOKABLE void setBands(const QString &gwMask, const QString &lteMask);
     Q_INVOKABLE void setLteBands(const QVariantList &bands);
+    Q_INVOKABLE void setBandPreset(const QString &index);
     Q_INVOKABLE void revertBands();
-    Q_INVOKABLE void setScanMode(int mode);
+    Q_INVOKABLE void setRatMode(const QString &value); // one of capabilities.ratModes
+    Q_INVOKABLE void setScanMode(int mode);            // EC25 nwscanmode (same as setRatMode)
     Q_INVOKABLE void setScanSequence(const QString &sequence);
     Q_INVOKABLE void setRoamService(int mode);
     Q_INVOKABLE void setServiceDomain(int mode);
@@ -139,6 +152,8 @@ public:
 
 signals:
     void sessionChanged();
+    void profileChanged();
+    void capabilitiesChanged();
     void readOnlyChanged();
     void identityChanged();
     void simChanged();
@@ -160,38 +175,40 @@ signals:
     void eventLogged(const QString &kind, const QString &text);
 
 private:
-    struct Step
-    {
-        QString command;
-        std::function<void(const AtResult &)> handler;
-        int timeoutMs = 3000;
-    };
+    using ActionDone = std::function<void(bool ok, const QList<AtResult> &results)>;
 
     void setState(const QString &state, const QString &detail = {});
     void tryOpen();
     void onPortLost(const QString &reason);
     void initSession();
+    void useProfile(const ModemProfile &profile, const QString &reason);
     void startPolling();
     void stopPolling();
 
-    void pollGroup(const QString &name, const QList<Step> &steps);
-    QList<Step> fastSteps();
-    QList<Step> mediumSteps();
-    QList<Step> slowSteps();
-    QList<Step> identitySteps();
-    QList<Step> simSteps();
-    QList<Step> configSteps();
-    QList<Step> packetSteps();
-    QList<Step> gnssSteps();
+    // `rerun`: when the group is already in flight, poll it again once it
+    // completes (explicit refreshes after a write must see the new value).
+    void pollGroup(const QString &name, bool rerun = false);
+    // Emits the change signals for what `before` -> m_s changed, logs events
+    // and derives the computed keys (signal quality, contexts, max temperature).
+    void commit(const ModemState &before);
+    void decorateSignal();
+    void updateCapabilities();
 
-    // Runs `commands` sequentially as one user action; stops on first error.
+    // Runs `commands` sequentially as one user action; stops on the first
+    // error except for commands prefixed with '?'.
     void runAction(const QString &name, const QStringList &commands, const QStringList &refreshAreas,
-                   int timeoutMs = 10000, bool sensitive = false);
+                   int timeoutMs = 10000, bool sensitive = false, ActionDone done = {});
+    // Same, with the commands the driver gives for `action`.
+    void driverAction(const QString &name, const QString &action, const QVariantMap &args,
+                      const QStringList &refreshAreas, int timeoutMs = 10000, ActionDone done = {});
     bool guardWrite(const QString &action);
+    bool supports(const QString &capability, const QString &action);
     void setBusy(const QString &action, bool busy);
 
-    void updateSignalFromServing();
-    void mergeContexts();
+    // Logical channels: AT+CCHO/CCHC, or MANAGE CHANNEL through AT+CSIM.
+    bool usesCsim() const;
+    void openChannel(std::function<void(int channel, const QString &error)> done);
+    void closeChannel(int channel, std::function<void()> done = {}, AtRequest::Priority priority = AtRequest::Action);
     void trackChannels(const AtResult &r);
     void persistChannels();
     void sweepStaleChannels();
@@ -206,19 +223,23 @@ private:
     QString m_hold;
     QString m_overrideAt;
     QString m_overrideNmea;
+    QString m_profileOverride;
     ModemPorts m_ports;
+    std::unique_ptr<ModemDriver> m_driver;
+    QVariantMap m_profileMap;
+    QVariantMap m_caps;
     QTimer m_discoveryTimer;
     QTimer m_fastTimer;
     QTimer m_mediumTimer;
     QTimer m_slowTimer;
     QSet<QString> m_groupsInFlight;
+    QSet<QString> m_groupsRerun;
     QSet<QString> m_busy;
     QSet<int> m_openChannels;
 
-    QVariantMap m_identity, m_sim, m_network, m_serving, m_signal, m_radioConfig;
-    QVariantMap m_packet, m_health, m_gnssEngine, m_uicc, m_diagnostics;
-    QVariantList m_neighbours, m_operators, m_events;
-    QVariantList m_cgdcont, m_cgact, m_cgpaddr, m_cgcontrdp;
+    ModemState m_s;
+    QVariantMap m_diagnostics;
+    QVariantList m_operators, m_events;
     QVariantMap m_bandSnapshot;
     bool m_scanning = false;
 

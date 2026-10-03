@@ -41,8 +41,12 @@ jobs:
           QT_QUICK_BACKEND: software
           DELAY: "5000"
           PAGES: "overview radio terminal setup"
-        run: tools/screenshots.sh build
+        run: |
+          tools/screenshots.sh build
+          MODEL=wp76 OUT=screenshots/wp76 PAGES="radio device" tools/screenshots.sh build
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
-          path: screenshots/*.png
+          path: |
+            screenshots/*.png
+            screenshots/wp76/*.png

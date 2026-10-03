@@ -32,7 +32,7 @@ Item {
                 glyph: Icons.play
                 Layout.fillWidth: true
                 Repeater {
-                    model: App.library.macros
+                    model: App.library.macros.filter(m => !m.modems || m.modems.indexOf(App.modem.profile.id || App.settings.activeModem) >= 0)
                     QButton {
                         required property var modelData
                         Layout.fillWidth: true
@@ -48,7 +48,8 @@ Item {
                 glyph: Icons.bolt
                 Layout.fillWidth: true
                 Label {
-                    text: qsTr("Shown under the terminal. Click a chip to send it, hover and click × to remove it, or use \"Add input\". On the Commands page, \"Add to quick commands\" saves the command you built.")
+                    text: qsTr("Shown under the terminal. Click a chip to send it, hover and click × to remove it, or use \"Add input\". On the Commands page, \"Add to quick commands\" saves the command you built. Each modem keeps its own list (now: %1).")
+                          .arg(App.modem.profile.name ? App.modem.profile.vendor + " " + App.modem.profile.name : App.settings.activeModem)
                     wrapMode: Text.WordWrap
                     dim: true
                     font.pixelSize: Theme.caption
