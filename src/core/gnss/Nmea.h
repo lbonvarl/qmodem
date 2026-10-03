@@ -29,6 +29,10 @@ public:
     int feed(const QString &sentence, qint64 nowMs);
 
     static bool checksumOk(const QString &sentence);
+    // The sentence in one received line without leading control bytes and the
+    // trailing CR/LF; empty when the line is not a sentence. Sierra/Qualcomm NMEA
+    // ports put a NUL byte before every sentence.
+    static QString extractSentence(const QByteArray &line);
     static QString systemForTalker(const QString &talker, int prn);
     static double parseCoordinate(const QString &value, const QString &hemisphere, bool *ok);
 

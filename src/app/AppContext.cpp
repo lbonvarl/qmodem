@@ -57,6 +57,11 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
         if (!netdev.isEmpty()) m_net->setInterfaceName(netdev);
     });
     connect(m_modem, &ModemController::gnssEngineStarted, m_gnss, &GnssController::engineStarted);
+    // Modems whose NMEA port streams only on request (profile setting "nmeaStart").
+    connect(m_modem, &ModemController::profileChanged, this, [this] {
+        m_gnss->setStartCommand(m_modem->profile().value(QStringLiteral("settings")).toMap()
+                                    .value(QStringLiteral("nmeaStart")).toString());
+    });
     connect(m_gnss, &GnssController::fixAcquired, this, [this](double ttff) {
         const QString text = ttff >= 0 ? tr("GNSS fix acquired (TTFF %1 s)").arg(ttff, 0, 'f', 1) : tr("GNSS fix acquired");
         m_modem->logEvent(QStringLiteral("gnss"), text);

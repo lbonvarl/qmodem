@@ -50,8 +50,10 @@ modem and offers **Update rule** when it doesn't.
 - **Band presets:** the module offers fixed band sets (`AT!BAND=?`): All bands, Europe,
   Europe 3G, LTE ALL, and others. **Radio → Band preset** switches between them; **Revert**
   goes back.
-- **GNSS:** with auto start set to "When the NMEA port is opened" (the factory default),
-  the engine starts as soon as qmodem opens the NMEA port.
+- **GNSS:** the NMEA port stays silent until `$GPS_START` is written to it (profile setting
+  `nmeaStart`). qmodem sends it when it opens the port and when it starts the engine. With
+  auto start set to "When the NMEA port is opened" (the factory default), the engine runs
+  as soon as qmodem opens the NMEA port.
 - **Module Linux:** the ECM interface (if19) links to the module's Legato Linux at
   `192.168.2.2` (setting `legatoHost`). The Device page shows it. qmodem doesn't log in.
 
@@ -84,7 +86,7 @@ files** or restart qmodem.
   "ports": { "dm": 0, "nmea": 2, "at": 3, "qmi": 8, "ecm": 19 },
   "library": [ "3gpp", "qualcomm", "sierra" ],
   "quickCommands": [ "ATI", "AT!GSTATUS?", "AT!LTEINFO?" ],
-  "settings": { "cndPassword": "A710", "legatoHost": "192.168.2.2" }
+  "settings": { "cndPassword": "A710", "legatoHost": "192.168.2.2", "nmeaStart": "$GPS_START" }
 }
 ```
 
@@ -98,7 +100,7 @@ files** or restart qmodem.
 | `ports` | USB interface number per role: `at`, `nmea`, `dm`, `modem` (secondary AT), `qmi`, `ecm`. `bInterfaceNumber` is hex in sysfs; write the decimal value (0x13 → 19). |
 | `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`. |
 | `quickCommands` | Default quick commands for this modem. Your own edits are stored per modem. |
-| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands` (bands shown in the editor). WP76: `cndPassword`, `legatoHost`. |
+| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands` (bands shown in the editor). WP76: `cndPassword`, `legatoHost`. Any modem: `nmeaStart`, a line written to the NMEA port to make it stream (`$GPS_START` on Sierra and Qualcomm NMEA ports). |
 
 ### Override a setting
 

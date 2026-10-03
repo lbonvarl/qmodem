@@ -213,6 +213,19 @@ private slots:
         QVERIFY(finished.at(0).at(1).toBool());
         QCOMPARE(started.count(), 1);
 
+        // The WP7607's NMEA port is silent until "$GPS_START" (profile setting
+        // nmeaStart, passed on by AppContext) is written to it.
+        GnssController gnss;
+        gnss.setNmeaPort(nmea);
+        QTest::qWait(2500);
+        QVERIFY(!gnss.receiving());
+        const QString start = modem.profile().value("settings").toMap().value("nmeaStart").toString();
+        QCOMPARE(start, QStringLiteral("$GPS_START"));
+        gnss.setStartCommand(start);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.receiving(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.satellitesInView() >= 10, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.fix().value("hasFix").toBool(), 8000);
+
         modem.shutdown();
         wp.kill();
         wp.waitForFinished(2000);

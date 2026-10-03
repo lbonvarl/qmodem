@@ -11,6 +11,7 @@
                      "AT+CPIN?", "AT+CCID", "AT+CGPADDR", "AT!PCTEMP?", "AT!PCVOLT?", "AT!GPSSTATUS?", "AT!GPSLOC?" ],
   "settings": {
     "cndPassword": "A710",
-    "legatoHost": "192.168.2.2"
+    "legatoHost": "192.168.2.2",
+    "nmeaStart": "$GPS_START"
   }
 }

@@ -36,6 +36,16 @@ bool NmeaDecoder::checksumOk(const QString &sentence)
     return ok && expected == sum;
 }
 
+QString NmeaDecoder::extractSentence(const QByteArray &line)
+{
+    // Skip leading control bytes (NUL, CR, spaces) only, so other lines on the same
+    // stream (gpsd JSON) are never mistaken for sentences.
+    qsizetype start = 0;
+    while (start < line.size() && quint8(line.at(start)) <= 0x20) ++start;
+    if (start >= line.size() || (line.at(start) != '$' && line.at(start) != '!')) return {};
+    return QString::fromLatin1(line.mid(start)).trimmed();
+}
+
 QString NmeaDecoder::systemForTalker(const QString &talker, int prn)
 {
     if (talker == QLatin1String("GL")) return QStringLiteral("GLONASS");

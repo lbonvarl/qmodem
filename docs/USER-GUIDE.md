@@ -226,7 +226,9 @@ mode · `Ctrl+Q` quit.
     configuration and sentence mask
   - WP76xx: session and last fix status, NMEA output, XTRA assistance, and auto start (disabled,
     on boot, or when the NMEA port is opened; the factory default is the last one, so the
-    engine runs as soon as qmodem reads the NMEA port)
+    engine runs as soon as qmodem reads the NMEA port). Its NMEA port only streams after
+    `$GPS_START`, which qmodem sends when it opens the port; **Reconnect NMEA source** sends it
+    again.
 - **NMEA:** a live console with a sentence filter and pause.
 - **Record track** writes `~/.local/state/qmodem/tracks/qmodem-<date>.gpx` and `.nmea`.
   **Export GPX** saves the current track.
@@ -472,6 +474,7 @@ hardware; the modem is recognised from its `ATI` answer.
 | WP76xx: proprietary commands answer `ERROR` | The `AT!ENTERCND` password differs from the factory `A710`. Set `cndPassword` in a profile override |
 | `qmodemctl` says busy | The GUI holds the port exclusively. Close it, or turn off "Exclusive AT port" |
 | No GNSS data | The engine is off: start it on the GNSS page. Check that the NMEA port is `usbnmea` (**NMEA to USB port**). If gpsd is running, qmodem uses it |
+| WP76xx: no NMEA data | The NMEA port needs `$GPS_START` (sent by qmodem 1.1.1 and later). Use **Reconnect NMEA source** on the GNSS page, and check that no other program (gpsd, ModemManager location) holds `ttyUSB1` |
 | Only GPS satellites | The module's constellation setting. On the EC25, check `AT+QGPSCFG="gnssconfig"` in the Commands page |
 | Connect fails | Check the APN on the Data page, that WWAN is enabled, and that ModemManager shows the modem (`mmcli -L`). The error from NetworkManager appears under the profile list |
 | Map stays blank | No internet route, or the tile server refuses. Set another tile URL in Settings → Map |

@@ -275,3 +275,4 @@ answers are multi-line text (`Key: value` pairs separated by tabs) rather than `
 | `AT!GPSAUTOSTART?` / `=<0-2>` | Auto start: disabled, on boot, when the NMEA port is opened | R/W | Factory default 2 |
 | `AT!GPSNMEACONFIG?`, `AT!GPSXTRADATAENABLE?`, `AT!GPSLOC?` | NMEA output, XTRA settings, last position | R | |
 | `AT+QCSQ`, `AT+QENG` | Quectel signal and cell | – | ✗ `ERROR` |
+| `$GPS_START` / `$GPS_STOP` | Start or stop NMEA output | – | Written to the **NMEA port** (`ttyUSB1`), not the AT port. The port is silent until `$GPS_START` |

@@ -239,6 +239,8 @@ private slots:
         QCOMPARE(driver->name(), QStringLiteral("sierra-wp76"));
         QCOMPARE(driver->euiccMethod(), QStringLiteral("csim"));
         QCOMPARE(driver->initCommands(), QStringList({ "AT!ENTERCND=\"A710\"" }));
+        // The NMEA port streams only after this line (checked on the WP7607).
+        QCOMPARE(profile.settings.value("nmeaStart").toString(), QStringLiteral("$GPS_START"));
 
         // Every command the driver polls has a recorded answer.
         for (const char *g : { "identity", "sim", "config", "fast", "medium", "packet", "slow", "gnss" })

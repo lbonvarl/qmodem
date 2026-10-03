@@ -101,6 +101,35 @@ private slots:
         QCOMPARE(glonassUsed, 1);
     }
 
+    void sentenceFraming()
+    {
+        // Sierra/Qualcomm NMEA ports send a NUL before every sentence.
+        const QString gga = sentence(QStringLiteral("GPGGA,144119.00,4851.502200,N,00217.668800,E,1,08,0.8,150.0,M,49.0,M,,"));
+        QCOMPARE(NmeaDecoder::extractSentence(QByteArray(1, '\0') + gga.toLatin1() + "\r"), gga);
+        QCOMPARE(NmeaDecoder::extractSentence(gga.toLatin1() + "\r"), gga);
+        QCOMPARE(NmeaDecoder::extractSentence("\r\n  " + gga.toLatin1()), gga);
+        QCOMPARE(NmeaDecoder::extractSentence("!AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0*26"), QStringLiteral("!AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0*26"));
+        QVERIFY(NmeaDecoder::extractSentence(QByteArray(1, '\0')).isEmpty());
+        QVERIFY(NmeaDecoder::extractSentence("OK").isEmpty());
+        // gpsd JSON on the same stream is never taken for a sentence.
+        QVERIFY(NmeaDecoder::extractSentence(R"({"class":"DEVICE","path":"$GPGGA"})").isEmpty());
+
+        // Replay of a capture with that framing.
+        const QString path = QDir::temp().filePath(QStringLiteral("qmodem-test-nul.nmea"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        for (const QString &body : { QStringLiteral("GPRMC,144119.00,A,4851.502200,N,00217.668800,E,0.0,0.0,021026,0.9,W,A,V"),
+                                     QStringLiteral("GPGGA,144119.00,4851.502200,N,00217.668800,E,1,08,0.8,150.0,M,49.0,M,,"),
+                                     QStringLiteral("GNGSA,A,3,12,15,17,20,,,,,,,,,1.6,0.8,1.3,1") })
+            f.write(QByteArray(1, '\0') + sentence(body).toLatin1() + "\r\n");
+        f.close();
+        GnssController g;
+        g.replayFile(path, 20);
+        QTRY_VERIFY(g.fix().value("hasFix").toBool());
+        QVERIFY(g.sentences() >= 3);
+        f.remove();
+    }
+
     void controllerTrackAndTtff()
     {
         GnssController g;

@@ -100,6 +100,10 @@ public:
         m_nmea = openPty();
         auto *n = new QSocketNotifier(m_at.master, QSocketNotifier::Read, this);
         connect(n, &QSocketNotifier::activated, this, &Simulator::onAtReadable);
+        auto *nn = new QSocketNotifier(m_nmea.master, QSocketNotifier::Read, this);
+        connect(nn, &QSocketNotifier::activated, this, &Simulator::onNmeaReadable);
+        // The WP7607's USB NMEA port streams only after "$GPS_START" is written to it.
+        m_nmeaStreaming = !m_wp76;
         connect(&m_nmeaTimer, &QTimer::timeout, this, &Simulator::emitNmea);
         m_nmeaTimer.start(1000);
         connect(&m_walk, &QTimer::timeout, this, &Simulator::walkRadio);
@@ -612,8 +616,22 @@ private:
         return m_gpsOn && QDateTime::currentMSecsSinceEpoch() - m_gpsSince > m_fixDelay * 1000;
     }
 
+    void onNmeaReadable()
+    {
+        char buf[256];
+        for (;;) {
+            const ssize_t n = ::read(m_nmea.master, buf, sizeof buf);
+            if (n <= 0) break;
+            m_nmeaRx.append(buf, n);
+        }
+        if (m_nmeaRx.contains("$GPS_START")) m_nmeaStreaming = true;
+        if (m_nmeaRx.contains("$GPS_STOP")) m_nmeaStreaming = false;
+        if (m_nmeaRx.contains('\n')) m_nmeaRx.clear();
+    }
+
     void writeNmea(const QString &body)
     {
+        if (!m_nmeaStreaming) return;
         const QByteArray b = (checksum(body) + QStringLiteral("\r\n")).toLatin1();
         if (::write(m_nmea.master, b.constData(), b.size()) < 0) { /* reader gone */ }
     }
@@ -686,6 +704,8 @@ private:
     QString m_bandPreset = QStringLiteral("00");
     int m_autostart = 2;
     bool m_gpsEnded = false;
+    bool m_nmeaStreaming = true;
+    QByteArray m_nmeaRx;
     Pty m_at, m_nmea;
     QByteArray m_rx;
     QTimer m_nmeaTimer, m_walk;

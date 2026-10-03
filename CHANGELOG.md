@@ -2,6 +2,20 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.1.1] — 2026-10-03
+
+### Fixed
+- **WP76xx GNSS:** no NMEA data. The Sierra NMEA port (`ttyUSB1`) stays silent until
+  `$GPS_START` is written to it, even with a GNSS session running. qmodem now sends the
+  profile's `nmeaStart` line when it opens the NMEA port and when it starts the engine; the
+  WP76 profile sets `$GPS_START`. Validated on the WP7607 with ModemManager on QMI only.
+- NMEA lines with leading control bytes (the NUL that Sierra's module-side NMEA pipe puts
+  before every sentence) are no longer dropped, on live ports and in replays.
+
+### Tests
+- The WP76 simulator's NMEA port is silent until `$GPS_START`, like the module, and the WP76
+  session test reads GNSS through it.
+
 ## [1.1.0] — 2026-10-03
 
 Several modems, with recognition and per-modem customisation. Adds the Sierra Wireless WP76xx,
@@ -141,5 +155,6 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.1.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.1.1
 [1.1.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.1.0
 [1.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.0.0

@@ -88,6 +88,19 @@ void GnssController::setNmeaPort(const QString &path)
     restart();
 }
 
+void GnssController::setStartCommand(const QString &command)
+{
+    if (m_startCommand == command) return;
+    m_startCommand = command;
+    sendStartCommand(); // the port may already be open (profile known after ATI)
+}
+
+void GnssController::sendStartCommand()
+{
+    if (!m_tty || m_startCommand.isEmpty()) return;
+    m_tty->write(m_startCommand.toLatin1() + "\r\n");
+}
+
 void GnssController::stop()
 {
     m_retryTimer.stop();
@@ -165,6 +178,7 @@ void GnssController::openTty()
         return;
     }
     setSource(QStringLiteral("tty"), m_port);
+    sendStartCommand();
 }
 
 void GnssController::onBytes(const QByteArray &bytes)
@@ -173,9 +187,9 @@ void GnssController::onBytes(const QByteArray &bytes)
     for (;;) {
         const int nl = m_buffer.indexOf('\n');
         if (nl < 0) break;
-        const QString line = QString::fromLatin1(m_buffer.left(nl)).trimmed();
+        const QString line = NmeaDecoder::extractSentence(m_buffer.left(nl));
         m_buffer.remove(0, nl + 1);
-        if (line.startsWith(u'$')) feedLine(line);
+        if (!line.isEmpty()) feedLine(line);
     }
     if (m_buffer.size() > 16384) m_buffer.clear();
 }
@@ -278,6 +292,7 @@ void GnssController::setPaused(bool p)
 
 void GnssController::engineStarted()
 {
+    sendStartCommand();
     m_ttffClock.start();
     m_waiting = true;
     m_ttff = -1;
@@ -343,8 +358,8 @@ void GnssController::replayFile(const QString &path, int intervalMs)
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
     m_replayLines.clear();
     while (!f.atEnd()) {
-        const QString line = QString::fromLatin1(f.readLine()).trimmed();
-        if (line.startsWith(u'$')) m_replayLines << line;
+        const QString line = NmeaDecoder::extractSentence(f.readLine());
+        if (!line.isEmpty()) m_replayLines << line;
     }
     stop();
     setSource(QStringLiteral("replay"), path);

@@ -40,6 +40,10 @@ public:
     ~GnssController() override;
 
     void setNmeaPort(const QString &path);
+    // Written to the NMEA port after opening it and when the engine starts:
+    // Sierra/Qualcomm ports stream only after "$GPS_START" (profile setting
+    // "nmeaStart"). Empty for modems that stream on their own.
+    void setStartCommand(const QString &command);
     Q_INVOKABLE void restart();
     void stop();
 
@@ -82,6 +86,7 @@ signals:
 
 private:
     void openTty();
+    void sendStartCommand();
     void tryGpsd();
     void onBytes(const QByteArray &bytes);
     void publish();
@@ -91,6 +96,7 @@ private:
     SerialPort *m_tty = nullptr;
     QTcpSocket *m_gpsd = nullptr;
     QString m_port;
+    QString m_startCommand;
     QString m_source = QStringLiteral("none");
     QString m_sourceDetail;
     bool m_receiving = false;
