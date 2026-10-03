@@ -33,7 +33,7 @@ public:
     int pending() const { return m_pending; }
     QStringList history() const { return m_history; }
 
-    // {status: "sent" | "confirm" | "blocked" | "empty", risk, summary, notes, command}
+    // {status: "sent" | "blocked" | "empty", risk, summary, notes, command}
     Q_INVOKABLE QVariantMap submitLine(const QString &text);
     Q_INVOKABLE void execute(const QString &command);
     Q_INVOKABLE void runMacro(const QString &id);

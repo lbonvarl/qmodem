@@ -53,17 +53,11 @@ Card {
         }
     ]
 
-    // Sends one or more commands (one per line) through the risk guard.
+    // Sends one or more commands (one per line). Writes are blocked only by
+    // read-only mode; there is no per-command confirmation.
     function submitText(text) {
         const lines = String(text).split(/\r?\n/).map(l => l.trim()).filter(l => l.length)
-        for (const line of lines) {
-            const r = App.terminal.submitLine(line)
-            if (r.status === "confirm") {
-                Ui.confirm(qsTr("Send %1?").arg(r.risk === "!" ? qsTr("a dangerous command") : qsTr("a write command")),
-                           line + "\n\n" + (r.summary || qsTr("Unknown command")) + (r.notes ? "\n" + r.notes : ""),
-                           r.risk, () => App.terminal.execute(line))
-            }
-        }
+        for (const line of lines) App.terminal.submitLine(line)
     }
     function submitInput() {
         const text = input.text.trim()

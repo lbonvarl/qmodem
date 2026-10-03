@@ -18,13 +18,13 @@ Page {
             checked: App.settings.readOnly
             onToggled: (on) => {
                 if (on) App.settings.readOnly = true
-                else Ui.confirm(qsTr("Enable writes"), qsTr("Allow qmodem to change modem settings? Each change still asks for confirmation."), "W",
+                else Ui.confirm(qsTr("Enable writes"), qsTr("Allow qmodem to change modem settings? AT commands from the terminal and quick commands are then sent without further confirmation."), "W",
                                 () => App.settings.readOnly = false)
             }
         }
         QToggle {
-            text: qsTr("Confirm every write")
-            hint: qsTr("Dangerous commands (reboot, cell lock, PIN changes) always ask, even when this is off.")
+            text: qsTr("Confirm page actions")
+            hint: qsTr("Ask before the write buttons on the Radio, SIM, Data, GNSS and Device pages run. Dangerous ones (reboot, cell lock, PIN changes) always ask. AT commands from the terminal never ask; read-only mode is their guard.")
             checked: App.settings.confirmWrites
             onToggled: (on) => App.settings.confirmWrites = on
         }

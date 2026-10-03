@@ -92,11 +92,13 @@ private slots:
         QVERIFY(finished.at(0).at(1).toBool());
         QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("nwscanmode").toInt(), 3, 5000);
 
-        // Terminal: classification, confirmation and execution.
+        // Terminal: writes go straight through once read-only is off.
         CommandLibrary lib;
         lib.loadDefaults();
         TerminalModel term(&modem, &lib, &settings);
-        QCOMPARE(term.submitLine(QStringLiteral("AT+CFUN=1,1")).value("status").toString(), QStringLiteral("confirm"));
+        const QVariantMap dangerous = term.submitLine(QStringLiteral("AT&F"));
+        QCOMPARE(dangerous.value("status").toString(), QStringLiteral("sent"));
+        QCOMPARE(dangerous.value("risk").toString(), QStringLiteral("!"));
         QCOMPARE(term.submitLine(QStringLiteral("AT+CSQ")).value("status").toString(), QStringLiteral("sent"));
         QTRY_COMPARE_WITH_TIMEOUT(term.pending(), 0, 5000);
         bool sawOk = false;

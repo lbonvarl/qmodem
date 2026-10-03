@@ -128,12 +128,8 @@ QVariantMap TerminalModel::submitLine(const QString &text)
         out.insert(QStringLiteral("status"), QStringLiteral("blocked"));
         return out;
     }
-    const bool confirm = level == CommandLibrary::Dangerous
-                         || (level == CommandLibrary::Write && (!m_settings || m_settings->confirmWrites()));
-    if (confirm) {
-        out.insert(QStringLiteral("status"), QStringLiteral("confirm"));
-        return out;
-    }
+    // Read-only mode is the guard for AT commands; with writes enabled they
+    // are sent as typed, without a confirmation step.
     execute(cmd);
     out.insert(QStringLiteral("status"), QStringLiteral("sent"));
     return out;

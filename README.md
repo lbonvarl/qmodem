@@ -14,7 +14,7 @@ and keyboard-first navigation.
 | **SIM / eSIM** | Card status, PIN/PUK retries, PIN unlock, lock and change, identity, **eUICC read-out** over AT (EID, SGP.22 versions, free memory, profile list), with leaked logical channels tracked and closed |
 | **Data** | Connection through **NetworkManager + ModemManager** (create, edit and delete gsm profiles, connect/disconnect, WWAN radio, route metric), host throughput chart, module PDP contexts, and module-side ping, DNS and NTP |
 | **GNSS** | OSM map tinted to the theme (fix, accuracy circle, heading, track), sky plot, per-satellite C/N0 bars, DOP, TTFF, engine control (on/off, cold start, auto-start, output port), NMEA console, GPX/NMEA recording |
-| **Terminal** | AT passthrough sharing the controller's queue (no interleaving with polling), history, Tab completion from the command library, a live risk hint, confirmation before writes, macros, URCs, optional background traffic, export |
+| **Terminal** | AT passthrough sharing the controller's queue (no interleaving with polling), history, Tab completion from the command library, a live risk hint, editable quick commands, macros, URCs, optional background traffic, export |
 | **Commands** | 115-entry catalogue (3GPP and Quectel), searchable by area, with risk level, EC25 verification status, notes and generated parameter forms |
 | **Device** | Identity, temperatures and supply voltage with a chart, the USB interface map, URC port, radio power (ModemManager-aware), reboot |
 | **Setup** | Checklist with one-click fixes through `pkexec`: uucp group, ModemManager, the port rule, conflicts, WWAN, data profile, AT session, GNSS |
@@ -65,8 +65,10 @@ Or install it as a package: `cd packaging && makepkg -si`.
    ```
 4. Create a gsm profile on the **Data** page (APN, IP type, metric) and connect.
 
-qmodem starts **read-only**. Turn that off in Settings to change the modem. Every write asks
-for confirmation, and dangerous ones (reboot, cell lock, PIN changes) always do.
+qmodem starts **read-only**, which blocks every write. Turn it off in Settings to change the
+modem. AT commands from the terminal and quick commands are then sent as typed. Write buttons
+on the other pages ask first (Settings → "Confirm page actions"), and dangerous ones (reboot,
+cell lock, PIN changes) always ask.
 
 ## Without hardware: the simulator
 
