@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import Qmodem
 import Qmodem.Core
@@ -103,10 +104,38 @@ Rectangle {
             text: qsTr("READ-ONLY")
             tone: Theme.yellow
         }
-        Label {
-            text: App.modem.engine.queueLength > 1 ? qsTr("%1 queued").arg(App.modem.engine.queueLength) : ""
-            dim: true
-            font.pixelSize: Theme.caption
+        // Fixed-size AT port activity indicator: idle, sending, receiving.
+        Item {
+            id: activity
+            readonly property int state: App.modem.engine.activity
+            readonly property bool open: App.modem.engine.open
+            readonly property color tone: !open ? Theme.alpha(Theme.controlColor, 0.25)
+                                        : state === 2 ? Theme.green
+                                        : state === 1 ? Theme.accent
+                                        : Theme.alpha(Theme.controlColor, 0.35)
+            implicitWidth: activityRow.implicitWidth
+            implicitHeight: activityRow.implicitHeight
+            Layout.preferredWidth: implicitWidth
+            RowLayout {
+                id: activityRow
+                spacing: 6
+                Label { text: "AT"; dim: true; font.pixelSize: Theme.caption }
+                Rectangle {
+                    implicitWidth: Math.round(9 * Theme.scale)
+                    implicitHeight: implicitWidth
+                    radius: width / 2
+                    color: activity.open ? activity.tone : "transparent"
+                    border.width: activity.open ? 0 : 1
+                    border.color: activity.tone
+                }
+            }
+            HoverHandler { id: activityHover }
+            C.ToolTip.visible: activityHover.hovered
+            C.ToolTip.delay: 300
+            C.ToolTip.text: !activity.open ? qsTr("AT port closed")
+                          : qsTr("AT %1 — %2 · %3 queued").arg(App.modem.atPort)
+                                .arg(activity.state === 2 ? qsTr("receiving") : activity.state === 1 ? qsTr("sending") : qsTr("idle"))
+                                .arg(App.modem.engine.queueLength)
         }
     }
 }

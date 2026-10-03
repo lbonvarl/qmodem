@@ -23,11 +23,13 @@ class Settings : public QObject
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY changed)
     Q_PROPERTY(QString preferredProfile READ preferredProfile WRITE setPreferredProfile NOTIFY changed)
+    Q_PROPERTY(QStringList quickCommands READ quickCommands WRITE setQuickCommands NOTIFY changed)
 
 public:
     explicit Settings(QObject *parent = nullptr);
 
     static QString defaultTileUrl();
+    static QStringList defaultQuickCommands();
 
     bool readOnly() const;
     void setReadOnly(bool v);
@@ -61,6 +63,12 @@ public:
     void setPage(int v);
     QString preferredProfile() const;
     void setPreferredProfile(const QString &v);
+    QStringList quickCommands() const;
+    void setQuickCommands(const QStringList &v);
+    // Returns false when the command is empty or already present.
+    Q_INVOKABLE bool addQuickCommand(const QString &command);
+    Q_INVOKABLE void removeQuickCommand(const QString &command);
+    Q_INVOKABLE void resetQuickCommands();
 
 signals:
     void changed();

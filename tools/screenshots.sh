@@ -8,6 +8,7 @@ shift || true
 OUT=screenshots
 mkdir -p "$OUT"
 
+rm -f "$OUT/sim.info"
 "$BUILD/tools/sim/qmodem-sim" --info "$OUT/sim.info" --fix-delay 2 >/dev/null &
 SIM=$!
 trap 'kill $SIM 2>/dev/null || true' EXIT

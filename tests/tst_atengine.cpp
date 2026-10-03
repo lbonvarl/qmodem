@@ -215,6 +215,19 @@ private slots:
         QCOMPARE(order, QStringList({ "busy", "user", "poll" }));
     }
 
+    void activityStates()
+    {
+        handler = [this](const QString &) { QTimer::singleShot(80, this, [this] { modem->write("\r\n+CSQ: 18,99\r\n\r\nOK\r\n"); }); };
+        QTRY_COMPARE(engine->activity(), int(AtEngine::Idle)); // after the open-time resync settles
+        QList<int> seen;
+        connect(engine.get(), &AtEngine::activityChanged, this, [&] { seen << engine->activity(); });
+        bool done = false;
+        engine->send(QStringLiteral("AT+CSQ"), AtRequest::Poll, [&](const AtResult &) { done = true; });
+        QTRY_VERIFY(done);
+        QTRY_COMPARE(engine->activity(), int(AtEngine::Idle));
+        QCOMPARE(seen, QList<int>({ AtEngine::Sending, AtEngine::Receiving, AtEngine::Idle }));
+    }
+
     void secretsAreMasked()
     {
         QCOMPARE(AtEngine::maskSecrets(QStringLiteral("AT+CPIN=\"1234\"")), QStringLiteral("AT+CPIN=\"****\""));

@@ -57,8 +57,14 @@ class AtEngine : public QObject
     Q_PROPERTY(bool open READ isOpen NOTIFY openChanged)
     Q_PROPERTY(QString portPath READ portPath NOTIFY openChanged)
     Q_PROPERTY(int queueLength READ queueLength NOTIFY queueLengthChanged)
+    // Port activity for the UI indicator: 0 idle, 1 sending (command
+    // written, awaiting the answer), 2 receiving (bytes arriving).
+    Q_PROPERTY(int activity READ activity NOTIFY activityChanged)
 
 public:
+    enum Activity { Idle = 0, Sending = 1, Receiving = 2 };
+    Q_ENUM(Activity)
+
     explicit AtEngine(QObject *parent = nullptr);
     ~AtEngine() override;
 
@@ -75,6 +81,7 @@ public:
     void cancelTag(const QString &tag);
     int queueLength() const { return int(m_queue.size()) + (m_current ? 1 : 0); }
     bool hasPendingTag(const QString &tag) const;
+    int activity() const { return m_activity; }
 
     // Prefixes treated as unsolicited when they do not belong to the
     // command currently in flight.
@@ -86,6 +93,7 @@ public:
 signals:
     void openChanged();
     void queueLengthChanged();
+    void activityChanged();
     void urc(const QString &line);
     void lineSent(const QString &command, const QString &tag);
     void lineReceived(const QString &line);
@@ -109,6 +117,7 @@ private:
     void finish(AtResult::Status status);
     void onTimeout();
     void failAll(AtResult::Status status);
+    void setActivity(int activity);
 
     SerialPort *m_port = nullptr;
     QByteArray m_buffer;
@@ -116,6 +125,8 @@ private:
     std::unique_ptr<Pending> m_current;
     QTimer m_timeout;
     QTimer m_gap;
+    QTimer m_receiveHold; // keeps "receiving" visible briefly after the last byte
+    int m_activity = Idle;
     QElapsedTimer m_elapsed;
     quint64 m_nextId = 1;
     bool m_needResync = false;

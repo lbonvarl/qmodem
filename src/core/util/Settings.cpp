@@ -11,6 +11,14 @@ QString Settings::defaultTileUrl()
     return QStringLiteral("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
 }
 
+QStringList Settings::defaultQuickCommands()
+{
+    return { QStringLiteral("ATI"), QStringLiteral("AT+CSQ"), QStringLiteral("AT+QCSQ"), QStringLiteral("AT+COPS?"),
+             QStringLiteral("AT+CEREG?"), QStringLiteral("AT+QNWINFO"), QStringLiteral("AT+QENG=\"servingcell\""),
+             QStringLiteral("AT+CPIN?"), QStringLiteral("AT+QCCID"), QStringLiteral("AT+CGDCONT?"), QStringLiteral("AT+CGPADDR"),
+             QStringLiteral("AT+QGPS?"), QStringLiteral("AT+QGPSLOC=2"), QStringLiteral("AT+QTEMP"), QStringLiteral("AT+CCLK?") };
+}
+
 QVariant Settings::get(const char *key, const QVariant &def) const
 {
     return m_s.value(QLatin1String(key), def);
@@ -59,3 +67,38 @@ int Settings::page() const { return get("ui/page", 0).toInt(); }
 void Settings::setPage(int v) { set("ui/page", v); }
 QString Settings::preferredProfile() const { return get("data/profile", QString()).toString(); }
 void Settings::setPreferredProfile(const QString &v) { set("data/profile", v); }
+
+QStringList Settings::quickCommands() const
+{
+    if (!m_s.contains(QStringLiteral("terminal/quickCommands"))) return defaultQuickCommands();
+    return m_s.value(QStringLiteral("terminal/quickCommands")).toStringList();
+}
+
+void Settings::setQuickCommands(const QStringList &v)
+{
+    if (quickCommands() == v) return;
+    m_s.setValue(QStringLiteral("terminal/quickCommands"), v);
+    emit changed();
+}
+
+bool Settings::addQuickCommand(const QString &command)
+{
+    const QString c = command.trimmed();
+    QStringList list = quickCommands();
+    if (c.isEmpty() || list.contains(c)) return false;
+    list << c;
+    setQuickCommands(list);
+    return true;
+}
+
+void Settings::removeQuickCommand(const QString &command)
+{
+    QStringList list = quickCommands();
+    if (list.removeAll(command) > 0) setQuickCommands(list);
+}
+
+void Settings::resetQuickCommands()
+{
+    m_s.remove(QStringLiteral("terminal/quickCommands"));
+    emit changed();
+}

@@ -43,6 +43,9 @@ AtEngine::AtEngine(QObject *parent)
     m_gap.setSingleShot(true);
     m_gap.setInterval(15);
     connect(&m_gap, &QTimer::timeout, this, &AtEngine::startNext);
+    m_receiveHold.setSingleShot(true);
+    m_receiveHold.setInterval(150);
+    connect(&m_receiveHold, &QTimer::timeout, this, [this] { setActivity(m_current ? Sending : Idle); });
 
     connect(m_port, &SerialPort::dataReceived, this, &AtEngine::onData);
     connect(m_port, &SerialPort::lost, this, [this](const QString &reason) {
@@ -191,8 +194,17 @@ bool AtEngine::looksLikeUrc(const QString &line, const QString &currentPrefix)
     return urcPrefixes().contains(prefix.toUpper());
 }
 
+void AtEngine::setActivity(int activity)
+{
+    if (m_activity == activity) return;
+    m_activity = activity;
+    emit activityChanged();
+}
+
 void AtEngine::onData(const QByteArray &data)
 {
+    setActivity(Receiving);
+    m_receiveHold.start();
     m_buffer.append(data);
     for (;;) {
         const int nl = m_buffer.indexOf('\n');
@@ -318,6 +330,7 @@ void AtEngine::startNext()
         finish(AtResult::Status::PortClosed);
         return;
     }
+    if (!m_receiveHold.isActive()) setActivity(Sending);
     if (!m_current->resync) emit lineSent(m_current->result.command, m_current->request.tag);
     m_timeout.start(qMax(100, m_current->request.timeoutMs));
 }
@@ -330,6 +343,7 @@ void AtEngine::finish(AtResult::Status status)
     done->result.status = status;
     done->result.elapsedMs = m_elapsed.isValid() ? m_elapsed.elapsed() : 0;
     if (status == AtResult::Status::Timeout) m_needResync = true;
+    if (!m_receiveHold.isActive()) setActivity(Idle);
 
     if (!done->resync) {
         if (done->request.callback) done->request.callback(done->result);
@@ -352,6 +366,8 @@ void AtEngine::onTimeout()
 
 void AtEngine::failAll(AtResult::Status status)
 {
+    m_receiveHold.stop();
+    setActivity(Idle);
     m_timeout.stop();
     m_gap.stop();
     std::deque<Pending> queue;

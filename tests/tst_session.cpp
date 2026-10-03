@@ -109,6 +109,22 @@ private slots:
         modem.shutdown();
     }
 
+    void quickCommands()
+    {
+        Settings settings;
+        settings.resetQuickCommands();
+        QCOMPARE(settings.quickCommands(), Settings::defaultQuickCommands());
+        QVERIFY(settings.addQuickCommand(QStringLiteral(" AT+QSPN ")));
+        QVERIFY(!settings.addQuickCommand(QStringLiteral("AT+QSPN")));
+        QCOMPARE(settings.quickCommands().last(), QStringLiteral("AT+QSPN"));
+        settings.removeQuickCommand(QStringLiteral("ATI"));
+        QVERIFY(!settings.quickCommands().contains(QStringLiteral("ATI")));
+        Settings reread;
+        QCOMPARE(reread.quickCommands(), settings.quickCommands());
+        settings.resetQuickCommands();
+        QVERIFY(settings.quickCommands().contains(QStringLiteral("ATI")));
+    }
+
     void gnssFromNmeaPort()
     {
         GnssController gnss;
