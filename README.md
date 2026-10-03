@@ -110,7 +110,7 @@ history, `Tab` completes, `Enter` sends.
 
 | Path | Content |
 |---|---|
-| `~/.config/qmodem/qmodem.conf` | settings |
+| `~/.config/qmodem/qmodem.ini` | settings |
 | `~/.config/qmodem/commands.json` | your own command library entries (merged by id) |
 | `~/.local/state/qmodem/` | terminal history and logs, GNSS tracks, open-channel marker |
 | `~/.cache/qmodem/tiles/` | map tile cache (200 MB) |

@@ -9,7 +9,7 @@ import Qmodem.Core
 // and Commands pages (both show the same session).
 Card {
     id: view
-    property bool showTime: true
+    readonly property bool showTime: App.settings.terminalTimestamps
     property bool quickExpanded: true
     property int historyIndex: -1
     property var completions: []
@@ -18,7 +18,29 @@ Card {
     glyph: Icons.terminal
     subtitle: App.modem.atPort ? App.modem.atPort + (App.terminal.pending > 0 ? qsTr(" · %1 pending").arg(App.terminal.pending) : "") : qsTr("not connected")
     fillBody: true
+    // Same controls wherever the terminal is shown (Terminal and Commands pages).
     actions: [
+        QButton {
+            text: "URC"
+            compact: true
+            checked: App.settings.showUrcs
+            onClicked: App.settings.showUrcs = !App.settings.showUrcs
+            tooltip: qsTr("Show unsolicited result codes")
+        },
+        QButton {
+            text: qsTr("Polling")
+            compact: true
+            checked: App.settings.showBackgroundTraffic
+            onClicked: App.settings.showBackgroundTraffic = !App.settings.showBackgroundTraffic
+            tooltip: qsTr("Show qmodem's own background status queries")
+        },
+        QButton {
+            text: qsTr("Time")
+            compact: true
+            checked: App.settings.terminalTimestamps
+            onClicked: App.settings.terminalTimestamps = !App.settings.terminalTimestamps
+            tooltip: qsTr("Show timestamps")
+        },
         QButton { text: qsTr("Clear"); compact: true; onClicked: App.terminal.clear() },
         QButton {
             text: qsTr("Export")
@@ -144,6 +166,15 @@ Card {
         }
     }
 
+    Label {
+        visible: App.modem.openChannels.length > 0
+        text: qsTr("Logical channels open: %1 — close them with AT+CCHC=n").arg(App.modem.openChannels.join(", "))
+        color: Theme.yellow
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+        font.pixelSize: Theme.caption
+    }
+
     // Quick commands: click to send, × to remove, + to add the current input.
     RowLayout {
         Layout.fillWidth: true
@@ -192,19 +223,30 @@ Card {
                     id: chip
                     required property string modelData
                     readonly property bool hot: chipMouse.containsMouse || removeMouse.containsMouse
+                    // Sensitive entries (PINs…) keep their marker and never show the secret.
+                    readonly property bool sensitive: App.library.classify(modelData).sensitive === true && modelData.indexOf("\"") >= 0
                     height: Math.round(Theme.controlHeight * 0.82)
-                    width: chipText.implicitWidth + 16 + (hot ? removeGlyph.implicitWidth + 6 : 0)
+                    width: chipText.implicitWidth + 16 + (sensitive ? lockGlyph.implicitWidth + 5 : 0) + (hot ? removeGlyph.implicitWidth + 6 : 0)
                     color: chipMouse.pressed ? Theme.alpha(Theme.controlColor, Theme.pressedFillAlpha)
                          : hot ? Theme.alpha(Theme.controlColor, Theme.hoverFillAlpha + 0.04)
                          : Theme.alpha(Theme.controlColor, Theme.normalFillAlpha)
                     border.width: Theme.borderWidth
                     border.color: Theme.alpha(Theme.controlColor, hot ? 0.7 : Theme.normalBorderAlpha)
                     opacity: App.modem.ready ? 1 : 0.45
-                    Label {
-                        id: chipText
+                    Glyph {
+                        id: lockGlyph
+                        visible: chip.sensitive
                         x: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: chip.modelData
+                        text: Icons.lock
+                        color: Theme.magenta
+                        font.pixelSize: Theme.caption
+                    }
+                    Label {
+                        id: chipText
+                        x: chip.sensitive ? lockGlyph.x + lockGlyph.implicitWidth + 5 : 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: chip.sensitive ? chip.modelData.replace(/"[^"]*"/g, "\"****\"") : chip.modelData
                         font.pixelSize: Theme.bodySmall
                     }
                     MouseArea {
@@ -231,8 +273,9 @@ Card {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                const shown = chipText.text
                                 App.settings.removeQuickCommand(chip.modelData)
-                                Ui.toast(qsTr("Removed %1 from quick commands").arg(chip.modelData), "info")
+                                Ui.toast(qsTr("Removed %1 from quick commands").arg(shown), "info")
                             }
                         }
                     }

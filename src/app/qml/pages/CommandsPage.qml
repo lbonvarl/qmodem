@@ -42,7 +42,6 @@ Item {
             Layout.fillHeight: true
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            showTime: false
         }
 
         ColumnLayout {
@@ -264,9 +263,10 @@ Item {
                                 text: page.inQuick ? qsTr("In quick commands") : qsTr("Add to quick commands")
                                 glyph: Icons.bolt
                                 checked: page.inQuick
-                                enabled: page.built.length > 0 && !page.sensitive && !page.inQuick
+                                enabled: page.built.length > 0 && !page.inQuick
                                 onClicked: {
-                                    if (App.settings.addQuickCommand(page.built)) Ui.toast(qsTr("Added %1 to quick commands").arg(page.built), "ok")
+                                    const shown = page.sensitive ? page.built.replace(/"[^"]*"/g, "\"****\"") : page.built
+                                    if (App.settings.addQuickCommand(page.built)) Ui.toast(qsTr("Added %1 to quick commands").arg(shown), "ok")
                                 }
                             }
                             QButton {

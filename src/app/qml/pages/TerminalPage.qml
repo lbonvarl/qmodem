@@ -20,44 +20,12 @@ Item {
             id: terminal
             Layout.fillWidth: true
             Layout.fillHeight: true
-            showTime: timestamps.checked
         }
 
         ColumnLayout {
             Layout.preferredWidth: Math.round(290 * Theme.scale)
             Layout.fillHeight: true
             spacing: 14
-
-            Card {
-                title: qsTr("Display")
-                glyph: Icons.sliders
-                Layout.fillWidth: true
-                QToggle {
-                    text: qsTr("Unsolicited results (URC)")
-                    checked: App.settings.showUrcs
-                    onToggled: (on) => App.settings.showUrcs = on
-                }
-                QToggle {
-                    text: qsTr("Background polling")
-                    hint: qsTr("Show qmodem's own status queries")
-                    checked: App.settings.showBackgroundTraffic
-                    onToggled: (on) => App.settings.showBackgroundTraffic = on
-                }
-                QToggle {
-                    id: timestamps
-                    text: qsTr("Timestamps")
-                    checked: true
-                    onToggled: (on) => checked = on
-                }
-                Label {
-                    visible: App.modem.openChannels.length > 0
-                    text: qsTr("Logical channels open: %1 — close them with AT+CCHC=n").arg(App.modem.openChannels.join(", "))
-                    color: Theme.yellow
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                    font.pixelSize: Theme.caption
-                }
-            }
 
             Card {
                 title: qsTr("Macros")

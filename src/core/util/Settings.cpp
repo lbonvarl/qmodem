@@ -61,6 +61,8 @@ bool Settings::showBackgroundTraffic() const { return get("terminal/background",
 void Settings::setShowBackgroundTraffic(bool v) { set("terminal/background", v); }
 bool Settings::showUrcs() const { return get("terminal/urcs", true).toBool(); }
 void Settings::setShowUrcs(bool v) { set("terminal/urcs", v); }
+bool Settings::terminalTimestamps() const { return get("terminal/timestamps", true).toBool(); }
+void Settings::setTerminalTimestamps(bool v) { set("terminal/timestamps", v); }
 bool Settings::notifications() const { return get("notifications/enabled", true).toBool(); }
 void Settings::setNotifications(bool v) { set("notifications/enabled", v); }
 int Settings::page() const { return get("ui/page", 0).toInt(); }

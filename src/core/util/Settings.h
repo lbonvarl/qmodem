@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QSettings>
 
-// Persistent user settings (~/.config/qmodem/qmodem.conf).
+// Persistent user settings (~/.config/qmodem/qmodem.ini).
 class Settings : public QObject
 {
     Q_OBJECT
@@ -20,6 +20,7 @@ class Settings : public QObject
     Q_PROPERTY(int mapZoom READ mapZoom WRITE setMapZoom NOTIFY changed)
     Q_PROPERTY(bool showBackgroundTraffic READ showBackgroundTraffic WRITE setShowBackgroundTraffic NOTIFY changed)
     Q_PROPERTY(bool showUrcs READ showUrcs WRITE setShowUrcs NOTIFY changed)
+    Q_PROPERTY(bool terminalTimestamps READ terminalTimestamps WRITE setTerminalTimestamps NOTIFY changed)
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY changed)
     Q_PROPERTY(QString preferredProfile READ preferredProfile WRITE setPreferredProfile NOTIFY changed)
@@ -57,6 +58,8 @@ public:
     void setShowBackgroundTraffic(bool v);
     bool showUrcs() const;
     void setShowUrcs(bool v);
+    bool terminalTimestamps() const;
+    void setTerminalTimestamps(bool v);
     bool notifications() const;
     void setNotifications(bool v);
     int page() const;

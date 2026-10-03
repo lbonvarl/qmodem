@@ -2,7 +2,7 @@
 # Build from the checkout: cd packaging && makepkg -si
 pkgname=qmodem
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Modem workbench for the Quectel EC25: radio, SIM/eSIM, data, GNSS and AT terminal (Qt 6)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/lbonvarl/qmodem"

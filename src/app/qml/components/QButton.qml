@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import Qmodem
 import Qmodem.Core
@@ -13,7 +14,12 @@ Rectangle {
     property bool busy: false
     property bool compact: false
     property bool checked: false
+    property string tooltip
     signal clicked()
+
+    C.ToolTip.visible: tooltip.length > 0 && mouse.containsMouse
+    C.ToolTip.delay: 400
+    C.ToolTip.text: tooltip
 
     readonly property color tone: danger ? Theme.red : primary ? Theme.accent : Theme.controlColor
     readonly property bool hot: mouse.containsMouse || activeFocus
