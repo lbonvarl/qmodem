@@ -60,7 +60,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.0.0-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.1.0-1-x86_64.pkg.tar.zst`.
 
 From source:
 

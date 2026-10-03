@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Modem workbench for Quectel EC25 on Linux"
     LANGUAGES CXX)
 

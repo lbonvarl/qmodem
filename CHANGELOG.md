@@ -2,10 +2,16 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.1.0] — 2026-10-03
 
 Several modems, with recognition and per-modem customisation. Adds the Sierra Wireless WP76xx,
 validated on a WP7607 (`SWI9X07Y_02.37.06.05`, Legato 21.05) on a mangOH board.
+
+**Upgrading:** open **Setup** and use **Update rule** (or
+`sudo /usr/lib/qmodem/qmodem-setup install-rule`) so ModemManager also leaves the WP76's AT and
+NMEA ports to qmodem. A rule installed by hand with 1.0 lives in `/etc` and hides the packaged
+one; the helper removes it. With the rule, ModemManager drives the WP76 over QMI only. If its
+data connection stops working, run `qmodem-setup remove-rule` and report it.
 
 ### Modem profiles and drivers
 - **Modem profiles** (`data/modems/*.json`): USB ids, an ATI model pattern, the interface number
@@ -135,4 +141,5 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.1.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.1.0
 [1.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.0.0
