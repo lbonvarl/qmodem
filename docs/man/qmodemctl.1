@@ -1,0 +1,72 @@
+.TH QMODEMCTL 1 "2026-10-03" "qmodem 1.0.0" "User Commands"
+.SH NAME
+qmodemctl \- command-line access to the Quectel EC25 (JSON output)
+.SH SYNOPSIS
+.B qmodemctl
+.RB [ \-\-port
+.IR device ]
+.RB [ \-\-timeout
+.IR ms ]
+.I command
+.RI [ arguments ]
+.SH DESCRIPTION
+.B qmodemctl
+queries and controls the EC25 for scripts and bar widgets. Except for
+.BR at ,
+output is JSON on standard output; errors go to standard error and set a non-zero exit status.
+.PP
+Commands that talk to the module open the AT port exclusively; close the
+.BR qmodem (1)
+window first, or they fail with "busy". Data commands go through NetworkManager and do not use
+the AT port.
+.SH COMMANDS
+.TP
+.B ports
+USB interfaces of the discovered EC25 (AT, NMEA, QMI, network device, drivers).
+.TP
+.B status
+Identity, firmware, SIM state, functionality, registration, operator, network, signal, serving
+cell, PDP addresses, temperatures and GNSS engine state.
+.TP
+.BI at " command"
+Send one AT command and print the response lines and the final result.
+.TP
+.B eid
+Read the eUICC: EID, EuiccInfo2 and profile list.
+.TP
+.B gnss
+GNSS engine state and current fix; exits with status 1 when there is no fix.
+.TP
+.B data
+NetworkManager state, IP configuration and gsm profiles.
+.TP
+.BR connect " [\fIprofile\fR]"
+Connect a gsm profile by name or UUID (default: the first one).
+.TP
+.B disconnect
+Disconnect the modem device.
+.TP
+.BI profile\-add " name apn"
+Create a gsm profile (IPv4v6, route metric 700, no autoconnect).
+.TP
+.BI profile\-delete " profile"
+Delete a gsm profile by name or UUID.
+.SH OPTIONS
+.TP
+.BI \-\-port " device"
+AT port to use instead of the discovered one.
+.TP
+.BI \-\-timeout " ms"
+Timeout for
+.B at
+(default 10000).
+.SH EXAMPLES
+.nf
+qmodemctl status | jq .signal
+qmodemctl at 'AT+QENG="servingcell"'
+qmodemctl connect "Omarchy Cellular"
+.fi
+.SH SEE ALSO
+.BR qmodem (1),
+.BR nmcli (1),
+.BR mmcli (1)

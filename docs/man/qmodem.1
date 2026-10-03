@@ -1,0 +1,110 @@
+.TH QMODEM 1 "2026-10-03" "qmodem 1.0.0" "User Commands"
+.SH NAME
+qmodem \- modem workbench for the Quectel EC25
+.SH SYNOPSIS
+.B qmodem
+.RB [ \-\-at
+.IR device ]
+.RB [ \-\-nmea
+.IR device ]
+.RB [ \-\-replay
+.IR file ]
+.RB [ \-\-no\-system ]
+.RB [ \-\-page
+.IR name ]
+.RB [ \-\-theme
+.IR name ]
+.RB [ \-\-size
+.IR WxH ]
+.RB [ \-\-screenshot
+.IR file
+.RB [ \-\-screenshot\-delay
+.IR ms ]]
+.SH DESCRIPTION
+.B qmodem
+is a graphical workbench for the Quectel EC25 LTE module (USB 2c7c:0125). It shows the radio,
+SIM and eUICC, data connection and GNSS state of the module, and offers an AT terminal, a
+command library, and radio, SIM and GNSS controls. It follows the active Omarchy theme.
+.PP
+ModemManager and NetworkManager run the data call; qmodem manages NetworkManager gsm profiles
+and talks to the AT port (interface 02, usually
+.IR /dev/ttyUSB2 )
+and NMEA port (interface 01, usually
+.IR /dev/ttyUSB1 )
+directly. The udev rule
+.I 78-qmodem.rules
+tells ModemManager to leave those two ports alone.
+.PP
+qmodem starts in read-only mode, which blocks every command that changes the module. It can be
+turned off in Settings.
+.SH OPTIONS
+.TP
+.BI \-\-at " device"
+Use this AT port instead of USB discovery.
+.TP
+.BI \-\-nmea " device"
+Use this NMEA port.
+.TP
+.BI \-\-replay " file"
+Replay an NMEA log instead of reading the live GNSS port.
+.TP
+.B \-\-no\-system
+Do not talk to ModemManager or NetworkManager (for example with
+.BR qmodem\-sim ).
+.TP
+.BI \-\-page " name"
+Open this page: overview, radio, sim, data, gnss, terminal, commands, device, setup, settings.
+.TP
+.BI \-\-theme " name"
+Use this Omarchy theme for this run instead of the active one.
+.TP
+.BI \-\-size " WxH"
+Initial window size.
+.TP
+.BI \-\-screenshot " file"
+Render the window, save it as an image and exit. Combine with
+.B QT_QPA_PLATFORM=offscreen
+for headless rendering.
+.TP
+.BI \-\-screenshot\-delay " ms"
+Delay before the screenshot (default 4000).
+.SH KEYS
+.TP
+.B Ctrl+1 ... Ctrl+0
+Switch pages.
+.TP
+.B Ctrl+R
+Refresh all values.
+.TP
+.B Ctrl+Shift+P
+Toggle redaction mode (masks identifiers, cells, IP addresses and position).
+.TP
+.B Ctrl+Q
+Quit.
+.SH FILES
+.TP
+.I ~/.config/qmodem/qmodem.ini
+Settings, including quick commands.
+.TP
+.I ~/.config/qmodem/commands.json
+Additional or overriding command library entries.
+.TP
+.I ~/.config/qmodem/theme.toml
+Colour overrides (colors.toml keys).
+.TP
+.I ~/.local/state/qmodem/
+Terminal history and exports, GNSS tracks, open logical channel marker.
+.TP
+.I ~/.cache/qmodem/tiles/
+Map tile cache.
+.TP
+.I /usr/lib/qmodem/qmodem-setup
+Privileged setup helper used through pkexec.
+.SH SEE ALSO
+.BR qmodemctl (1),
+.BR ModemManager (8),
+.BR NetworkManager (8),
+.BR gpsd (8)
+.PP
+Full documentation:
+.I /usr/share/doc/qmodem/USER-GUIDE.md

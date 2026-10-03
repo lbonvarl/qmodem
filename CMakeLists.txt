@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Modem workbench for Quectel EC25 on Linux"
     LANGUAGES CXX)
 
@@ -33,3 +33,6 @@ include(GNUInstallDirs)
 install(FILES packaging/qmodem.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmodem)
 install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
+install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/AT-COMMANDS.md docs/DESIGN.md
+        DESTINATION ${CMAKE_INSTALL_DOCDIR})

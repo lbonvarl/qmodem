@@ -1,4 +1,4 @@
-# qmodem: plan
+# qmodem: design and plan
 
 A standalone graphical modem workbench for Quectel (and later other Qualcomm-based)
 cellular modules on Linux. It takes its ideas from Quectel QNavigator and is built to
@@ -19,8 +19,8 @@ look and feel like part of Omarchy.
 | Command library | **JSON** (`data/commands.json`) instead of TOML: Qt parses it natively and users can extend it with `~/.config/qmodem/commands.json` |
 | Tests | QtTest suites plus a PTY simulator (`qmodem-sim`), with an end-to-end session test that runs against it |
 
-Implementation status: the core library, all ten pages, CLI, simulator, tests and packaging
-are in place (v0.1.0). The sections below are the original design and still hold except where
+Implementation status: released as **v1.0.0** (2026-10-03). The user guide and developer guide
+describe the shipped behaviour. The sections below are the original design and still hold except where
 this table says otherwise.
 
 ---
