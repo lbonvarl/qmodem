@@ -47,7 +47,7 @@ Rectangle {
         Item_ {
             glyph: Icons.radio
             text: {
-                const act = strip.net.cops ? strip.net.cops.actText : undefined
+                const act = App.modem.capabilities.gnssInBand ? strip.srv.rat : strip.net.cops ? strip.net.cops.actText : undefined
                 const band = strip.srv.band !== undefined ? " B" + strip.srv.band : ""
                 return Fmt.dash(act) + band
             }
@@ -71,7 +71,8 @@ Rectangle {
         Sep {}
         Item_ {
             glyph: Icons.data
-            text: App.nm.connected ? (App.nm.ip4.length ? App.redact("ip", App.nm.ip4[0]) : qsTr("connected"))
+            text: App.modem.capabilities.hostData === false ? qsTr("module data")
+                 : App.nm.connected ? (App.nm.ip4.length ? App.redact("ip", App.nm.ip4[0]) : qsTr("connected"))
                                    : App.systemIntegration ? Fmt.dash(App.nm.deviceState) : qsTr("no NM")
             tone: App.nm.connected ? Theme.green : Theme.foreground
             muted: !App.nm.connected
@@ -79,7 +80,7 @@ Rectangle {
         Sep {}
         Item_ {
             glyph: Icons.gnss
-            text: strip.fix.hasFix ? strip.fix.fixText + " · " + strip.fix.satsUsed + " sats"
+            text: strip.fix.hasFix ? strip.fix.fixText + (strip.fix.satsUsed !== undefined ? " · " + strip.fix.satsUsed + " sats" : "")
                                    : App.gnss.receiving ? qsTr("no fix · %1 in view").arg(App.gnss.satellitesInView) : qsTr("GNSS idle")
             tone: strip.fix.hasFix ? Theme.green : Theme.foreground
             muted: !App.gnss.receiving

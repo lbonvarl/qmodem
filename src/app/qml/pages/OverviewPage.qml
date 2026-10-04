@@ -48,7 +48,7 @@ Page {
                 Layout.fillWidth: true
                 Label { text: "RSRQ"; dim: true }
                 Label { text: Fmt.dash(page.sig.rsrq) + " dB"; color: Theme.quality(page.sig.rsrqQuality || 0) }
-                Label { text: "SINR"; dim: true }
+                Label { text: App.modem.capabilities.signalRatioLabel || "SINR"; dim: true }
                 Label { text: Fmt.num(page.sig.sinr, 1) + " dB"; color: Theme.quality(page.sig.sinrQuality || 0) }
                 Label { text: "RSSI"; dim: true }
                 Label { text: Fmt.dash(page.sig.rssi) + " dBm"; color: Theme.quality(page.sig.rssiQuality || 0) }

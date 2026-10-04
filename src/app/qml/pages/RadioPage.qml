@@ -43,7 +43,7 @@ Page {
         Field { label: qsTr("TAC"); value: page.srv.tacHex !== undefined ? App.redact("cell", page.srv.tacHex + " (" + page.srv.tac + ")") : undefined }
         Field { label: qsTr("RSRP"); value: page.srv.rsrp; unit: "dBm"; valueColor: Theme.quality(page.sig.rsrpQuality || 0) }
         Field { label: qsTr("RSRQ"); value: page.srv.rsrq; unit: "dB"; valueColor: Theme.quality(page.sig.rsrqQuality || 0) }
-        Field { label: qsTr("SINR"); value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
+        Field { label: page.caps.signalRatioLabel || "SINR"; value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
         Field { label: qsTr("RSSI"); value: page.srv.rssi; unit: "dBm" }
         Field { label: qsTr("RSRP diversity"); value: page.sig.rsrpRxD; unit: "dBm"; visible: page.sig.rsrpRxD !== undefined }
         Field { label: qsTr("Srxlev"); value: page.srv.srxlev }
@@ -116,7 +116,7 @@ Page {
         }
         Chart {
             windowSeconds: page.chartWindow; paused: historyCard.chartsPaused
-            name: "SINR"; series: App.modem.sinrSeries; tone: Theme.green; lo: -10; hi: 30
+            name: page.caps.signalRatioLabel || "SINR"; series: App.modem.sinrSeries; tone: Theme.green; lo: -10; hi: 30
             bands: [{ from: -10, to: 0, color: Theme.alpha(Theme.red, 0.05) }, { from: 20, to: 30, color: Theme.alpha(Theme.green, 0.05) }]
         }
         Chart {
@@ -160,7 +160,7 @@ Page {
         title: qsTr("LTE bands")
         glyph: Icons.sliders
         subtitle: qsTr("mask %1").arg(Fmt.dash(page.bandCfg.lteMask))
-        visible: page.caps.bandEditor === "mask"
+        visible: page.caps.bandEditor === "mask" || page.caps.bandEditor === "binary"
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
 
@@ -188,7 +188,12 @@ Page {
                 }
             }
         }
-        Field { label: qsTr("2G/3G bands"); value: page.bandCfg.gwBands ? page.bandCfg.gwBands.join(", ") : undefined; wrap: true }
+        Field { visible: page.caps.bandEditor === "mask"; label: qsTr("2G/3G bands"); value: page.bandCfg.gwBands ? page.bandCfg.gwBands.join(", ") : undefined; wrap: true }
+        Label {
+            visible: page.caps.bandEditor === "binary"
+            text: qsTr("Changes briefly take LTE offline. Permanent board band limits are preserved; Revert restores the previous allowed bands.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
         RowLayout {
             spacing: 6
             QButton {
@@ -257,6 +262,36 @@ Page {
                 text: qsTr("Revert")
                 onClicked: Ui.guarded(qsTr("Revert bands"), qsTr("Restore the band preset from before the last change?"), "W", () => App.modem.revertBands())
             }
+        }
+    }
+
+    Card {
+        title: qsTr("IoT power saving")
+        glyph: Icons.power
+        visible: !!page.caps.iotPower
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Field { label: qsTr("PSM requested"); value: page.cfg.psm ? (page.cfg.psm.mode === 1 ? qsTr("enabled") : qsTr("disabled")) : undefined }
+        Field { label: qsTr("Network active time"); value: App.modem.network.activeTimeSeconds >= 0 ? Fmt.duration(App.modem.network.activeTimeSeconds) : undefined }
+        Field { label: qsTr("Network TAU"); value: App.modem.network.tauSeconds >= 0 ? Fmt.duration(App.modem.network.tauSeconds) : undefined }
+        Field { label: qsTr("Network eDRX"); value: App.modem.network.edrxDynamic; wrap: true }
+        Label { text: qsTr("PSM and eDRX requests are negotiated with the network. They also give GNSS time to run alongside LTE."); dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true
+            Label { text: qsTr("TAU / active (binary)"); dim: true }
+            QField { id: psmTau; text: page.cfg.psm && page.cfg.psm.tauBits ? page.cfg.psm.tauBits : "00100001"; Layout.fillWidth: true }
+            QField { id: psmActive; text: page.cfg.psm && page.cfg.psm.activeBits ? page.cfg.psm.activeBits : "00000101"; Layout.fillWidth: true }
+        }
+        RowLayout {
+            QButton { text: qsTr("Request PSM"); enabled: App.modem.ready; onClicked: App.modem.setPowerSaving(true, psmTau.text, psmActive.text) }
+            QButton { text: qsTr("Disable PSM"); enabled: App.modem.ready; onClicked: App.modem.setPowerSaving(false, psmTau.text, psmActive.text) }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            QCombo { id: edrxRat; items: [{ value: 4, label: "LTE-M" }, { value: 5, label: "NB-IoT" }]; selectedValue: 4 }
+            QField { id: edrxBits; text: "0010"; placeholderText: qsTr("4 binary digits"); Layout.fillWidth: true }
+            QButton { text: qsTr("Request eDRX"); enabled: App.modem.ready; onClicked: App.modem.setEdrx(true, edrxRat.currentValue, edrxBits.text) }
+            QButton { text: qsTr("Disable"); enabled: App.modem.ready; onClicked: App.modem.setEdrx(false, edrxRat.currentValue, edrxBits.text) }
         }
     }
 

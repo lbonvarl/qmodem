@@ -2,6 +2,30 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.2.0] — 2026-10-04
+
+### Added
+- Nordic nRF9151 / Thingy:91 X profile and driver: CDC ACM discovery, cellular/SIM/eUICC
+  status, LTE-M/NB-IoT preferences, runtime bands with board limits and failure recovery,
+  PSM/eDRX, contexts, connectivity statistics, temperature and voltage.
+- Legacy SLM and Serial Modem capability probes, GNSS on the shared AT port (both command
+  dialects), TTFF/map/GPX, ping/DNS, 89 Nordic library entries, simulator variants and firmware
+  setup guidance. USB discovery and native read-only telemetry checked on the connected
+  Thingy:91 X; writes and application extensions tested with simulators.
+- Reproducible Thingy:91 X Serial Modem 1.0.1 GNSS/CMUX/PPP configuration and USB update
+  instructions. Board updated to modem firmware 2.0.4; CMUX AT transport and GNSS
+  start/status/stop validated on hardware, with no position fix in the brief test.
+
+### Fixed
+- AT parsing of Nordic `%`/`#` prefixes, CRLF termination for legacy SLM, ATI/ATE0 fallback,
+  and asynchronous results arriving before OK with the same prefix as the command.
+- Queue cancellation callbacks could invalidate the pending queue during shutdown.
+- Session tests shared Qt's test settings path when running in parallel.
+
+### Tests
+- Nordic parser/driver/session/CLI coverage, radio restoration after failed writes, shared-port
+  GNSS routing and reentrant queue cancellation; EC25/WP76 regressions retained.
+
 ## [1.1.1] — 2026-10-03
 
 ### Fixed

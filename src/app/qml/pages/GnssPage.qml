@@ -39,6 +39,18 @@ Page {
     })
 
     Card {
+        title: qsTr("Nordic GNSS firmware")
+        visible: !!App.modem.capabilities.gnssInBand
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Label {
+            text: page.kind.length ? qsTr("Serial modem firmware sends fixes on the shared AT port. Sky view and NMEA recording are available when firmware also outputs NMEA sentences. LTE and GNSS share the radio; request PSM/eDRX on the Radio page for concurrent operation.")
+                                  : qsTr("GNSS control needs Serial LTE Modem (#XGPS) or Serial Modem (#XGNSS) firmware. AT Client exposes cellular commands; factory firmware may manage GNSS itself.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+    }
+
+    Card {
         title: qsTr("Map")
         glyph: Icons.map
         Layout.fillWidth: true
@@ -88,13 +100,13 @@ Page {
             label: qsTr("DMS")
             value: page.fix.lat !== undefined ? App.redact("location", Fmt.dms(page.fix.lat, true) + "  " + Fmt.dms(page.fix.lon, false)) : undefined
         }
-        Field { label: qsTr("Altitude (MSL)"); value: page.fix.hasFix ? Fmt.num(page.fix.alt, 1) : undefined; unit: "m" }
+        Field { label: page.fix.altitudeReference ? qsTr("Altitude (ellipsoid)") : qsTr("Altitude (MSL)"); value: page.fix.hasFix ? Fmt.num(page.fix.alt, 1) : undefined; unit: "m" }
         Field { label: qsTr("Geoid separation"); value: page.fix.hasFix ? Fmt.num(page.fix.geoidSep, 1) : undefined; unit: "m" }
         Field { label: qsTr("Speed"); value: page.fix.hasFix ? Fmt.num(page.fix.speedKmh, 1) : undefined; unit: "km/h" }
         Field { label: qsTr("Course"); value: page.fix.hasFix ? Fmt.num(page.fix.course, 1) : undefined; unit: "°" }
         Field { label: qsTr("HDOP / VDOP / PDOP"); value: Fmt.num(page.fix.hdop, 1) + " / " + Fmt.num(page.fix.vdop, 1) + " / " + Fmt.num(page.fix.pdop, 1) }
         Field { label: qsTr("Accuracy (est.)"); value: page.fix.accuracyM !== undefined ? "±" + Fmt.num(page.fix.accuracyM, 1) : undefined; unit: "m" }
-        Field { label: qsTr("Satellites"); value: App.gnss.satellitesUsed + " used · " + App.gnss.satellitesInView + " in view" }
+        Field { label: qsTr("Satellites"); value: App.modem.capabilities.gnssInBand && !App.gnss.sentences ? undefined : App.gnss.satellitesUsed + " used · " + App.gnss.satellitesInView + " in view" }
         Field { label: qsTr("UTC"); value: page.fix.utc }
         Field { label: qsTr("Source"); value: App.gnss.sourceDetail + (App.gnss.receiving ? "" : qsTr(" (no data)")) }
         Field { label: qsTr("Sentences"); value: App.gnss.sentences }
@@ -225,8 +237,8 @@ Page {
                 checked: page.engine.on === true
                 enabled: App.modem.ready
                 onToggled: (on) => Ui.guarded(on ? qsTr("Start GNSS") : qsTr("Stop GNSS"),
-                                              on ? qsTr("Start the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSTRACK" : "AT+QGPS=1")
-                                                 : qsTr("Stop the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSEND" : "AT+QGPSEND"),
+                                              on ? qsTr("Start the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSTRACK" : page.kind === "nordic-slm" ? page.engine.command : "AT+QGPS=1")
+                                                 : qsTr("Stop the GNSS engine (%1)?").arg(page.kind === "sierra" ? "AT!GPSEND" : page.kind === "nordic-slm" ? page.engine.command + "=0" : "AT+QGPSEND"),
                                               "W", () => App.modem.setGnssEnabled(on))
             }
         }
@@ -266,6 +278,7 @@ Page {
             spacing: 6
             QButton {
                 text: qsTr("Cold start")
+                visible: page.kind !== "nordic-slm" || !!App.modem.capabilities.gnssColdStart
                 glyph: Icons.refresh
                 busy: App.modem.busyActions.indexOf("coldstart") >= 0
                 enabled: App.modem.ready
@@ -287,7 +300,7 @@ Page {
             }
         }
         QButton {
-            text: qsTr("Reconnect NMEA source")
+            text: App.modem.capabilities.gnssInBand ? qsTr("Reset GNSS view") : qsTr("Reconnect NMEA source")
             compact: true
             onClicked: App.gnss.restart()
         }

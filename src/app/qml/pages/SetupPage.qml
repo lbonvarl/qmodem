@@ -18,6 +18,14 @@ Page {
     readonly property string nmeaName: ports.nmea ? ports.nmea.replace("/dev/", "") : "ttyUSB1"
     readonly property bool ruleCovers: !ports.vendorId || (App.system.portRuleInstalled && App.system.portRuleCovers(ports.vendorId, ports.productId))
     readonly property string knownIds: App.modemProfiles.filter(p => p.usb && p.usb.length).map(p => p.vendor + " " + p.name + " " + p.usb.join("/")).join(", ")
+    readonly property bool hostData: App.modem.capabilities.hostData !== false
+
+    Card {
+        title: qsTr("Thingy:91 X firmware")
+        visible: !!App.modem.capabilities.firmwareHint
+        Layout.fillWidth: true
+        Label { text: App.modem.capabilities.firmwareHint || ""; dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    }
 
     component Check: Rectangle {
         id: check
@@ -78,9 +86,9 @@ Page {
     Check {
         title: qsTr("Serial port access (uucp group)")
         status: App.system.inUucpGroup ? 0 : App.system.uucpPending ? 1 : 2
-        detail: App.system.inUucpGroup ? qsTr("%1 is in uucp; ttyUSB* ports are accessible.").arg(App.system.user)
+        detail: App.system.inUucpGroup ? qsTr("%1 is in uucp; serial ports are accessible.").arg(App.system.user)
               : App.system.uucpPending ? qsTr("You were added to uucp but this session predates it. Log out and back in.")
-              : qsTr("The ttyUSB ports are root:uucp 0660. Add %1 to uucp, then log out and back in.").arg(App.system.user)
+              : qsTr("Serial ports require uucp access. Add %1 to uucp, then log out and back in.").arg(App.system.user)
         fixText: App.system.uucpPending ? "" : qsTr("Add me to uucp")
         fixAction: "add-uucp"
         manual: App.system.manualCommand("add-uucp")
@@ -88,6 +96,7 @@ Page {
     }
     Check {
         title: qsTr("ModemManager running")
+        visible: page.hostData
         status: !App.systemIntegration ? 3 : App.mm.running ? 0 : App.mm.installed ? 1 : 2
         detail: !App.systemIntegration ? qsTr("Integration disabled (--no-system).")
               : App.mm.running ? qsTr("ModemManager runs the data call for NetworkManager (state: %1).").arg(App.mm.state || "?")
@@ -99,24 +108,29 @@ Page {
         onFix: App.system.runHelper("enable-mm")
     }
     Check {
-        title: qsTr("Port rule: ModemManager leaves the AT and NMEA ports to qmodem")
-        status: App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
-        detail: !App.system.portRuleInstalled ? qsTr("Without it ModemManager grabs %1/%2 and AT traffic would interleave. The rule leaves the QMI port to ModemManager for the data call.").arg(page.nmeaName).arg(page.atName)
+        title: page.hostData ? qsTr("Port rule: ModemManager leaves the AT and NMEA ports to qmodem") : qsTr("Port rule: ModemManager ignores the Thingy UART bridge")
+        status: !page.ports.vendorId ? 3 : App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
+        detail: !page.ports.vendorId ? qsTr("Using a port override; USB rule coverage cannot be checked.")
+              : !App.system.portRuleInstalled ? (page.hostData
+                  ? qsTr("Without it ModemManager grabs %1/%2 and AT traffic would interleave. The rule leaves the QMI port to ModemManager for the data call.").arg(page.nmeaName).arg(page.atName)
+                  : qsTr("Ignore the main UART and binary modem trace interfaces so probes do not interfere with the firmware."))
               : !page.ruleCovers ? qsTr("78-qmodem.rules is installed but does not list this modem (%1:%2). Reinstall it to update.").arg(page.ports.vendorId).arg(page.ports.productId)
-              : qsTr("78-qmodem.rules is installed: %1 (NMEA) and %2 (AT) are ignored by ModemManager.").arg(page.nmeaName).arg(page.atName)
-        fixText: App.system.portRuleInstalled ? qsTr("Update rule") : qsTr("Install rule")
+              : page.hostData ? qsTr("78-qmodem.rules is installed: %1 (NMEA) and %2 (AT) are ignored by ModemManager.").arg(page.nmeaName).arg(page.atName)
+              : qsTr("78-qmodem.rules is installed: the main UART and binary modem trace ports are ignored by ModemManager.")
+        fixText: !page.ports.vendorId ? "" : App.system.portRuleInstalled ? qsTr("Update rule") : qsTr("Install rule")
         fixAction: "install-rule"
-        manual: App.system.manualCommand("install-rule")
+        manual: page.ports.vendorId ? App.system.manualCommand("install-rule") : ""
         onFix: App.system.runHelper("install-rule")
     }
     Check {
         title: qsTr("No port conflict")
         status: !App.systemIntegration || !App.mm.running ? 3 : App.mm.conflicts.length ? 2 : 0
         detail: App.mm.conflicts.length ? qsTr("ModemManager still uses: %1. Install the rule (above) — it restarts ModemManager.").arg(App.mm.conflicts.join(", "))
-              : App.mm.running ? qsTr("ModemManager does not use %1 or the NMEA port.").arg(page.atName) : qsTr("ModemManager not running.")
+              : App.mm.running ? qsTr("ModemManager does not use %1.").arg(page.atName) : qsTr("ModemManager not running.")
     }
     Check {
         title: qsTr("NetworkManager and mobile radio")
+        visible: page.hostData
         status: !App.systemIntegration ? 3 : !App.nm.available ? 2 : App.nm.wwanEnabled ? 0 : 1
         detail: !App.nm.available ? qsTr("NetworkManager is not running.")
               : App.nm.wwanEnabled ? qsTr("WWAN radio enabled%1.").arg(App.nm.device.length ? qsTr(", modem device %1").arg(App.nm.device) : qsTr(", waiting for ModemManager to expose the modem"))
@@ -126,6 +140,7 @@ Page {
     }
     Check {
         title: qsTr("Data profile")
+        visible: page.hostData
         status: !App.systemIntegration ? 3 : App.nm.profiles.length ? 0 : 1
         detail: App.nm.profiles.length ? qsTr("%1 gsm profile(s): %2").arg(App.nm.profiles.length).arg(App.nm.profiles.map(p => p.name + " (" + (p.apn || "?") + ")").join(", "))
                                       : qsTr("No NetworkManager gsm profile yet. Create one on the Data page.")
@@ -142,7 +157,8 @@ Page {
     Check {
         title: qsTr("GNSS data")
         status: App.gnss.receiving ? 0 : 1
-        detail: App.gnss.receiving ? qsTr("Receiving NMEA from %1.").arg(App.gnss.sourceDetail)
+        detail: App.gnss.receiving ? qsTr("Receiving GNSS data from %1.").arg(App.gnss.sourceDetail)
+              : App.modem.capabilities.gnssInBand ? qsTr("GNSS uses the main AT port with SLM or Serial Modem firmware. The other CDC port is a binary trace stream.")
               : qsTr("No NMEA yet (%1). Start the engine on the GNSS page.").arg(App.gnss.sourceDetail || qsTr("no source"))
         fixText: App.gnss.receiving ? "" : qsTr("Open GNSS")
         onFix: Ui.go("gnss")

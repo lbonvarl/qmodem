@@ -95,6 +95,7 @@ signals:
     void queueLengthChanged();
     void activityChanged();
     void urc(const QString &line);
+    void nmeaSentence(const QString &line); // in-band NMEA, never part of an AT answer
     void lineSent(const QString &command, const QString &tag);
     void lineReceived(const QString &line);
     void commandFinished(const AtResult &result);

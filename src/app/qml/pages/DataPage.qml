@@ -6,7 +6,7 @@ import Qmodem.Core
 Page {
     id: page
     title: qsTr("Data")
-    subtitle: qsTr("Connection through NetworkManager + ModemManager, module contexts and diagnostics")
+    subtitle: page.hostData ? qsTr("Connection through NetworkManager + ModemManager, module contexts and diagnostics") : qsTr("Module contexts, connectivity statistics and diagnostics")
     headerActions: [
         QButton { text: qsTr("Refresh"); glyph: Icons.refresh; onClicked: { App.nm.refresh(); App.mm.refresh(); App.modem.refresh("packet") } }
     ]
@@ -17,6 +17,8 @@ Page {
         return null
     }
     readonly property var diag: App.modem.diagnostics
+    readonly property bool hostData: App.modem.capabilities.hostData !== false
+    readonly property int moduleCid: App.modem.capabilities.cidMinimum === 0 ? 0 : 1
 
     function loadEditor(p) {
         editUuid = p ? p.uuid : ""
@@ -45,7 +47,19 @@ Page {
     }
 
     Card {
+        title: qsTr("Nordic module data")
+        visible: !page.hostData
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Label {
+            text: qsTr("Thingy:91 X has no USB QMI/MBIM network interface. Its cellular connection runs on the device. Configure CID 0 below; Serial LTE Modem adds ping, DNS, sockets, HTTP, MQTT, TCP/UDP and optional PPP commands in the library.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+    }
+
+    Card {
         title: qsTr("Connection")
+        visible: page.hostData
         glyph: Icons.link
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
@@ -143,6 +157,7 @@ Page {
 
     Card {
         title: qsTr("Profiles")
+        visible: page.hostData
         glyph: Icons.list
         subtitle: qsTr("NetworkManager gsm connections")
         Layout.fillWidth: true
@@ -252,6 +267,7 @@ Page {
 
     Card {
         title: qsTr("Traffic")
+        visible: page.hostData
         glyph: Icons.bars
         subtitle: App.net.interfaceName
         Layout.fillWidth: true
@@ -292,6 +308,20 @@ Page {
     }
 
     Card {
+        title: qsTr("Connectivity statistics")
+        visible: !!App.modem.capabilities.connectivityStats
+        Layout.fillWidth: true
+        Field { label: qsTr("Module totals"); value: App.modem.packet.counters ? "↑ " + Fmt.bytes(App.modem.packet.counters.sent) + "   ↓ " + Fmt.bytes(App.modem.packet.counters.received) : undefined }
+        Field { label: qsTr("SMS sent / received"); value: App.modem.packet.counters ? Fmt.dash(App.modem.packet.counters.smsSent) + " / " + Fmt.dash(App.modem.packet.counters.smsReceived) : undefined }
+        Field { label: qsTr("Packet max / average"); value: App.modem.packet.counters ? Fmt.bytes(App.modem.packet.counters.packetMax) + " / " + Fmt.bytes(App.modem.packet.counters.packetAverage) : undefined }
+        Label { text: qsTr("Totals cover the modem's collection period. Enable collection to measure device traffic."); dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        RowLayout {
+            QButton { text: qsTr("Start collection"); enabled: App.modem.ready; onClicked: Ui.guarded(qsTr("Connectivity statistics"), qsTr("Start collecting modem connectivity statistics?"), "W", () => App.modem.setConnectivityStatistics(true)) }
+            QButton { text: qsTr("Stop collection"); enabled: App.modem.ready; onClicked: Ui.guarded(qsTr("Connectivity statistics"), qsTr("Stop collecting modem connectivity statistics?"), "W", () => App.modem.setConnectivityStatistics(false)) }
+        }
+    }
+
+    Card {
         title: qsTr("Module contexts")
         glyph: Icons.server
         Layout.fillWidth: true
@@ -315,7 +345,8 @@ Page {
             value: App.modem.packet.qicsgp ? App.modem.packet.qicsgp.typeText + " · " + App.modem.packet.qicsgp.apn + " · " + App.modem.packet.qicsgp.authText : undefined
         }
         Label {
-            text: qsTr("The data link itself is set up by NetworkManager. Changing a context here only edits the module's stored PDP definition.")
+            text: page.hostData ? qsTr("The data link itself is set up by NetworkManager. Changing a context here only edits the module's stored PDP definition.")
+                                : qsTr("CID 0 is Nordic's default PDN. Set the APN while LTE is offline, then enable radio on the Device page. Additional contexts can be controlled from the terminal.")
             dim: true
             font.pixelSize: Theme.caption
             wrapMode: Text.WordWrap
@@ -331,11 +362,16 @@ Page {
                 selectedValue: "IPV4V6"
             }
             QButton {
-                text: qsTr("Define CID 1")
+                text: qsTr("Define CID %1").arg(page.moduleCid)
                 enabled: App.modem.ready && ctxApn.text.length > 0
-                onClicked: Ui.guarded(qsTr("Define PDP context"), qsTr("Set context 1 to %1 / %2?").arg(ctxType.currentValue).arg(ctxApn.text),
-                                      "W", () => App.modem.defineContext(1, ctxType.currentValue, ctxApn.text))
+                onClicked: Ui.guarded(qsTr("Define PDP context"), qsTr("Set context %1 to %2 / %3?").arg(page.moduleCid).arg(ctxType.currentValue).arg(ctxApn.text),
+                                      "W", () => App.modem.defineContext(page.moduleCid, ctxType.currentValue, ctxApn.text))
             }
+        }
+        RowLayout {
+            visible: !!App.modem.capabilities.contextActivation
+            QButton { text: qsTr("Activate CID 0"); enabled: App.modem.ready; onClicked: App.modem.activateContext(0, true) }
+            QButton { text: qsTr("Deactivate CID 0"); enabled: App.modem.ready; onClicked: App.modem.activateContext(0, false) }
         }
     }
 
@@ -376,7 +412,8 @@ Page {
                 Label {
                     required property var modelData
                     required property int index
-                    text: qsTr("reply %1 from %2: %3 ms, ttl %4").arg(index + 1).arg(modelData.ip).arg(modelData.timeMs).arg(modelData.ttl)
+                    text: qsTr("reply %1 from %2: %3 ms").arg(index + 1).arg(modelData.ip).arg(modelData.timeMs)
+                          + (modelData.ttl !== undefined ? qsTr(", ttl %1").arg(modelData.ttl) : "")
                     font.pixelSize: Theme.bodySmall
                     color: modelData.result === 0 ? Theme.foreground : Theme.red
                 }
@@ -405,7 +442,8 @@ Page {
         }
         Label {
             visible: page.diag.dns !== undefined
-            text: page.diag.dns ? (page.diag.dns.ok ? page.diag.dns.addresses.join("  ") + "  (ttl " + page.diag.dns.ttl + " s)" : Fmt.dash(page.diag.dns.errorText)) : ""
+            text: page.diag.dns ? (page.diag.dns.ok ? page.diag.dns.addresses.join("  ")
+                  + (page.diag.dns.ttl !== undefined ? "  (ttl " + page.diag.dns.ttl + " s)" : "") : Fmt.dash(page.diag.dns.errorText)) : ""
             color: page.diag.dns && page.diag.dns.ok ? Theme.green : Theme.red
             font.pixelSize: Theme.bodySmall
             wrapMode: Text.WrapAnywhere

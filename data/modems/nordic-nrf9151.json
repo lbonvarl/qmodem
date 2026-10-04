@@ -1,0 +1,16 @@
+{
+  "id": "nordic-nrf9151",
+  "driver": "nordic-nrf91",
+  "vendor": "Nordic Semiconductor",
+  "name": "nRF9151 / Thingy:91 X",
+  "usb": [ { "vid": "1915", "pid": "910a" } ],
+  "modelPattern": "\\bnRF9151\\b",
+  "ports": { "at": 1, "dm": 4 },
+  "library": [ "3gpp", "nordic", "nordic-slm" ],
+  "quickCommands": [ "AT+CGMM", "AT+CGMR", "AT%XMONITOR", "AT+CESQ", "AT+CEREG?", "AT+COPS?", "AT%XSYSTEMMODE?", "AT%XBANDLOCK?", "AT+CPIN?", "AT%XICCID", "AT+CGDCONT?", "AT+CGPADDR", "AT+CPSMS?", "AT+CEDRXRDP", "AT%XTEMP?", "AT%XVBAT" ],
+  "settings": {
+    "lteBands": [ 1, 2, 3, 4, 5, 8, 12, 13, 17, 18, 19, 20, 25, 26, 28, 65, 66, 85 ],
+    "firmwareHint": "The main CDC port must expose an AT interface; qmodem sends CRLF. GNSS, ping and DNS need Serial LTE Modem or Serial Modem firmware with those features enabled. The second CDC port carries binary modem traces, not NMEA.",
+    "hostData": false
+  }
+}

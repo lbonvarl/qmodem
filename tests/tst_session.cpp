@@ -22,7 +22,8 @@ private slots:
         QVERIFY(home.isValid());
         qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toLocal8Bit());
         qputenv("XDG_STATE_HOME", home.filePath(QStringLiteral("state")).toLocal8Bit());
-        QStandardPaths::setTestModeEnabled(true);
+        QStandardPaths::setTestModeEnabled(false);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.filePath(QStringLiteral("config")));
 
         sim.setProgram(QStringLiteral(QMODEM_SIM_PATH));
         sim.setArguments({ QStringLiteral("--fix-delay"), QStringLiteral("1") });

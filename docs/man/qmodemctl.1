@@ -1,4 +1,4 @@
-.TH QMODEMCTL 1 "2026-10-03" "qmodem 1.1.1" "User Commands"
+.TH QMODEMCTL 1 "2026-10-04" "qmodem 1.2.0" "User Commands"
 .SH NAME
 qmodemctl \- command-line access to the modem (JSON output)
 .SH SYNOPSIS
@@ -13,7 +13,7 @@ qmodemctl \- command-line access to the modem (JSON output)
 .RI [ arguments ]
 .SH DESCRIPTION
 .B qmodemctl
-queries and controls the modem (Quectel EC25, Sierra Wireless WP76xx or a generic 3GPP
+queries and controls the modem (Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151 or a generic 3GPP
 modem) for scripts and bar widgets. Except for
 .BR at ,
 output is JSON on standard output; errors go to standard error and set a non-zero exit status.
@@ -82,3 +82,10 @@ qmodemctl connect "Omarchy Cellular"
 .BR qmodem (1),
 .BR nmcli (1),
 .BR mmcli (1)
+
+.SH NORDIC THINGY:91 X
+The main CDC UART requires an application exposing AT commands; qmodem sends CRLF.
+Factory firmware may expose fewer commands. The second CDC UART is a binary trace port, not NMEA.
+Serial LTE Modem and Serial Modem provide GNSS over the AT port. There is no USB QMI/MBIM
+host data interface; NetworkManager commands do not configure the module's PDP contexts.
+See NORDIC.md in the installed documentation for setup and validation status.

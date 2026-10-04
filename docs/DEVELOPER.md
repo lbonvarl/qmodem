@@ -9,17 +9,18 @@ The original design and its decisions are in [DESIGN.md](DESIGN.md).
 qmodem/
 ├── CMakeLists.txt            top level: Qt 6.5+, C++20, subdirectories, install rules
 ├── data/
-│   ├── commands.json         command library (145 entries, 11 macros), embedded as :/qmodem/commands.json
-│   ├── modems/*.json         modem profiles (EC25, WP76xx, generic), embedded as :/qmodem/modems
+│   ├── commands.json         command library (234 entries, 16 macros), embedded as :/qmodem/commands.json
+│   ├── modems/*.json         modem profiles (EC25, WP76xx, nRF9151, generic), embedded as :/qmodem/modems
 │   └── themes/*.toml         fallback palettes when no Omarchy theme is found
 ├── src/core/                 libqmodem: QtCore/Network/DBus only, no GUI
 │   ├── at/                   AtEngine, AtParse (field tokenizer), ErrorCodes (CME/CMS/SW)
 │   ├── controller/           ModemController (session, polling, actions), GnssController
 │   ├── device/               Discovery (sysfs → profile → port roles)
 │   ├── modems/               ModemProfile (registry), ModemDriver (+ ModemState, Common3gpp),
-│   │                         QuectelEc25Driver, SierraWp76Driver, GenericDriver
+│   │                         QuectelEc25Driver, SierraWp76Driver, NordicNrf91Driver, GenericDriver
 │   ├── ec25/                 Ec25Parsers (3GPP + Quectel, pure functions), Ec25Tables (EARFCN, bands, codes)
 │   ├── sierra/               SierraParsers (!GSTATUS, !LTEINFO, !BAND, !SELRAT, !GPS*, …)
+│   ├── nordic/               NordicParsers (%XMONITOR, %NCELLMEAS, bands, power, SLM/SM GNSS)
 │   ├── gnss/                 NmeaDecoder
 │   ├── library/              CommandLibrary (JSON, risk classification, build, completion)
 │   ├── serial/               SerialPort (raw termios + QSocketNotifier)
@@ -64,7 +65,7 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
   ordering. A 15 ms gap separates commands.
 - **Completion:** final result codes (`OK`, `ERROR`, `+CME/+CMS ERROR`, `NO CARRIER`, `CONNECT`).
   A request can also set `urcPrefix` + `urcDone`: it then completes when the predicate accepts
-  the URC lines collected after `OK` (`+QPING`, `+QIURC "dnsgip"`, `+QNTP`).
+  the URC lines collected before/after `OK` (completion waits for `OK`) (`+QPING`, `+QIURC "dnsgip"`, `+QNTP`).
 - **URC routing:** a line is a URC when its prefix is a known URC prefix *and* differs from the
   prefix of the command in flight (`AT+CEREG?` owns `+CEREG`). Echo of the command is ignored.
 - **Timeouts:** per request. After a timeout the next command is preceded by a bare `AT` to
@@ -85,9 +86,9 @@ Supporting several modems rests on two pieces (user side: [MODEMS.md](MODEMS.md)
 - **`ModemDriver`** is code: one subclass per command set, created by
   `createModemDriver(profile)` from the profile's `driver` key.
   - `initCommands()`: sent after `ATE0`/`AT+CMEE=2` (Sierra: `AT!ENTERCND`).
-  - `steps(group)`: the `DriverStep`s (`command`, `apply(result, state)`, `timeoutMs`) of each
+  - `steps(group)`: the `DriverStep`s (`command`, `apply(result, state)`, `timeoutMs`, optional `urcPrefix`/`urcDone`) of each
     poll group: `identity`, `sim`, `config`, `fast`, `medium`, `packet`, `slow`, `gnss`.
-  - `capabilities(state)`: what the UI may offer (`bandEditor: "mask" | "presets"`,
+  - `capabilities(state)`: what the UI may offer (`bandEditor: "mask" | "binary" | "presets"`,
     `ratModes`, `cellLock`, `modulePing`, `gnss: "quectel" | "sierra"`, `rebootCommand`, …).
     It may depend on the state: the WP76 lists its own RAT modes.
   - `actionCommands(action, args, state)`: the commands for a named action, or none when
@@ -207,12 +208,12 @@ Edit `data/commands.json` (or `~/.config/qmodem/commands.json` locally):
   becomes the pattern, with `{param}` matching anything.
 - **`urc`:** for commands that finish on a later result. Also add a completion predicate in
   `ModemController::sendRaw` if the default (first URC line) isn't enough.
-- **`vendor`:** the command set (`3gpp`, `quectel`, `sierra`, `qualcomm`). Derived from the
-  prefix when absent (`AT!` Sierra, `AT$QC` Qualcomm, `AT+Q` Quectel, otherwise 3GPP). The
+- **`vendor`:** the command set (`3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm`). Derived from the
+  prefix when absent (`AT!` Sierra, `AT$QC` Qualcomm, `AT+Q` Quectel, `AT%` Nordic, `AT#` Nordic serial firmware, otherwise 3GPP). The
   Commands page shows the sets in the modem's profile `library`.
-- **`support`:** per modem profile id, `verified` or `unsupported`
+- **`support`:** per modem profile id, `verified`, `documented` (hardware validation pending), or `unsupported`
   (`{ "quectel-ec25": "verified", "sierra-wp76": "verified" }`). The v1.0 field `ec25` still loads.
-- **Other fields:** `timeoutMs`, `sensitive`, `notes`.
+- **Other fields:** `timeoutMs`, `sensitive`, `notes`, `firmware` (`slm`, `sm`, `serial` for Nordic dialect filtering).
 
 Macros take an optional `"modems": [ "<profile id>" ]`; the Terminal page shows the macros
 of the connected modem.
@@ -283,12 +284,13 @@ ctest --test-dir build --output-on-failure
 | `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, unknown device) on fake trees, udev rule vs profiles and helper |
 | `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
+| `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
 
-Tests don't touch your settings: `tst_session` runs QStandardPaths in test mode.
+Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.
 
 **Without hardware:** `qmodem-sim [--model wp76]` prints its PTYs. Run
 `qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
-`screenshots/`. Use `MODEL=wp76`, `PAGES="radio gnss"`, `DELAY=ms` and `OUT=dir` to narrow it down, and
+`screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm` or `MODEL=nrf9151-at`, `PAGES="radio gnss"`, `DELAY=ms` and `OUT=dir` to narrow it down, and
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
 rendering when available (the map tint needs it). CI forces the software renderer.
 

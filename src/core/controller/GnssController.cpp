@@ -88,6 +88,26 @@ void GnssController::setNmeaPort(const QString &path)
     restart();
 }
 
+void GnssController::setInBand(bool enabled)
+{
+    if (m_inBand == enabled) return;
+    m_inBand = enabled;
+    restart();
+}
+
+void GnssController::feedFix(const QVariantMap &fix)
+{
+    if (!m_inBand || !fix.value(QStringLiteral("hasFix")).toBool()) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_lastSentenceMs = now;
+    m_fix = fix;
+    if (!m_receiving) { m_receiving = true; emit sourceChanged(); }
+    if (m_waiting) { m_waiting = false; m_ttff = m_ttffClock.elapsed() / 1000.0; }
+    if (!m_hadFix) { m_hadFix = true; emit fixAcquired(m_ttff); }
+    appendTrackPoint(now);
+    emit updated();
+}
+
 void GnssController::setStartCommand(const QString &command)
 {
     if (m_startCommand == command) return;
@@ -121,7 +141,25 @@ void GnssController::restart()
 {
     stop();
     m_buffer.clear();
-    tryGpsd();
+    // A new source must not inherit another modem's sky or a queued NMEA fix.
+    m_publishTimer.stop();
+    m_decoder.reset();
+    m_dirty = false;
+    m_nmeaDirty = false;
+    m_fix.clear();
+    m_satellites.clear();
+    m_constellations.clear();
+    m_lines.clear();
+    m_sentenceCount = 0;
+    m_lastSentenceMs = 0;
+    m_receiving = false;
+    const bool hadFix = m_hadFix;
+    m_hadFix = false;
+    if (hadFix) emit fixLost();
+    emit updated();
+    emit nmeaChanged();
+    if (m_inBand) setSource(QStringLiteral("at"), tr("GNSS on the shared AT port"));
+    else tryGpsd();
 }
 
 void GnssController::setSource(const QString &source, const QString &detail)
@@ -268,14 +306,14 @@ int GnssController::satellitesUsed() const
 
 void GnssController::appendTrackPoint(qint64 now)
 {
-    const double lat = m_decoder.latitude();
-    const double lon = m_decoder.longitude();
+    const double lat = m_fix.value(QStringLiteral("lat")).toDouble();
+    const double lon = m_fix.value(QStringLiteral("lon")).toDouble();
     if (!m_trackPoints.isEmpty()) {
         const TrackPoint &last = m_trackPoints.last();
         const double d = distanceMeters(last.lat, last.lon, lat, lon);
         if (d < 2.0 && now - m_lastTrackMs < 10000) return;
     }
-    m_trackPoints.append({ lat, lon, m_decoder.altitude(), now });
+    m_trackPoints.append({ lat, lon, m_fix.value(QStringLiteral("alt")).toDouble(), now });
     m_lastTrackMs = now;
     if (m_trackPoints.size() > kMaxTrack && !m_recording) m_trackPoints.removeFirst();
     m_track.append(QVariantMap{ { QStringLiteral("lat"), lat }, { QStringLiteral("lon"), lon } });

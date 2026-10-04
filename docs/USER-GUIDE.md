@@ -1,6 +1,7 @@
 # qmodem user guide
 
-qmodem 1.1 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`), generic
+qmodem 1.1 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`),
+Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), generic
 3GPP modems · Linux, Qt 6. Modem support and profiles: [MODEMS.md](MODEMS.md).
 
 - [1. Installation](#1-installation)
@@ -100,6 +101,17 @@ ModemManager and NetworkManager bring the data link up and configure IP, routes 
 no root needed at runtime. qmodem drives them for the connection and talks to the module
 directly for everything else. If ModemManager still holds the AT port, qmodem stays on hold
 rather than interleave with it, and shows a banner.
+
+### Thingy:91 X
+
+The main CDC UART requires an application exposing AT commands. qmodem sends CRLF,
+which restored communication on the connected board. AT Client supports native
+cellular commands; legacy SLM and Serial Modem add GNSS/network commands. A factory/cloud
+application may expose fewer commands. The other CDC UART
+carries binary traces, not NMEA. The Setup page explains the firmware requirement;
+NetworkManager data controls are hidden because this board has no USB QMI/MBIM link.
+GNSS fixes arrive on the AT port with compatible serial firmware. See
+[NORDIC.md](NORDIC.md) for setup, supported features and validation status.
 
 ### Which modem qmodem uses
 
@@ -247,7 +259,7 @@ status) and **Restore defaults** for the quick commands.
 Three panes:
 
 - **Left:** the terminal, the same one as on the Terminal page.
-- **Top right:** the command library (145 entries). It lists the command sets of the connected
+- **Top right:** the command library (234 entries). It lists the command sets of the connected
   modem (3GPP plus Quectel, Sierra or Qualcomm); the button next to the area filter switches to
   all modems. Search by text and filter by area. Each row shows its risk (**R** read, **W**
   write, **!** dangerous), ✓ when verified on the connected modem, ✗ when not supported, and ⚡

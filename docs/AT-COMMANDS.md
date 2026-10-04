@@ -236,9 +236,9 @@ retry with xx · `6A82` file or applet not found · `6A88` reference data not fo
 - `type`: `int`, `string`, `hex`, `enum` (with `options: [{value, label}]`) or `secret` (masked, never logged).
 - `urc`: the command completes on that URC after `OK`. `timeoutMs` overrides the default 15 s.
 - `sensitive`: hide the value in history and logs.
-- `vendor`: `3gpp`, `quectel`, `sierra` or `qualcomm`. Derived from the prefix when absent. The
+- `vendor`: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic` or `nordic-slm`. Derived from the prefix when absent. The
   Commands page shows the sets listed in the connected modem's profile.
-- `support`: per modem profile id, `verified` or `unsupported`. The v1.0 field `ec25` is still read.
+- `support`: per modem profile id, `verified`, `documented` or `unsupported`. The v1.0 field `ec25` is still read.
 - Macros may carry `"modems": ["<profile id>"]` to appear only for those modems.
 
 ## 12. Sierra Wireless WP76xx
@@ -276,3 +276,33 @@ answers are multi-line text (`Key: value` pairs separated by tabs) rather than `
 | `AT!GPSNMEACONFIG?`, `AT!GPSXTRADATAENABLE?`, `AT!GPSLOC?` | NMEA output, XTRA settings, last position | R | |
 | `AT+QCSQ`, `AT+QENG` | Quectel signal and cell | – | ✗ `ERROR` |
 | `$GPS_START` / `$GPS_STOP` | Start or stop NMEA output | – | Written to the **NMEA port** (`ttyUSB1`), not the AT port. The port is silent until `$GPS_START` |
+
+
+## 13. Nordic nRF9151 / Thingy:91 X
+
+The library adds 89 Nordic entries (native, legacy SLM and Serial Modem). Entries
+are **documented**, not marked as verified on physical modem firmware. Firmware
+requirements, command dialects and the feature matrix are in [NORDIC.md](NORDIC.md).
+The `firmware` field filters incompatible serial application templates.
+
+| Command family | Purpose | Risk |
+|---|---|---|
+| `CGMI`, `CGMM`, `CGMR`, `CGSN=1`, `%HWVERSION`, `%XMODEMUUID` | Identity | R |
+| `%XMONITOR`, `CESQ`, `CSQ`, `CSCON?`, `%NCELLMEAS` | Registration, serving/neighbor cells, signal and RRC | R |
+| `%XBANDLOCK?`, `%XCBAND`, `%XSYSTEMMODE?` | Band masks, supported bands and technology/GNSS mode | R |
+| `%XBANDLOCK=2,"mask"`, `%XSYSTEMMODE=…` | Runtime bands and RAT (set offline) | W |
+| `%XBANDLOCK=0`, `%XFACTORYRESET`, `#XRESET`, `#XSLEEP` | Permanent lock clearing, resets, sleep/shutdown | ! |
+| `CPSMS`, `CEDRXS`, `CEDRXRDP`, `%XDATAPRFL`, `%RAI` | IoT power and connection preferences | R/W |
+| `%XTEMP?`, `%XVBAT`, `%XCONNSTAT?` | Temperature, voltage, data/SMS/packet statistics | R |
+| `%XICCID`, `CPINR`, `CCHO`, `CGLA`, `CCHC` | SIM and UICC access | R/! |
+| `#XSLMVER` / `#XSMVER`, `#XCLAC` | Application version and compiled commands | R |
+| `#XGPS` / `#XGNSS`, `#XGPSDEL` / `#XGNSSDEL` | GNSS status, start/stop and assistance deletion | R/W |
+| `#XPING`, `#XGETADDRINFO` | Module ping and DNS | R |
+| `#XSOCKET`, `#XSSOCKET`, `#XCONNECT`, `#XSEND`, `#XRECV` | Sockets; parameter layouts depend on firmware | R/W |
+| `#XHTTPCCON` + `#XHTTPCREQ` (SLM); handle-based `#XHTTPCREQ` (SM) | HTTP text command templates | W |
+| `#XMQTTCON`, `#XMQTTPUB`, `#XMQTTSUB`, `%CMNG` | MQTT and credential management | R/W/! |
+| `#XPPP` | Optional PPP firmware control; no host PPP/CMUX implementation | R/W |
+
+Both asynchronous cell measurements and ping use the engine's URC collection.
+GNSS position notifications are separated from AT query responses. Socket payload
+streaming and binary/transparent data mode require a dedicated transfer tool.

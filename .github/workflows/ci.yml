@@ -44,9 +44,11 @@ jobs:
         run: |
           tools/screenshots.sh build
           MODEL=wp76 OUT=screenshots/wp76 PAGES="radio device" tools/screenshots.sh build
+          MODEL=nrf9151 OUT=screenshots/nordic PAGES="radio data gnss setup" tools/screenshots.sh build
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: |
             screenshots/*.png
             screenshots/wp76/*.png
+            screenshots/nordic/*.png

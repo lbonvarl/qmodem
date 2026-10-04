@@ -25,13 +25,20 @@ Rectangle {
 
         RowLayout {
             Layout.leftMargin: 16
+            Layout.rightMargin: 12
             Layout.bottomMargin: 14
+            Layout.fillWidth: true
             spacing: 8
             Glyph { text: Icons.broadcast; color: Theme.accent; font.pixelSize: Theme.title }
             ColumnLayout {
+                Layout.fillWidth: true
                 spacing: 0
                 Label { text: "qmodem"; strong: true; font.pixelSize: Theme.title }
-                Label { text: App.modem.profile.name ? App.modem.profile.name + " workbench" : qsTr("modem workbench"); dim: true; font.pixelSize: Theme.caption }
+                Label {
+                    text: App.modem.profile.name ? App.modem.profile.name + " workbench" : qsTr("modem workbench")
+                    dim: true; font.pixelSize: Theme.caption
+                    Layout.fillWidth: true; elide: Text.ElideRight
+                }
             }
         }
 

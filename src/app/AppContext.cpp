@@ -57,6 +57,15 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
         if (!netdev.isEmpty()) m_net->setInterfaceName(netdev);
     });
     connect(m_modem, &ModemController::gnssEngineStarted, m_gnss, &GnssController::engineStarted);
+    connect(m_modem, &ModemController::nmeaSentence, this, [this](const QString &line) {
+        if (m_options.replayNmea.isEmpty() && m_modem->capabilities().value(QStringLiteral("gnssInBand")).toBool()) m_gnss->feedLine(line);
+    });
+    connect(m_modem, &ModemController::gnssFixReceived, this, [this](const QVariantMap &fix) {
+        if (m_options.replayNmea.isEmpty()) m_gnss->feedFix(fix);
+    });
+    connect(m_modem, &ModemController::capabilitiesChanged, this, [this] {
+        if (m_options.replayNmea.isEmpty()) m_gnss->setInBand(m_modem->capabilities().value(QStringLiteral("gnssInBand")).toBool());
+    });
     // Modems whose NMEA port streams only on request (profile setting "nmeaStart").
     connect(m_modem, &ModemController::profileChanged, this, [this] {
         m_gnss->setStartCommand(m_modem->profile().value(QStringLiteral("settings")).toMap()

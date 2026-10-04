@@ -136,6 +136,10 @@ public:
     Q_INVOKABLE void defineContext(int cid, const QString &type, const QString &apn);
     Q_INVOKABLE void resetCounters();
     Q_INVOKABLE void ping(const QString &host, int count);
+    Q_INVOKABLE void setPowerSaving(bool enabled, const QString &tau, const QString &active);
+    Q_INVOKABLE void setConnectivityStatistics(bool enabled);
+    Q_INVOKABLE void setEdrx(bool enabled, int act, const QString &bits);
+    Q_INVOKABLE void activateContext(int cid, bool active);
     Q_INVOKABLE void dnsLookup(const QString &host);
     Q_INVOKABLE void ntpSync(const QString &server);
     Q_INVOKABLE void setGnssEnabled(bool enabled);
@@ -172,6 +176,8 @@ signals:
     void busyActionsChanged();
     void actionFinished(const QString &action, bool ok, const QString &message);
     void gnssEngineStarted();
+    void nmeaSentence(const QString &line);
+    void gnssFixReceived(const QVariantMap &fix);
     void eventLogged(const QString &kind, const QString &text);
 
 private:
@@ -197,7 +203,7 @@ private:
     // Runs `commands` sequentially as one user action; stops on the first
     // error except for commands prefixed with '?'.
     void runAction(const QString &name, const QStringList &commands, const QStringList &refreshAreas,
-                   int timeoutMs = 10000, bool sensitive = false, ActionDone done = {});
+                   int timeoutMs = 10000, bool sensitive = false, ActionDone done = {}, const QString &recoveryCommand = {});
     // Same, with the commands the driver gives for `action`.
     void driverAction(const QString &name, const QString &action, const QVariantMap &args,
                       const QStringList &refreshAreas, int timeoutMs = 10000, ActionDone done = {});

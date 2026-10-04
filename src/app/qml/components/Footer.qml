@@ -24,7 +24,8 @@ Rectangle {
         Label {
             font.pixelSize: Theme.caption
             dim: true
-            text: qsTr("NMEA %1 · %2").arg(App.gnss.sourceDetail || "—").arg(App.gnss.receiving ? qsTr("receiving") : qsTr("idle"))
+            text: (App.modem.capabilities.gnssInBand ? qsTr("GNSS %1 · %2") : qsTr("NMEA %1 · %2"))
+                  .arg(App.gnss.sourceDetail || "—").arg(App.gnss.receiving ? qsTr("receiving") : qsTr("idle"))
         }
         Label {
             visible: App.systemIntegration

@@ -25,7 +25,7 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("Modem workbench for cellular modules (Quectel EC25, Sierra Wireless WP76xx, generic 3GPP)"));
+    cli.setApplicationDescription(QStringLiteral("Modem workbench for cellular modules (Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151, generic 3GPP)"));
     cli.addHelpOption();
     cli.addVersionOption();
     const QCommandLineOption atOpt(QStringLiteral("at"), QStringLiteral("AT port (skips discovery)."), QStringLiteral("device"));

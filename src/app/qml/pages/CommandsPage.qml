@@ -20,6 +20,8 @@ Item {
     readonly property var filtered: App.library.commands.filter(c =>
         (area === "" || c.area === area)
         && (allVendors || vendors.indexOf(c.vendor) >= 0)
+        && (allVendors || !c.firmware || !App.modem.capabilities.serialDialect
+            || (c.firmware === "serial" ? ["slm", "sm"].indexOf(App.modem.capabilities.serialDialect) >= 0 : c.firmware === App.modem.capabilities.serialDialect))
         && (query === "" || (c.template + " " + c.summary + " " + (c.notes || "")).toLowerCase().indexOf(query.toLowerCase()) >= 0))
     function support(c) { return c && c.support ? c.support[page.modemId] : undefined }
     readonly property string built: selected ? App.library.build(selected.id, params) : ""
@@ -191,7 +193,8 @@ Item {
                                 readonly property var state: page.support(page.selected)
                                 visible: !!page.selected
                                 text: state === "verified" ? qsTr("verified on %1").arg(page.modemName || page.modemId)
-                                    : state === "unsupported" ? qsTr("not supported on %1").arg(page.modemName || page.modemId) : qsTr("unverified on this modem")
+                                    : state === "unsupported" ? qsTr("not supported on %1").arg(page.modemName || page.modemId)
+                                    : state === "documented" ? qsTr("documented; hardware validation pending") : qsTr("unverified on this modem")
                                 tone: state === "verified" ? Theme.green : state === "unsupported" ? Theme.red : Theme.darkForeground
                             }
                             Badge { visible: page.sensitive; text: qsTr("sensitive"); tone: Theme.magenta }

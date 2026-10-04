@@ -79,7 +79,9 @@ ModemPorts portsFor(const QString &dev, const ModemProfile &profile)
         if (!ok) continue;
         const QString role = roleOf.value(num);
 
-        const QString tty = firstChildMatching(ifDir, QStringLiteral("ttyUSB*"));
+        QString tty = firstChildMatching(ifDir, QStringLiteral("ttyUSB*"));
+        if (tty.isEmpty()) tty = firstChildMatching(ifDir + QStringLiteral("/tty"), QStringLiteral("ttyACM*"));
+        if (tty.isEmpty()) tty = firstChildMatching(ifDir, QStringLiteral("ttyACM*"));
         if (!tty.isEmpty()) {
             const QString path = QStringLiteral("/dev/") + tty;
             if (p.serialDriver.isEmpty()) p.serialDriver = driverName(ifDir);

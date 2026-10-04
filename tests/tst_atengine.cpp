@@ -57,7 +57,7 @@ private:
         }
         int cr;
         while ((cr = m_rx.indexOf('\r')) >= 0) {
-            const QString cmd = QString::fromLatin1(m_rx.left(cr));
+            const QString cmd = QString::fromLatin1(m_rx.left(cr)).trimmed();
             m_rx.remove(0, cr + 1);
             received << cmd;
             if (onCommand) onCommand(cmd);
@@ -200,6 +200,76 @@ private slots:
         const int slow = int(modem->received.indexOf(QStringLiteral("AT+SLOW")));
         QCOMPARE(modem->received.value(slow + 1), QStringLiteral("AT"));
         QCOMPARE(modem->received.value(slow + 2), QStringLiteral("AT+NEXT"));
+    }
+
+    void earlyNordicNotification()
+    {
+        handler = [this](const QString &) {
+            modem->write("\r\n%NCELLMEAS: 1\r\n");
+            QTimer::singleShot(80, this, [this] { modem->write("\r\nOK\r\n"); });
+        };
+        AtRequest req;
+        req.command = QStringLiteral("AT%NCELLMEAS");
+        req.urcPrefix = QStringLiteral("%NCELLMEAS");
+        bool done = false;
+        req.callback = [&](const AtResult &r) {
+            QVERIFY(r.ok());
+            QVERIFY(r.lines.isEmpty());
+            QCOMPARE(r.urcLines, QStringList{ "%NCELLMEAS: 1" });
+            done = true;
+        };
+        engine->send(std::move(req));
+        QTRY_VERIFY(modem->received.contains(QStringLiteral("AT%NCELLMEAS")));
+        QVERIFY(!done); // A notification alone cannot replace the final OK.
+        QTRY_VERIFY(done);
+    }
+
+    void sharedPortGnss()
+    {
+        const QString pvt = "#XGPS: 48.858370,2.294480,82,5,1,90,\"2026-10-04 12:30:00\"";
+        handler = [this, pvt](const QString &) {
+            modem->write("\r\n$GPGGA,123000,4851.5022,N,00217.6688,E,1,08,1.0,47,M,35,M,,*00\r\n"
+                         + pvt.toLatin1() + "\r\n#XGPS: 1,1\r\nOK\r\n");
+        };
+        QSignalSpy nmea(engine.get(), &AtEngine::nmeaSentence);
+        QSignalSpy urcs(engine.get(), &AtEngine::urc);
+        bool done = false;
+        engine->send(QStringLiteral("AT#XGPS?"), AtRequest::Poll, [&](const AtResult &r) {
+            QVERIFY(r.ok());
+            QCOMPARE(r.lines, QStringList{ "#XGPS: 1,1" });
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QCOMPARE(nmea.size(), 1);
+        QCOMPARE(urcs.size(), 1);
+        QCOMPARE(urcs[0][0].toString(), pvt);
+    }
+
+    void cancellationCallbacksCanChangeQueue()
+    {
+        handler = [this](const QString &) {
+            QTimer::singleShot(100, this, [this] { modem->write("\r\nOK\r\n"); });
+        };
+        engine->send(QStringLiteral("AT+BUSY"), AtRequest::Poll, nullptr);
+        QTRY_VERIFY(modem->received.contains(QStringLiteral("AT+BUSY")));
+        int cancelled = 0;
+        bool newDone = false;
+        engine->send(QStringLiteral("AT+FIRST"), AtRequest::Poll, [&](const AtResult &r) {
+            QCOMPARE(r.status, AtResult::Status::Aborted);
+            ++cancelled;
+            engine->cancelTag(QStringLiteral("other"));
+            engine->send(QStringLiteral("AT+NEW"), AtRequest::Interactive, [&](const AtResult &r) { newDone = r.ok(); });
+        }, 1000, QStringLiteral("cancel"));
+        for (const auto &tag : { "other", "cancel" }) {
+            engine->send(QStringLiteral("AT+OLD"), AtRequest::Poll, [&](const AtResult &r) {
+                QCOMPARE(r.status, AtResult::Status::Aborted);
+                ++cancelled;
+            }, 1000, QLatin1String(tag));
+        }
+        engine->cancelTag(QStringLiteral("cancel"));
+        QCOMPARE(cancelled, 3);
+        QTRY_VERIFY(newDone);
+        QVERIFY(!modem->received.contains(QStringLiteral("AT+OLD")));
     }
 
     void priorityOrder()

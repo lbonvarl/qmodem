@@ -177,6 +177,31 @@ private slots:
         QCOMPARE(h.mid(start + 12, end - start - 11), text);
     }
 
+    void discoveryNordicCdc()
+    {
+        QTemporaryDir root;
+        const QString dev = root.filePath("1-1.5");
+        auto write = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        };
+        write(dev + "/idVendor", "1915\n");
+        write(dev + "/idProduct", "910a\n");
+        write(dev + "/product", "Thingy:91 X UART\n");
+        write(dev + "/1-1.5:1.1/bInterfaceNumber", "01\n");
+        write(dev + "/1-1.5:1.4/bInterfaceNumber", "04\n");
+        QDir().mkpath(dev + "/1-1.5:1.1/tty/ttyACM7");
+        QDir().mkpath(dev + "/1-1.5:1.4/tty/ttyACM8");
+        const auto ports = Discovery::find(root.path());
+        QCOMPARE(ports.profileId, QStringLiteral("nordic-nrf9151"));
+        QCOMPARE(ports.at, QStringLiteral("/dev/ttyACM7"));
+        QCOMPARE(ports.dm, QStringLiteral("/dev/ttyACM8"));
+        QVERIFY(ports.nmea.isEmpty());
+        QVERIFY(ports.qmi.isEmpty());
+    }
+
     void discoveryIgnoresUnknownDevices()
     {
         QTemporaryDir root;

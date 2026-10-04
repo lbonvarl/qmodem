@@ -3,6 +3,7 @@
 #include "at/AtParse.h"
 #include "at/ErrorCodes.h"
 #include "serial/SerialPort.h"
+#include <QRegularExpression>
 
 QString AtResult::statusText() const
 {
@@ -130,16 +131,19 @@ quint64 AtEngine::send(const QString &command, AtRequest::Priority priority,
 
 void AtEngine::cancelTag(const QString &tag)
 {
+    std::deque<Pending> cancelled;
     for (auto it = m_queue.begin(); it != m_queue.end();) {
         if (it->request.tag == tag) {
-            it->result.status = AtResult::Status::Aborted;
-            auto cb = it->request.callback;
-            AtResult r = it->result;
+            cancelled.push_back(std::move(*it));
             it = m_queue.erase(it);
-            if (cb) cb(r);
         } else {
             ++it;
         }
+    }
+    // Callbacks can queue or cancel other requests. Finish editing the queue first.
+    for (auto &p : cancelled) {
+        p.result.status = AtResult::Status::Aborted;
+        if (p.request.callback) p.request.callback(p.result);
     }
     emit queueLengthChanged();
 }
@@ -163,6 +167,14 @@ const QSet<QString> &AtEngine::urcPrefixes()
         QStringLiteral("+QUSIM"), QStringLiteral("+QSIMSTAT"), QStringLiteral("+QPING"),
         QStringLiteral("+QNTP"), QStringLiteral("+QGPSURC"), QStringLiteral("+QHTTPGET"),
         QStringLiteral("+QNETDEVSTATUS"), QStringLiteral("+CSQ"), QStringLiteral("+QCSQ"),
+        QStringLiteral("%NCELLMEAS"), QStringLiteral("%CESQ"), QStringLiteral("%XSNRSQ"),
+        QStringLiteral("%MDMEV"), QStringLiteral("%XSIM"), QStringLiteral("%XTIME"),
+        QStringLiteral("%XMODEMSLEEP"), QStringLiteral("%XT3412"), QStringLiteral("%XTEMP"),
+        QStringLiteral("%XVBATLVL"), QStringLiteral("+CSCON"), QStringLiteral("+CEDRXP"),
+        QStringLiteral("#XGPS"), QStringLiteral("#XGNSS"), QStringLiteral("#XGNSSPOS"), QStringLiteral("#XPING"),
+        QStringLiteral("#XMQTTEVT"), QStringLiteral("#XMQTTMSG"), QStringLiteral("#XHTTPCRSP"),
+        QStringLiteral("#XHTTPCHEAD"), QStringLiteral("#XHTTPCDATA"), QStringLiteral("#XHTTPCSTAT"),
+        QStringLiteral("#XSENDNTF"), QStringLiteral("#XAPOLL"), QStringLiteral("#XPPP"),
     };
     return set;
 }
@@ -224,6 +236,17 @@ void AtEngine::onData(const QByteArray &data)
 
 void AtEngine::handleLine(const QString &line)
 {
+    static const QRegularExpression nmea(QStringLiteral("^\\$[A-Z]{2}(GGA|RMC|GSA|GSV|VTG|GLL|ZDA),"));
+    if (nmea.match(line.trimmed()).hasMatch()) {
+        emit nmeaSentence(line.trimmed());
+        return;
+    }
+    const auto prefix = AtParse::prefixOf(line.trimmed());
+    if ((prefix == QLatin1String("#XGPS") || prefix == QLatin1String("#XGNSS") || prefix == QLatin1String("#XGNSSPOS"))
+        && AtParse::fields(line.trimmed()).size() == 7) {
+        emit urc(line.trimmed());
+        return;
+    }
     if (!m_current) {
         emit urc(line);
         return;
@@ -250,7 +273,8 @@ void AtEngine::handleLine(const QString &line)
     switch (AtParse::classifyFinal(trimmed, &code, &text)) {
     case AtParse::Final::Ok:
         if (!p.request.urcPrefix.isEmpty() && !p.resync) {
-            if (p.request.urcDone && p.request.urcDone(p.result.urcLines)) {
+            if ((!p.request.urcDone && !p.result.urcLines.isEmpty())
+                || (p.request.urcDone && p.request.urcDone(p.result.urcLines))) {
                 finish(AtResult::Status::Ok);
             } else {
                 p.awaitingUrc = true;
@@ -288,8 +312,7 @@ void AtEngine::handleLine(const QString &line)
     }
 
     if (!p.request.urcPrefix.isEmpty()
-        && AtParse::prefixOf(trimmed).compare(p.request.urcPrefix, Qt::CaseInsensitive) == 0
-        && p.responsePrefix.compare(p.request.urcPrefix, Qt::CaseInsensitive) != 0) {
+        && AtParse::prefixOf(trimmed).compare(p.request.urcPrefix, Qt::CaseInsensitive) == 0) {
         p.result.urcLines << trimmed;
         return;
     }
@@ -323,7 +346,8 @@ void AtEngine::startNext()
     }
 
     QString err;
-    const QByteArray bytes = m_current->request.command.toUtf8() + '\r';
+    // Legacy Nordic SLM requires CRLF; V.250 modems also accept CRLF.
+    const QByteArray bytes = m_current->request.command.toUtf8() + "\r\n";
     m_elapsed.start();
     if (!m_port->write(bytes, &err)) {
         m_current->result.errorText = err;

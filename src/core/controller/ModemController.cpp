@@ -7,6 +7,7 @@
 #include "uicc/Euicc.h"
 #include "util/Series.h"
 #include "util/Settings.h"
+#include "nordic/NordicParsers.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -92,8 +93,18 @@ ModemController::ModemController(Settings *settings, QObject *parent)
 
     connect(m_engine, &AtEngine::portLost, this, &ModemController::onPortLost);
     connect(m_engine, &AtEngine::commandFinished, this, &ModemController::trackChannels);
+    connect(m_engine, &AtEngine::nmeaSentence, this, &ModemController::nmeaSentence);
     connect(m_engine, &AtEngine::urc, this, [this](const QString &line) {
         const QString prefix = AtParse::prefixOf(line);
+        if (m_driver) {
+            const ModemState before = m_s;
+            m_driver->applyUrc(line, m_s);
+            commit(before);
+            if (m_driver->name() == QLatin1String("nordic-nrf91")) {
+                const auto fix = NordicParsers::gpsFix(line);
+                if (!fix.isEmpty()) emit gnssFixReceived(fix);
+            }
+        }
         if (prefix == QLatin1String("+CEREG") || prefix == QLatin1String("+CGREG") || prefix == QLatin1String("+CREG")) {
             const QString key = prefix == QLatin1String("+CEREG") ? QStringLiteral("eps")
                               : prefix == QLatin1String("+CGREG") ? QStringLiteral("ps") : QStringLiteral("cs");
@@ -112,6 +123,10 @@ ModemController::ModemController(Settings *settings, QObject *parent)
             logEvent(QStringLiteral("module"), tr("Module powered down"));
         } else if (prefix == QLatin1String("+QIND") || prefix == QLatin1String("+QUSIM")) {
             logEvent(QStringLiteral("module"), line.trimmed());
+        } else if (prefix == QLatin1String("%MDMEV") || prefix == QLatin1String("%XMODEMSLEEP")) {
+            logEvent(QStringLiteral("module"), line.trimmed());
+        } else if (prefix == QLatin1String("%XSIM")) {
+            pollGroup(QStringLiteral("sim"));
         }
     });
 
@@ -246,16 +261,20 @@ void ModemController::onPortLost(const QString &reason)
 
 void ModemController::initSession()
 {
-    m_engine->send(QStringLiteral("ATE0"), AtRequest::Action, [this](const AtResult &r) {
+    m_engine->send(QStringLiteral("AT"), AtRequest::Action, [this](const AtResult &r) {
         if (!r.ok()) {
-            setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, r.finalLine()));
+            const QString hint = m_caps.value(QStringLiteral("firmwareHint")).toString();
+            setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, r.finalLine())
+                     + (hint.isEmpty() ? QString() : QStringLiteral(". ") + hint));
             m_engine->close();
             m_discoveryTimer.start(5000);
         }
     }, 3000, QStringLiteral("init"));
+    // Echo is a terminal-adapter feature; a native Nordic AT Client can reject it.
+    m_engine->send(QStringLiteral("ATE0"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
     m_engine->send(QStringLiteral("AT+CMEE=2"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
     // ATI picks the profile when USB ids alone do not (port overrides, shared ids).
-    m_engine->send(QStringLiteral("ATI"), AtRequest::Action, [this](const AtResult &r) {
+    auto identify = [this](const AtResult &r) {
         if (r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted || !m_engine->isOpen()) return;
         QString reason;
         const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
@@ -276,6 +295,10 @@ void ModemController::initSession()
         setState(QStringLiteral("ready"), m_ports.at);
         logEvent(QStringLiteral("port"), tr("Connected to %1 %2 on %3").arg(profile.vendor, profile.name, m_ports.at));
         startPolling();
+    };
+    m_engine->send(QStringLiteral("ATI"), AtRequest::Action, [this, identify](const AtResult &r) {
+        if (r.ok()) identify(r);
+        else if (m_engine->isOpen()) m_engine->send(QStringLiteral("AT+CGMM"), AtRequest::Action, identify, 3000, QStringLiteral("init"));
     }, 3000, QStringLiteral("init"));
 }
 
@@ -357,7 +380,14 @@ void ModemController::pollGroup(const QString &name, bool rerun)
     auto remaining = std::make_shared<int>(int(steps.size()));
     for (const DriverStep &s : steps) {
         auto apply = s.apply;
-        m_engine->send(s.command, AtRequest::Poll, [this, apply, remaining, name](const AtResult &r) {
+        AtRequest req;
+        req.command = s.command;
+        req.priority = AtRequest::Poll;
+        req.timeoutMs = s.timeoutMs;
+        req.tag = QStringLiteral("poll:") + name;
+        req.urcPrefix = s.urcPrefix;
+        req.urcDone = s.urcDone;
+        req.callback = [this, apply, remaining, name](const AtResult &r) {
             if (r.status != AtResult::Status::PortClosed && r.status != AtResult::Status::Aborted && apply) {
                 const ModemState before = m_s;
                 apply(r, m_s);
@@ -367,7 +397,8 @@ void ModemController::pollGroup(const QString &name, bool rerun)
                 m_groupsInFlight.remove(name);
                 if (m_groupsRerun.remove(name)) pollGroup(name);
             }
-        }, s.timeoutMs, QStringLiteral("poll:") + name);
+        };
+        m_engine->send(std::move(req));
     }
 }
 
@@ -500,6 +531,7 @@ void ModemController::commit(const ModemState &b)
             logEvent(QStringLiteral("gnss"), after ? tr("GNSS engine on") : tr("GNSS engine off"));
         emit gnssEngineChanged();
     }
+    updateCapabilities(); // Firmware probes can change GNSS/diagnostic availability.
 }
 
 // ---------------------------------------------------------------- events
@@ -554,20 +586,27 @@ void ModemController::setBusy(const QString &action, bool busy)
 }
 
 void ModemController::runAction(const QString &name, const QStringList &commands, const QStringList &refreshAreas,
-                                int timeoutMs, bool sensitive, ActionDone done)
+                                int timeoutMs, bool sensitive, ActionDone done, const QString &recoveryCommand)
 {
     if (!guardWrite(name)) return;
     setBusy(name, true);
     auto index = std::make_shared<int>(0);
     auto results = std::make_shared<QList<AtResult>>();
     auto step = std::make_shared<std::function<void()>>();
-    auto finish = [this, name, refreshAreas, results, done, step](bool ok, const QString &message) {
+    auto finishActual = [this, name, refreshAreas, results, done, step](bool ok, const QString &message) {
         setBusy(name, false);
         if (done) done(ok, *results);
         emit actionFinished(name, ok, message);
         if (!ok) logEvent(QStringLiteral("action"), tr("%1 failed: %2").arg(name, message));
         for (const QString &a : refreshAreas) refresh(a);
         *step = nullptr; // break the self-reference
+    };
+    auto finish = [this, recoveryCommand, finishActual](bool ok, const QString &message) {
+        if (!ok && !recoveryCommand.isEmpty() && m_engine->isOpen()) {
+            m_engine->send(recoveryCommand, AtRequest::Action, [finishActual, message](const AtResult &r) {
+                finishActual(false, message + (r.ok() ? QString() : QStringLiteral("; could not restore radio: ") + failureText(r)));
+            }, 15000, QStringLiteral("action:recovery"));
+        } else finishActual(ok, message);
     };
     *step = [this, name, commands, timeoutMs, sensitive, index, results, step, finish]() {
         if (*index >= commands.size()) {
@@ -607,7 +646,8 @@ void ModemController::driverAction(const QString &name, const QString &action, c
         emit actionFinished(name, false, tr("Not supported by the %1").arg(m_profileMap.value(QStringLiteral("name")).toString()));
         return;
     }
-    runAction(name, commands, refreshAreas, timeoutMs, false, std::move(done));
+    const QString recovery = m_driver->actionRecoveryCommand(action, m_s);
+    runAction(name, commands, refreshAreas, timeoutMs, false, std::move(done), recovery);
 }
 
 void ModemController::setFunctionality(int cfun)
@@ -639,6 +679,26 @@ void ModemController::setBands(const QString &gwMask, const QString &lteMask)
 
 void ModemController::setLteBands(const QVariantList &bands)
 {
+    if (m_caps.value(QStringLiteral("bandEditor")).toString() == QLatin1String("binary")) {
+        QVariantList normalized;
+        for (const auto &b : bands) {
+            bool ok;
+            const int n = b.toString().toInt(&ok);
+            if (!ok || n < 1 || n > 88) {
+                emit actionFinished(QStringLiteral("bands"), false, tr("Invalid LTE band"));
+                return;
+            }
+            if (!normalized.contains(n)) normalized << n;
+        }
+        if (normalized.isEmpty()) {
+            emit actionFinished(QStringLiteral("bands"), false, tr("Select at least one LTE band"));
+            return;
+        }
+        if (m_bandSnapshot.isEmpty()) m_bandSnapshot = m_s.radioConfig.value(QStringLiteral("band")).toMap();
+        driverAction(QStringLiteral("bands"), QStringLiteral("lteBands"), { { QStringLiteral("bands"), normalized } },
+                     { QStringLiteral("config"), QStringLiteral("radio"), QStringLiteral("network") }, 20000);
+        return;
+    }
     QList<int> list;
     for (const QVariant &b : bands) list << b.toInt();
     if (list.isEmpty()) {
@@ -669,7 +729,8 @@ void ModemController::revertBands()
     if (m_bandSnapshot.isEmpty()) return;
     const QVariantMap snap = m_bandSnapshot;
     m_bandSnapshot.clear();
-    if (snap.contains(QStringLiteral("presetIndex"))) setBandPreset(snap.value(QStringLiteral("presetIndex")).toString());
+    if (snap.contains(QStringLiteral("runtimeMask"))) setLteBands(snap.value(QStringLiteral("lteBands")).toList());
+    else if (snap.contains(QStringLiteral("presetIndex"))) setBandPreset(snap.value(QStringLiteral("presetIndex")).toString());
     else setBands(snap.value(QStringLiteral("gwMask")).toString(), snap.value(QStringLiteral("lteMask")).toString());
 }
 
@@ -788,12 +849,43 @@ void ModemController::changePin(const QString &oldPin, const QString &newPin)
 void ModemController::defineContext(int cid, const QString &type, const QString &apn)
 {
     static const QStringList types = { QStringLiteral("IP"), QStringLiteral("IPV6"), QStringLiteral("IPV4V6") };
-    if (cid < 1 || cid > 16 || !types.contains(type) || !matches(apn, "^[A-Za-z0-9._-]{0,62}$")) {
+    if (cid < m_caps.value(QStringLiteral("cidMinimum"), 1).toInt() || cid > 16 || !types.contains(type) || !matches(apn, "^[A-Za-z0-9._-]{0,62}$")) {
         emit actionFinished(QStringLiteral("context"), false, tr("Invalid context parameters"));
         return;
     }
     runAction(QStringLiteral("context"), { QStringLiteral("AT+CGDCONT=%1,\"%2\",\"%3\"").arg(cid).arg(type, apn) },
               { QStringLiteral("packet") });
+}
+
+void ModemController::activateContext(int cid, bool active)
+{
+    if (!supports(QStringLiteral("contextActivation"), QStringLiteral("context")) || cid < 0 || cid > 16) return;
+    runAction(QStringLiteral("context"), { QStringLiteral("AT+CGACT=%1,%2").arg(active ? 1 : 0).arg(cid) }, { QStringLiteral("packet") }, 60000);
+}
+
+void ModemController::setPowerSaving(bool enabled, const QString &tau, const QString &active)
+{
+    if (!matches(tau, "^[01]{8}$") || !matches(active, "^[01]{8}$")) {
+        emit actionFinished(QStringLiteral("psm"), false, tr("PSM timers must contain eight binary digits"));
+        return;
+    }
+    driverAction(QStringLiteral("psm"), QStringLiteral("psm"), { { "enabled", enabled }, { "tau", tau }, { "active", active } },
+                 { QStringLiteral("config"), QStringLiteral("network") });
+}
+
+void ModemController::setConnectivityStatistics(bool enabled)
+{
+    driverAction(QStringLiteral("statistics"), QStringLiteral("connectivityStats"), { { "enabled", enabled } }, { QStringLiteral("packet") });
+}
+
+void ModemController::setEdrx(bool enabled, int act, const QString &bits)
+{
+    if ((act != 4 && act != 5) || !matches(bits, "^[01]{4}$")) {
+        emit actionFinished(QStringLiteral("edrx"), false, tr("Select LTE-M or NB-IoT and four binary eDRX digits"));
+        return;
+    }
+    driverAction(QStringLiteral("edrx"), QStringLiteral("edrx"), { { "enabled", enabled }, { "act", act }, { "bits", bits } },
+                 { QStringLiteral("config"), QStringLiteral("network") });
 }
 
 void ModemController::resetCounters()
@@ -807,15 +899,34 @@ void ModemController::ping(const QString &host, int count)
     count = qBound(1, count, 10);
     setBusy(QStringLiteral("ping"), true);
     AtRequest req;
-    req.command = QStringLiteral("AT+QPING=1,\"%1\",4,%2").arg(host).arg(count);
+    const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
+    req.command = nordic ? QStringLiteral("AT#XPING=\"%1\",45,5000,%2,1000").arg(host).arg(count)
+                         : QStringLiteral("AT+QPING=1,\"%1\",4,%2").arg(host).arg(count);
     req.priority = AtRequest::Action;
-    req.timeoutMs = count * 5000 + 15000;
+    req.timeoutMs = count * 6000 + 15000;
     req.tag = QStringLiteral("action:ping");
-    req.urcPrefix = QStringLiteral("+QPING");
-    req.urcDone = &P::qpingComplete;
-    req.callback = [this, host](const AtResult &r) {
+    req.urcPrefix = nordic ? QStringLiteral("#XPING") : QStringLiteral("+QPING");
+    req.urcDone = nordic ? std::function<bool(const QStringList &)>([](const QStringList &lines) {
+        for (const auto &l : lines) if (l.contains(QLatin1String("average"), Qt::CaseInsensitive)) return true;
+        return false;
+    }) : &P::qpingComplete;
+    req.callback = [this, host, count, nordic](const AtResult &r) {
         setBusy(QStringLiteral("ping"), false);
         QVariantMap m = P::qping(r.urcLines);
+        if (nordic) {
+            QVariantList replies;
+            double min = 1e9, max = 0, sum = 0;
+            static const QRegularExpression sample(QStringLiteral("^#XPING: ([0-9]+(?:\\.[0-9]+)?) seconds$"));
+            for (const auto &l : r.urcLines) {
+                const auto match = sample.match(l);
+                if (!match.hasMatch()) continue;
+                const double ms = match.captured(1).toDouble() * 1000;
+                min = qMin(min, ms); max = qMax(max, ms); sum += ms;
+                replies << QVariantMap{ { "timeMs", ms }, { "result", 0 }, { "ip", host } };
+            }
+            m = { { "sent", count }, { "received", replies.size() }, { "lost", count - replies.size() }, { "replies", replies } };
+            if (!replies.isEmpty()) { m.insert("min", min); m.insert("max", max); m.insert("avg", sum / replies.size()); }
+        }
         m.insert(QStringLiteral("host"), host);
         m.insert(QStringLiteral("ok"), r.ok());
         m.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
@@ -832,15 +943,21 @@ void ModemController::dnsLookup(const QString &host)
     if (!ready() || !matches(host, "^[A-Za-z0-9._-]{1,253}$") || !supports(QStringLiteral("moduleDns"), QStringLiteral("dns"))) return;
     setBusy(QStringLiteral("dns"), true);
     AtRequest req;
-    req.command = QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
+    const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
+    req.command = nordic ? QStringLiteral("AT#XGETADDRINFO=\"%1\"").arg(host) : QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
     req.priority = AtRequest::Action;
     req.timeoutMs = 70000;
     req.tag = QStringLiteral("action:dns");
-    req.urcPrefix = QStringLiteral("+QIURC");
-    req.urcDone = &P::dnsgipComplete;
-    req.callback = [this, host](const AtResult &r) {
+    if (!nordic) { req.urcPrefix = QStringLiteral("+QIURC"); req.urcDone = &P::dnsgipComplete; }
+    req.callback = [this, host, nordic](const AtResult &r) {
         setBusy(QStringLiteral("dns"), false);
         QVariantMap m = P::dnsgip(r.urcLines);
+        if (nordic) {
+            QStringList addresses;
+            for (const auto &f : AtParse::allFields(r.lines, QStringLiteral("#XGETADDRINFO"))) addresses.append(f);
+            addresses.removeAll(QString());
+            m = { { "addresses", addresses }, { "error", addresses.isEmpty() ? -1 : 0 } };
+        }
         m.insert(QStringLiteral("host"), host);
         m.insert(QStringLiteral("ok"), r.ok() && m.value(QStringLiteral("error")).toInt() == 0);
         m.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
@@ -934,6 +1051,10 @@ quint64 ModemController::sendRaw(const QString &command, const QString &tag, int
         req.urcPrefix = urcPrefix;
         if (urcPrefix == QLatin1String("+QPING")) req.urcDone = &P::qpingComplete;
         else if (urcPrefix == QLatin1String("+QIURC")) req.urcDone = &P::dnsgipComplete;
+        else if (urcPrefix == QLatin1String("#XPING")) req.urcDone = [](const QStringList &lines) {
+            for (const auto &l : lines) if (l.contains(QLatin1String("average"), Qt::CaseInsensitive)) return true;
+            return false;
+        };
         else req.urcDone = [](const QStringList &l) { return !l.isEmpty(); };
     }
     return m_engine->send(std::move(req));

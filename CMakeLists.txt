@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 1.1.1
-    DESCRIPTION "Modem workbench for Quectel EC25 on Linux"
+    VERSION 1.2.0
+    DESCRIPTION "Cellular modem workbench for Linux"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -34,5 +34,6 @@ install(FILES packaging/qmodem.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/appl
 install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmodem)
 install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
 install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/AT-COMMANDS.md docs/DESIGN.md
+install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/NORDIC.md docs/AT-COMMANDS.md docs/DESIGN.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES tools/nordic/qmodem.conf DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)

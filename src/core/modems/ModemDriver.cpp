@@ -6,6 +6,7 @@
 #include "modems/GenericDriver.h"
 #include "modems/QuectelEc25Driver.h"
 #include "modems/SierraWp76Driver.h"
+#include "modems/NordicNrf91Driver.h"
 
 #include <QMap>
 
@@ -37,6 +38,7 @@ std::unique_ptr<ModemDriver> createModemDriver(const ModemProfile &profile)
 {
     if (profile.driver == QLatin1String("quectel-ec25")) return std::make_unique<QuectelEc25Driver>(profile);
     if (profile.driver == QLatin1String("sierra-wp76")) return std::make_unique<SierraWp76Driver>(profile);
+    if (profile.driver == QLatin1String("nordic-nrf91")) return std::make_unique<NordicNrf91Driver>(profile);
     return std::make_unique<GenericDriver>(profile);
 }
 

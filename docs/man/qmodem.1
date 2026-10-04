@@ -1,6 +1,6 @@
-.TH QMODEM 1 "2026-10-03" "qmodem 1.1.1" "User Commands"
+.TH QMODEM 1 "2026-10-04" "qmodem 1.2.0" "User Commands"
 .SH NAME
-qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx)
+qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151)
 .SH SYNOPSIS
 .B qmodem
 .RB [ \-\-at
@@ -25,7 +25,7 @@ qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx)
 .SH DESCRIPTION
 .B qmodem
 is a graphical workbench for cellular modules: the Quectel EC25 (USB 2c7c:0125), the Sierra
-Wireless WP76xx (USB 1199:68c0) and, with fewer details, any 3GPP modem. It shows the radio,
+Wireless WP76xx (USB 1199:68c0), Nordic nRF9151 on Thingy:91 X (USB 1915:910a) and, with fewer details, any 3GPP modem. It shows the radio,
 SIM and eUICC, data connection and GNSS state of the module, and offers an AT terminal, a
 command library, and radio, SIM and GNSS controls. It follows the active Omarchy theme.
 .PP
@@ -122,3 +122,10 @@ Privileged setup helper used through pkexec.
 .PP
 Full documentation:
 .I /usr/share/doc/qmodem/USER-GUIDE.md
+
+.SH NORDIC THINGY:91 X
+The main CDC UART requires an application exposing AT commands; qmodem sends CRLF.
+Factory firmware may expose fewer commands. The second CDC UART is a binary trace port, not NMEA.
+Serial LTE Modem and Serial Modem provide GNSS over the AT port. There is no USB QMI/MBIM
+host data interface; NetworkManager commands do not configure the module's PDP contexts.
+See NORDIC.md in the installed documentation for setup and validation status.

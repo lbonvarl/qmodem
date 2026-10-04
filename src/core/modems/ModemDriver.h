@@ -39,6 +39,8 @@ struct DriverStep
     QString command;
     std::function<void(const AtResult &, ModemState &)> apply;
     int timeoutMs = 3000;
+    QString urcPrefix = {};
+    std::function<bool(const QStringList &)> urcDone = {};
 };
 
 // Implements one modem family's command set on top of the normalized state.
@@ -70,6 +72,9 @@ public:
     // gnssOn, gnssOff, gnssColdStart (stop first, then clear assistance data,
     // then start), gnssConfig{key, value}, urcPort{value}.
     virtual QStringList actionCommands(const QString &action, const QVariantMap &args, const ModemState &state) const;
+    // Restore the previous functional mode after a failed offline configuration.
+    virtual QString actionRecoveryCommand(const QString &action, const ModemState &state) const { return {}; }
+    virtual void applyUrc(const QString &line, ModemState &state) const {}
 
     // How eUICC APDUs are carried: "ccho" (AT+CCHO/AT+CGLA) or "csim" (AT+CSIM
     // with MANAGE CHANNEL).

@@ -10,6 +10,7 @@ show only what that modem supports.
 |---|---|---|---|
 | Quectel EC25 (EC25-E, EG25) | `2c7c:0125` | `quectel-ec25` | Full support, validated on EC25-E `EC25EFAR08A07M4G` |
 | Sierra Wireless WP76xx (WP7607 on a mangOH board) | `1199:68c0` | `sierra-wp76` | Full support, validated on WP7607 `SWI9X07Y_02.37.06.05` |
+| Nordic nRF9151 (Thingy:91 X) | `1915:910a` | `nordic-nrf91` | USB/native read-only telemetry validated on modem firmware 2.0.2; writes/SLM/Serial Modem simulated, [firmware details](NORDIC.md) |
 | Any other 3GPP modem | (port override) | `generic` | Identity, SIM, registration, CSQ signal, PDP contexts, clock |
 
 ### What each modem supports
@@ -30,7 +31,7 @@ show only what that modem supports.
 
 ## Ports and the udev rule
 
-Both modems expose one AT interface that qmodem drives itself and one NMEA interface.
+EC25 and WP76xx expose one AT interface that qmodem drives itself and one NMEA interface.
 `78-qmodem.rules` tells ModemManager to leave them alone. ModemManager keeps the QMI
 port and runs the data call for NetworkManager.
 
@@ -42,6 +43,11 @@ port and runs the data call for NetworkManager.
 The WP76xx has a single AT interface, so ModemManager runs it over QMI alone, which is
 all the data call needs. **Setup** checks that the installed rule lists the connected
 modem and offers **Update rule** when it doesn't.
+
+Thingy:91 X uses if01 for the application UART and if04 for binary traces (typically
+`ttyACM0` and `ttyACM1`). Both are ignored by ModemManager. GNSS uses the application
+AT port with compatible serial modem firmware. See [NORDIC.md](NORDIC.md) for its
+feature matrix, firmware setup and the limits compared with EC25/WP76xx.
 
 ### WP76xx specifics
 
@@ -64,7 +70,7 @@ modem and offers **Update rule** when it doesn't.
 2. **USB id:** discovery scans `/sys/bus/usb/devices` for a profile's `vid:pid`. When
    several profiles share an id, the ATI text picks between them.
 3. **ATI model:** with `--at` port overrides (or the simulator) there is no USB id, so
-   qmodem matches the ATI answer against each profile's `modelPattern`.
+   qmodem matches the ATI answer (or CGMM fallback) against each profile's `modelPattern`.
 4. **Fallback:** the generic 3GPP profile. **Setup** shows a warning.
 
 **Device → Modem profile** shows which step applied ("Recognised by").
@@ -93,12 +99,12 @@ files** or restart qmodem.
 | Key | Meaning |
 |---|---|
 | `id` | Unique profile id. A user file with an existing id overrides that profile. |
-| `driver` | `quectel-ec25`, `sierra-wp76` or `generic`. Defaults to `id`. |
+| `driver` | `quectel-ec25`, `sierra-wp76`, `nordic-nrf91` or `generic`. Defaults to `id`. |
 | `vendor`, `name` | Shown in the sidebar, Setup and Device pages. |
 | `usb` | USB ids that select this profile. |
 | `modelPattern` | Regular expression (case-insensitive, multi-line) matched against the ATI answer. |
 | `ports` | USB interface number per role: `at`, `nmea`, `dm`, `modem` (secondary AT), `qmi`, `ecm`. `bInterfaceNumber` is hex in sysfs; write the decimal value (0x13 → 19). |
-| `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`. |
+| `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm`. |
 | `quickCommands` | Default quick commands for this modem. Your own edits are stored per modem. |
 | `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands` (bands shown in the editor). WP76: `cndPassword`, `legatoHost`. Any modem: `nmeaStart`, a line written to the NMEA port to make it stream (`$GPS_START` on Sierra and Qualcomm NMEA ports). |
 

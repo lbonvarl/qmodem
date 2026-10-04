@@ -71,6 +71,8 @@ Page {
         Field { label: qsTr("Manufacturer"); value: page.id_.manufacturer }
         Field { label: qsTr("Model"); value: page.id_.model }
         Field { label: qsTr("Revision"); value: page.id_.revision }
+        Field { visible: page.id_.slmVersion !== undefined; label: qsTr("Serial LTE Modem"); value: page.id_.slmVersion }
+        Field { visible: page.id_.serialModemVersion !== undefined; label: qsTr("Serial Modem"); value: page.id_.serialModemVersion }
         Field { label: qsTr("Firmware"); value: page.id_.firmware; wrap: true; visible: page.id_.firmware !== page.id_.revision }
         Field { label: qsTr("Sub-edition"); value: page.id_.subEdition; visible: page.id_.subEdition !== undefined }
         Field { label: qsTr("Hardware"); value: page.id_.hwRevision !== undefined ? qsTr("rev %1").arg(page.id_.hwRevision) + (page.id_.sku ? " · SKU " + page.id_.sku : "") : undefined; visible: page.id_.hwRevision !== undefined }
@@ -235,6 +237,7 @@ Page {
         }
         QButton {
             text: qsTr("Reboot module")
+            visible: !!page.caps.rebootCommand
             glyph: Icons.power
             danger: true
             enabled: App.modem.ready

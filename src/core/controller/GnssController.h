@@ -13,8 +13,8 @@
 class QTcpSocket;
 class SerialPort;
 
-// GNSS data path: NMEA from the modem's NMEA port (or gpsd when it owns the
-// port), decoded into a fix, satellite view, track and TTFF measurement.
+// GNSS data path: NMEA from a separate/shared port or gpsd, or native PVT on
+// the AT port, decoded into a fix, available sky data, track and TTFF.
 class GnssController : public QObject
 {
     Q_OBJECT
@@ -40,6 +40,8 @@ public:
     ~GnssController() override;
 
     void setNmeaPort(const QString &path);
+    void setInBand(bool enabled);
+    void feedFix(const QVariantMap &fix);
     // Written to the NMEA port after opening it and when the engine starts:
     // Sierra/Qualcomm ports stream only after "$GPS_START" (profile setting
     // "nmeaStart"). Empty for modems that stream on their own.
@@ -100,6 +102,7 @@ private:
     QString m_source = QStringLiteral("none");
     QString m_sourceDetail;
     bool m_receiving = false;
+    bool m_inBand = false;
     QByteArray m_buffer;
     NmeaDecoder m_decoder;
     QTimer m_publishTimer;

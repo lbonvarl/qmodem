@@ -50,7 +50,7 @@ int fail(const QString &message)
 void withDriver(AtEngine *engine, const ModemPorts &ports, const QString &forced,
                 std::function<void(std::shared_ptr<ModemDriver>)> done)
 {
-    engine->send(QStringLiteral("ATI"), AtRequest::Interactive, [=](const AtResult &r) {
+    auto identify = [=](const AtResult &r) {
         const ModemProfile profile = ModemProfiles::resolve(ports.vendorId, ports.productId,
                                                             r.ok() ? r.lines.join(u'\n') : QString(), forced);
         std::shared_ptr<ModemDriver> driver = createModemDriver(profile);
@@ -71,6 +71,10 @@ void withDriver(AtEngine *engine, const ModemPorts &ports, const QString &forced
             };
             engine->send(std::move(req));
         }
+    };
+    engine->send(QStringLiteral("ATI"), AtRequest::Interactive, [=](const AtResult &r) {
+        if (r.ok()) identify(r);
+        else engine->send(QStringLiteral("AT+CGMM"), AtRequest::Interactive, identify, 8000, QStringLiteral("cli"));
     }, 8000, QStringLiteral("cli"));
 }
 
@@ -89,10 +93,18 @@ void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStrin
             return;
         }
         const DriverStep s = queue->takeFirst();
-        engine->send(s.command, AtRequest::Interactive, [s, state, next](const AtResult &r) {
+        AtRequest req;
+        req.command = s.command;
+        req.priority = AtRequest::Interactive;
+        req.timeoutMs = qMax(s.timeoutMs, 8000);
+        req.tag = QStringLiteral("cli");
+        req.urcPrefix = s.urcPrefix;
+        req.urcDone = s.urcDone;
+        req.callback = [s, state, next](const AtResult &r) {
             if (s.apply && r.status != AtResult::Status::Timeout) s.apply(r, *state);
             (*next)();
-        }, qMax(s.timeoutMs, 8000), QStringLiteral("cli"));
+        };
+        engine->send(std::move(req));
     };
     (*next)();
 }
@@ -133,7 +145,7 @@ int main(int argc, char *argv[])
     if (args.isEmpty()) cli.showHelp(2);
     const QString command = args.first();
 
-    const ModemPorts ports = Discovery::find();
+    const ModemPorts ports = cli.isSet(portOpt) ? ModemPorts() : Discovery::find();
     if (command == QLatin1String("ports")) {
         printJson(ports.toMap());
         return ports.found ? 0 : 1;

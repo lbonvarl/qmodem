@@ -1,0 +1,298 @@
+#include "at/AtParse.h"
+#include "controller/GnssController.h"
+#include "controller/ModemController.h"
+#include "library/CommandLibrary.h"
+#include "modems/NordicNrf91Driver.h"
+#include "nordic/NordicParsers.h"
+#include "util/Settings.h"
+
+#include <QJsonDocument>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace N = NordicParsers;
+
+class TstNordic : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(home.isValid());
+        qputenv("XDG_CONFIG_HOME", home.filePath("config").toLocal8Bit());
+        qputenv("XDG_STATE_HOME", home.filePath("state").toLocal8Bit());
+        QStandardPaths::setTestModeEnabled(false);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.filePath("config"));
+    }
+
+    void cleanup()
+    {
+        sim.kill();
+        if (sim.state() != QProcess::NotRunning) sim.waitForFinished(2000);
+    }
+
+    void prefixes()
+    {
+        QCOMPARE(AtParse::prefixOf("%XMONITOR: 0"), QStringLiteral("%XMONITOR"));
+        QCOMPARE(AtParse::responsePrefixFor("at#xgps?"), QStringLiteral("#XGPS"));
+        QCOMPARE(AtParse::fields("%XBANDLOCK: \"1000\",\"\",\"\""), QStringList({ "1000", "", "" }));
+        CommandLibrary lib;
+        lib.loadDefaults();
+        QCOMPARE(CommandLibrary::vendorOf("AT%XMONITOR"), QStringLiteral("nordic"));
+        QCOMPARE(CommandLibrary::vendorOf("AT#XGPS?"), QStringLiteral("nordic-slm"));
+        QCOMPARE(lib.classify("AT#XRESET").value("risk").toString(), QStringLiteral("!"));
+        QCOMPARE(lib.classify("AT%XBANDLOCK=0").value("risk").toString(), QStringLiteral("!"));
+        QCOMPARE(lib.classify("AT%NCELLMEAS").value("risk").toString(), QStringLiteral("R"));
+    }
+
+    void radioParsers()
+    {
+        const auto m = N::monitor({ "%XMONITOR: 5,\"SimNet\",\"Sim\",\"00101\",\"1A2B\",9,3,\"01A2B301\",114,1501,40,33,\"0010\",\"00000101\",\"00100001\",\"00000000\"" });
+        QVERIFY(m.value("registered").toBool());
+        QVERIFY(m.value("roaming").toBool());
+        const auto s = m.value("serving").toMap();
+        QCOMPARE(s.value("rat").toString(), QStringLiteral("NB-IoT"));
+        QCOMPARE(s.value("rsrp").toDouble(), -101.0);
+        QCOMPARE(s.value("sinr").toDouble(), 8.0);
+        QCOMPARE(s.value("dlMHz").toDouble(), 1835.1);
+        QCOMPARE(s.value("enbId").toInt(), 0x1A2B3);
+        QCOMPARE(s.value("sector").toInt(), 1);
+        QCOMPARE(m.value("tauSeconds").toInt(), 3600);
+        QCOMPARE(m.value("activeTimeSeconds").toInt(), 10);
+        QCOMPARE(N::cesq({ "+CESQ: 99,99,255,255,18,40" }).value("rsrq").toDouble(), -11.0);
+        QVERIFY(N::cesq({ "+CESQ: 99,99,255,255,255,255" }).isEmpty());
+        QVERIFY(N::monitor({ "%XMONITOR: 0" }).value("serving").toMap().isEmpty());
+        QVERIFY(N::monitor({ "%XMONITOR: nonsense" }).isEmpty());
+        const auto unknown = N::monitor({ "%XMONITOR: 1,\"\",\"\",\"00101\",\"1A2B\",7,3,\"01A2B301\",114,1501,255,127" });
+        QVERIFY(!unknown.value("signal").toMap().contains("rsrp"));
+        QVERIFY(!unknown.value("signal").toMap().contains("sinr"));
+        QCOMPARE(N::connectivityStats({ "%XCONNSTAT: 2,3,45,60,708,650" }).value("sent").toLongLong(), 45000LL);
+        QVERIFY(N::connectivityStats({ "%XCONNSTAT: 2,3,-1,60,708,650" }).isEmpty());
+        QCOMPARE(N::monitor({ "%XMONITOR: 1,\"\",\"\",\"00101\",\"1A2B\",7,85,\"01A2B301\",114,70366,40,33" })
+            .value("serving").toMap().value("dlMHz").toDouble(), 728.0);
+    }
+
+    void neighbours()
+    {
+        const auto m = N::cells({ "%NCELLMEAS: 0,\"01A2B301\",\"00101\",\"1A2B\",65535,1501,114,40,18,10000,1501,211,35,16,0,6300,417,45,20,184,0" });
+        const auto n = m.value("neighbours").toList();
+        QCOMPARE(n.size(), 2);
+        QCOMPARE(n[0].toMap().value("rsrp").toDouble(), -106.0);
+        QCOMPARE(n[0].toMap().value("rsrq").toDouble(), -12.0);
+        QCOMPARE(n[0].toMap().value("kind").toString(), QStringLiteral("intra"));
+        QCOMPARE(n[1].toMap().value("kind").toString(), QStringLiteral("inter"));
+        QVERIFY(N::cells({ "%NCELLMEAS: 1" }).value("neighbours").toList().isEmpty());
+    }
+
+    void masksAndModes()
+    {
+        const QVariantList bands{ 1, 3, 65, 66, 85 };
+        const auto mask = N::bandMask(bands);
+        QCOMPARE(mask.size(), 85);
+        QCOMPARE(N::bandsFromMask(mask), bands);
+        QVERIFY(N::bandMask({ 0 }).isEmpty());
+        QVERIFY(N::bandMask({ 89 }).isEmpty());
+        QVERIFY(N::bandMask({ 1.5 }).isEmpty());
+        QVERIFY(N::bandMask({ true }).isEmpty());
+        QVERIFY(N::bandsFromMask("10x1").isEmpty());
+        const auto lock = N::bandLock({ "%XBANDLOCK: \"101\",\"100\",\"\"" }, { 1, 3, 65 });
+        QCOMPARE(lock.value("lteBands").toList(), QVariantList{ 3 });
+        QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 1,1,1,4" }).value("ratMode").toString(), QStringLiteral("prefer-4"));
+        QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 0,0,1,0" }).value("ratMode").toString(), QStringLiteral("gnss-only"));
+        QVERIFY(N::systemMode({ "%XSYSTEMMODE: 1,1,1,99" }).isEmpty());
+        QCOMPARE(N::timerSeconds("11100000", true), -1);
+        QCOMPARE(N::timerSeconds("bad", false), -1);
+    }
+
+    void gnssParsers()
+    {
+        const QString pvt = "#XGPS: 48.858370,2.294480,82.0,5.0,1.0,90.0,\"2026-10-04 12:30:00\"";
+        const auto m = N::gpsFix(pvt);
+        QVERIFY(m.value("hasFix").toBool());
+        QCOMPARE(m.value("speedKmh").toDouble(), 3.6);
+        QCOMPARE(m.value("altitudeReference").toString(), QStringLiteral("WGS-84 ellipsoid"));
+        QVERIFY(N::gpsStatus({ pvt }).isEmpty());
+        QVERIFY(N::gpsStatus({ "#XGPS: 1,4" }).value("on").toBool());
+        QVERIFY(!N::gpsStatus({ "#XGPS: 1,0" }).value("on").toBool());
+        QVERIFY(N::gpsFix(QString(pvt).replace("48.858370", "148.858370")).isEmpty());
+        QVERIFY(N::gpsFix(QString(pvt).replace("82.0", "nan")).isEmpty());
+        QCOMPARE(N::gpsFix(QString(pvt).replace("#XGPS:", "#XGNSSPOS:")), m);
+        QVERIFY(N::gpsStatus({ "#XGNSS: 0,0" }).value("known").toBool());
+    }
+
+    void driverActions()
+    {
+        const auto p = ModemProfiles::byId("nordic-nrf9151");
+        QVERIFY(p.isValid());
+        QCOMPARE(ModemProfiles::resolve({}, {}, "+CGMM: nRF9151").id, p.id);
+        NordicNrf91Driver driver(p);
+        ModemState s;
+        s.network.insert("cfun", 1);
+        s.radioConfig = N::systemMode({ "%XSYSTEMMODE: 1,0,1,0" });
+        const auto action = driver.actionCommands("lteBands", { { "bands", QVariantList{ 3, 65, 85 } } }, s);
+        QCOMPARE(action.first(), QStringLiteral("AT+CFUN=4"));
+        QCOMPARE(action.last(), QStringLiteral("AT+CFUN=1"));
+        QVERIFY(action[1].contains(N::bandMask({ 3, 65, 85 })));
+        const auto mode = driver.actionCommands("ratMode", { { "value", "nb-iot" } }, s);
+        QCOMPARE(mode[1], QStringLiteral("AT%XSYSTEMMODE=0,1,1,0"));
+        QVERIFY(driver.actionCommands("gnssOn", {}, s).isEmpty());
+        QVERIFY(driver.actionCommands("reboot", {}, s).isEmpty());
+        QCOMPARE(driver.actionRecoveryCommand("lteBands", s), QStringLiteral("AT+CFUN=1"));
+        s.radioConfig.insert("band", N::bandLock({ "%XBANDLOCK: \"101\",\"\",\"\"" }, { 1, 3, 85 }));
+        QVERIFY(driver.actionCommands("lteBands", { { "bands", QVariantList{ 85 } } }, s).isEmpty());
+    }
+
+    void changingGnssSourceClearsSky()
+    {
+        GnssController gnss;
+        const QString body = QStringLiteral("GPGSV,1,1,01,12,25,216,43");
+        quint8 checksum = 0;
+        for (QChar c : body) checksum ^= quint8(c.toLatin1());
+        const QString line = QStringLiteral("$%1*%2").arg(body, QString::number(checksum, 16).rightJustified(2, u'0').toUpper());
+        gnss.feedLine(line);
+        QTRY_COMPARE(gnss.satellitesInView(), 1);
+        gnss.feedLine(line); // Pending decoder publication must also be cancelled.
+        gnss.setInBand(true);
+        QVERIFY(gnss.satellites().isEmpty());
+        gnss.feedFix(N::gpsFix("#XGNSSPOS: 48.858370,2.294480,82.0,5.0,1.0,90.0,\"2026-10-04 12:30:00\""));
+        QTest::qWait(300);
+        QVERIFY(gnss.fix().value("hasFix").toBool());
+        QVERIFY(gnss.satellites().isEmpty());
+        gnss.stop();
+    }
+
+    void session_data()
+    {
+        QTest::addColumn<QString>("model");
+        QTest::addColumn<bool>("slm");
+        QTest::newRow("SLM") << "nrf9151" << true;
+        QTest::newRow("Serial Modem") << "nrf9151-sm" << true;
+        QTest::newRow("AT Client") << "nrf9151-at" << false;
+    }
+
+    void session()
+    {
+        QFETCH(QString, model);
+        QFETCH(bool, slm);
+        startSim({ "--model", model, "--fix-delay", "1" });
+        Settings settings;
+        settings.setReadOnly(true);
+        settings.setPollFastMs(1000);
+        ModemController modem(&settings);
+        GnssController gnss;
+        gnss.setInBand(true);
+        connect(&modem, &ModemController::gnssFixReceived, &gnss, &GnssController::feedFix);
+        connect(&modem, &ModemController::gnssEngineStarted, &gnss, &GnssController::engineStarted);
+        modem.setPortOverrides(at, {});
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 6000); // ATI/ATE0 rejected; CGMM fallback.
+        QCOMPARE(modem.profile().value("id").toString(), QStringLiteral("nordic-nrf9151"));
+        QTRY_COMPARE_WITH_TIMEOUT(modem.identity().value("model").toString(), QStringLiteral("nRF9151"), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().contains("band"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.neighbours().size(), 2, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().contains("supported"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.capabilities().value("gnss").toString(), slm ? QStringLiteral("nordic-slm") : QString(), 5000);
+        if (slm) QCOMPARE(modem.gnssEngine().value("command").toString(), model == "nrf9151-sm" ? QStringLiteral("AT#XGNSS") : QStringLiteral("AT#XGPS"));
+        QCOMPARE(modem.capabilities().value("modulePing").toBool(), slm);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.health().value("maxTemp").toInt() > 20, 5000);
+        QCOMPARE(modem.packet().value("counters").toMap().value("received").toLongLong(), 60000LL);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.rsrpSeries()->count() > 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.rssiSeries()->count() > 0, 5000);
+        const auto bandBefore = modem.radioConfig().value("band").toMap();
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        modem.setLteBands({ 3 });
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(!finished[0][1].toBool());
+        settings.setReadOnly(false);
+        finished.clear();
+        modem.setLteBands({ 3 });
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY2(finished[0][1].toBool(), qPrintable(finished[0][2].toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("band").toMap().value("lteBands").toList(), QVariantList{ 3 }, 5000);
+        QCOMPARE(modem.radioConfig().value("band").toMap().value("permanentMask"), bandBefore.value("permanentMask"));
+        modem.revertBands();
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("band").toMap().value("lteBands").toList(), bandBefore.value("lteBands").toList(), 5000);
+        modem.setRatMode("nb-iot");
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("ratMode").toString(), QStringLiteral("nb-iot"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.serving().value("rat").toString(), QStringLiteral("NB-IoT"), 5000);
+        QCOMPARE(modem.network().value("cfun").toInt(), 1);
+        modem.setPowerSaving(true, "00100001", "00000101");
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("psm").toMap().value("mode").toInt(), 1, 5000);
+        modem.setEdrx(true, 5, "0011");
+        QTRY_COMPARE_WITH_TIMEOUT(modem.radioConfig().value("edrx").toList().value(0).toMap().value("bits").toString(), QStringLiteral("0011"), 5000);
+        modem.activateContext(0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.packet().value("contexts").toList().value(0).toMap().value("active").toBool(), 5000);
+        if (slm) {
+            modem.ping("8.8.8.8", 3);
+            QTRY_COMPARE_WITH_TIMEOUT(modem.diagnostics().value("ping").toMap().value("received").toInt(), 3, 5000);
+            modem.dnsLookup("example.com");
+            QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().value("dns").toMap().value("ok").toBool(), 5000);
+            modem.setGnssEnabled(true);
+            QTRY_VERIFY_WITH_TIMEOUT(gnss.fix().value("hasFix").toBool(), 5000);
+            QVERIFY(!gnss.track().isEmpty());
+            QCOMPARE(gnss.source(), QStringLiteral("at"));
+            QVERIFY(gnss.satellites().isEmpty()); // SLM PVT doesn't invent sky data.
+            modem.gnssColdStart();
+            QTRY_VERIFY_WITH_TIMEOUT(!modem.busyActions().contains("coldstart"), 5000);
+        } else {
+            finished.clear();
+            modem.setGnssEnabled(true);
+            QCOMPARE(finished.count(), 1);
+            QVERIFY(!finished[0][1].toBool());
+        }
+        modem.readEuicc();
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.busyActions().contains("euicc"), 8000);
+        QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
+        QVERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
+    }
+
+    void radioRecovery()
+    {
+        startSim({ "--model", "nrf9151", "--reject-bands" });
+        Settings settings;
+        settings.setReadOnly(false);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, {});
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().contains("band"), 7000);
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        modem.setLteBands({ 3 });
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(!finished[0][1].toBool());
+        modem.refresh("config");
+        QTRY_COMPARE_WITH_TIMEOUT(modem.network().value("cfun").toInt(), 1, 5000);
+        modem.shutdown();
+    }
+
+    void cliStatus()
+    {
+        startSim({ "--model", "nrf9151-at" });
+        QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "status" });
+        QVERIFY(cli.waitForFinished(15000));
+        QCOMPARE(cli.exitCode(), 0);
+        const auto json = QJsonDocument::fromJson(cli.readAllStandardOutput()).object();
+        QCOMPARE(json.value("profile").toString(), QStringLiteral("nordic-nrf9151"));
+        QCOMPARE(json.value("neighbours").toArray().size(), 2);
+    }
+
+private:
+    void startSim(const QStringList &args)
+    {
+        sim.start(QStringLiteral(QMODEM_SIM_PATH), args);
+        QVERIFY(sim.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(sim.bytesAvailable() > 10, 3000);
+        const auto out = QString::fromLatin1(sim.readAllStandardOutput());
+        at = out.section("AT=", 1).section(u'\n', 0, 0);
+        QVERIFY(!at.isEmpty());
+    }
+    QTemporaryDir home;
+    QProcess sim;
+    QString at;
+};
+
+QTEST_GUILESS_MAIN(TstNordic)
+#include "tst_nordic.moc"

@@ -32,7 +32,8 @@ Item {
                 glyph: Icons.play
                 Layout.fillWidth: true
                 Repeater {
-                    model: App.library.macros.filter(m => !m.modems || m.modems.indexOf(App.modem.profile.id || App.settings.activeModem) >= 0)
+                    model: App.library.macros.filter(m => (!m.modems || m.modems.indexOf(App.modem.profile.id || App.settings.activeModem) >= 0)
+                        && (!m.firmware || m.firmware === App.modem.capabilities.serialDialect))
                     QButton {
                         required property var modelData
                         Layout.fillWidth: true
