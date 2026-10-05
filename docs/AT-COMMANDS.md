@@ -1,4 +1,4 @@
-# qmodem command catalogue (draft)
+# qmodem command catalogue
 
 This is the human-readable companion of `data/commands.json`, the library that drives the
 Command Library page, terminal autocomplete and the risk guard. Add your own entries in
@@ -14,6 +14,8 @@ Command Library page, terminal autocomplete and the risk guard. Add your own ent
   [§12](#12-sierra-wireless-wp76xx). In the library the marks are per modem profile
   (`"support": { "quectel-ec25": …, "sierra-wp76": … }`), and the Commands page shows the
   connected modem's.
+- **Cinterion:** ELS61-E R2 entries are marked `documented`; the live AT channels were owned
+  by ModemManager during integration. See [CINTERION.md](CINTERION.md) for details.
 - **Std:** 3GPP TS 27.007 / 27.005, V.250, or `Q` = Quectel extension.
 - **Timeout:** typical upper bound the AT engine should allow (the default is 2 s).
 
@@ -236,7 +238,7 @@ retry with xx · `6A82` file or applet not found · `6A88` reference data not fo
 - `type`: `int`, `string`, `hex`, `enum` (with `options: [{value, label}]`) or `secret` (masked, never logged).
 - `urc`: the command completes on that URC after `OK`. `timeoutMs` overrides the default 15 s.
 - `sensitive`: hide the value in history and logs.
-- `vendor`: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic` or `nordic-slm`. Derived from the prefix when absent. The
+- `vendor`: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm` or `cinterion`. Derived from the prefix when absent. The
   Commands page shows the sets listed in the connected modem's profile.
 - `support`: per modem profile id, `verified`, `documented` or `unsupported`. The v1.0 field `ec25` is still read.
 - Macros may carry `"modems": ["<profile id>"]` to appear only for those modems.
@@ -306,3 +308,29 @@ The `firmware` field filters incompatible serial application templates.
 Both asynchronous cell measurements and ping use the engine's URC collection.
 GNSS position notifications are separated from AT query responses. Socket payload
 streaming and binary/transparent data mode require a dedicated transfer tool.
+
+## 14. Cinterion ELS61-E R2 / Zoom 4625
+
+Commands below follow the ELS61-E R2 AT Command Set 02.000a. Library support is marked
+`documented` rather than physically verified: ModemManager retained ownership of the USB AT
+interfaces while this driver was integrated.
+
+| Command | Purpose | Risk | Notes |
+|---|---|---|---|
+| `AT^SMONI` | Serving-cell data | R | 2G/3G/4G layouts; qmodem polls and normalizes the result |
+| `AT^SMONP` | Neighbor cells | R | qmodem polls only when registered; do not run while deregistered |
+| `AT^SXRAT?` / `AT^SXRAT=<0-6>` | Read / select GSM, UMTS and LTE combinations | R/W | May cause cell reselection or detachment |
+| `AT^SCFG="Radio/Band/2G|3G|4G"` | Read the band masks | R | Hex bit masks; GSM 900/1800, UMTS B1/B8, LTE B1/B3/B8/B20/B28 |
+| `AT^SCFG="Radio/Band/2G|3G","0x…"` | Set GSM or UMTS bands | W | `0x04`/`0x10` for GSM 900/1800; `0x01`/`0x80` for UMTS B1/B8 |
+| `AT^SCFG="Radio/Band/4G","0x…"` | Set LTE band mask | W | Immediate; zero and unsupported masks are rejected by the UI |
+| `AT+CPINR`, `AT+CCID`, `AT+CCHO`, `AT+CGLA`, `AT+CCHC` | SIM retries/ICCID and logical-channel APDUs | R/! | `CCHO/CGLA` is the eUICC transport; card contents determine whether ISD-R exists |
+| `AT^SBV`, `AT^SCTM?` | Supply voltage and thermal status | R | Temperature value only when `tempCtrl=1`; qmodem does not enable it |
+| `AT^SICS?`, `AT^SICI?` | Embedded data profiles and connection state | R | Separate from the host's ECM bearer |
+| `AT^SIPS="connection","save",<id>` | Persist one embedded data profile | W | Writes the selected connection profile to non-volatile storage |
+| `AT^SISX=Ping,…`, `AT^SISX=HostByName,…` | Module-side ping and DNS | W | May open a default or configured bearer and incur data charges |
+| `AT+CMUX=0` | Enter 3GPP 27.010 basic-mode multiplexing | ! | Host initiates within five seconds; default maximum frame size 98 bytes. qmodem keeps CMUX off because multiple AT and ECM USB interfaces are already present. |
+| `AT^SSRVSET="actSrvSet"` | Read ECM/MBIM service set | R | Writing a different set requires restart and changes the USB composition |
+
+The ELS61-E R2 documentation does not specify a GNSS receiver or module-side NTP service.
+Its auxiliary ACM port labels are not evidence of NMEA output. The full feature scope and
+USB layout are in [CINTERION.md](CINTERION.md).

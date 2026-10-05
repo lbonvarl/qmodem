@@ -202,6 +202,43 @@ private slots:
         QVERIFY(ports.qmi.isEmpty());
     }
 
+    void discoveryCinterionZoom4625()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dev = root.filePath(QStringLiteral("1-1.7"));
+        auto write = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        };
+        write(dev + "/idVendor", "1e2d\n");
+        write(dev + "/idProduct", "005b\n");
+        write(dev + "/manufacturer", "Cinterion Wireless Modules\n");
+        write(dev + "/product", "ELSx\n");
+        for (int i = 0; i < 5; ++i) {
+            const QString iface = dev + QStringLiteral("/1-1.7:1.%1").arg(i * 2);
+            write(iface + "/bInterfaceNumber", QStringLiteral("%1\n").arg(i * 2, 2, 10, QLatin1Char('0')).toLatin1());
+            QDir().mkpath(iface + QStringLiteral("/tty/ttyACM%1").arg(i));
+        }
+        const QString firstEcm = dev + QStringLiteral("/1-1.7:1.10");
+        write(firstEcm + "/bInterfaceNumber", "0a\n");
+        QDir().mkpath(firstEcm + "/net/enx-cinterion0");
+        const QString secondEcm = dev + QStringLiteral("/1-1.7:1.12");
+        write(secondEcm + "/bInterfaceNumber", "0c\n");
+        QDir().mkpath(secondEcm + "/net/enx-cinterion1");
+
+        const ModemPorts p = Discovery::find(root.path());
+        QVERIFY(p.found);
+        QCOMPARE(p.profileId, QStringLiteral("cinterion-els61"));
+        QCOMPARE(p.modem, QStringLiteral("/dev/ttyACM0")); // stays with ModemManager
+        QCOMPARE(p.at, QStringLiteral("/dev/ttyACM1"));    // qmodem secondary AT channel
+        QVERIFY(p.nmea.isEmpty());
+        QCOMPARE(p.ecm, QStringLiteral("enx-cinterion0"));
+        QCOMPARE(p.netdev, QStringLiteral("enx-cinterion1"));
+    }
+
     void discoveryIgnoresUnknownDevices()
     {
         QTemporaryDir root;

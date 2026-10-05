@@ -41,6 +41,7 @@ struct DriverStep
     int timeoutMs = 3000;
     QString urcPrefix = {};
     std::function<bool(const QStringList &)> urcDone = {};
+    std::function<bool(const ModemState &)> shouldRun = {};
 };
 
 // Implements one modem family's command set on top of the normalized state.

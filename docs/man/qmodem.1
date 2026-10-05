@@ -1,6 +1,6 @@
-.TH QMODEM 1 "2026-10-05" "qmodem 1.3.1" "User Commands"
+.TH QMODEM 1 "2026-10-05" "qmodem 1.4.0" "User Commands"
 .SH NAME
-qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151)
+qmodem \- workbench for cellular modems (Quectel EC25, Sierra WP76xx, Nordic nRF9151, Cinterion ELS61-E R2)
 .SH SYNOPSIS
 .B qmodem
 .RB [ \-\-at
@@ -25,7 +25,8 @@ qmodem \- workbench for cellular modems (Quectel EC25, Sierra Wireless WP76xx, N
 .SH DESCRIPTION
 .B qmodem
 is a graphical workbench for cellular modules: the Quectel EC25 (USB 2c7c:0125), the Sierra
-Wireless WP76xx (USB 1199:68c0), Nordic nRF9151 on Thingy:91 X (USB 1915:910a) and, with fewer details, any 3GPP modem. It shows the radio,
+Wireless WP76xx (USB 1199:68c0), Nordic nRF9151 on Thingy:91 X (USB 1915:910a), Cinterion
+ELS61-E R2 / Zoom 4625 (USB 1e2d:005b) and, with fewer details, any 3GPP modem. It shows the radio,
 SIM and eUICC, data connection and GNSS state of the module, and offers an AT terminal, a
 command library, and radio, SIM and GNSS controls. It follows the active Omarchy theme.
 .PP
@@ -34,13 +35,15 @@ a modem profile selects its ports and command set. Profiles can be overridden or
 .IR ~/.config/qmodem/modems/ .
 .PP
 ModemManager and NetworkManager run the data call; qmodem manages NetworkManager gsm profiles
-and talks to the AT port (usually
-.IR /dev/ttyUSB2 )
-and NMEA port (usually
-.IR /dev/ttyUSB1 )
-directly. The udev rule
+and talks directly to the modem AT port (usually
+.IR /dev/ttyUSB2 ;
+the Cinterion ELS61-E R2 uses its secondary AT channel, normally
+.IR /dev/ttyACM1 ).
+Where supported, qmodem also reads the GNSS/NMEA port (usually
+.IR /dev/ttyUSB1 ).
+The udev rule
 .I 78-qmodem.rules
-tells ModemManager to leave those two ports alone.
+tells ModemManager to leave qmodem-owned AT and NMEA ports alone.
 .PP
 qmodem starts in read-only mode, which blocks every command that changes the module. It can be
 turned off in Settings.

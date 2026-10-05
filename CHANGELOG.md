@@ -2,6 +2,29 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.4.0] — 2026-10-05
+
+### Added
+- Cinterion ELS61-E R2 / Zoom 4625 (`1e2d:005b`) profile and driver: SIM/eUICC APDU
+  transport, GSM/UMTS/LTE serving and neighbor cells, RAT and LTE-band controls, PDP and
+  embedded bearer state, module-side ping/DNS, supply voltage, and thermal status.
+- Reserve USB interface 02 for qmodem while leaving the primary AT interface and ECM data
+  interfaces available to ModemManager and NetworkManager.
+- Add Cinterion AT command entries and a device guide covering CMUX, USB ownership, data
+  paths, firmware scope and validation limits.
+
+### Verified
+- Automated tests cover the Cinterion USB profile/discovery, normalized radio and health
+  parsers, band/RAT actions, SIM parsing and command-library filtering.
+- The attached modem's USB identity was observed and ModemManager reported ELS61-E R2,
+  firmware 02.000. Direct qmodem polling remains to be tested in the UI because
+  ModemManager owned the AT ports during integration.
+
+### Limits
+- GNSS is not offered: the ELS61-E R2 hardware/AT documentation does not specify a GNSS
+  receiver. CMUX is documented but not activated by qmodem because separate USB AT and ECM
+  interfaces are already available.
+
 ## Unreleased
 
 ## [1.3.1] — 2026-10-05

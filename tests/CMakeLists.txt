@@ -17,6 +17,7 @@ qmodem_test(tst_system)
 qmodem_test(tst_session)
 qmodem_test(tst_sierra)
 qmodem_test(tst_nordic)
+qmodem_test(tst_cinterion)
 add_dependencies(tst_nordic qmodem-sim qmodemctl)
 target_compile_definitions(tst_nordic PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>" QMODEM_CTL_PATH="$<TARGET_FILE:qmodemctl>")
 

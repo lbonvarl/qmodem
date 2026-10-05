@@ -136,7 +136,7 @@ private slots:
     void urcDuringCommand()
     {
         handler = [this](const QString &) {
-            modem->write("\r\n+CEREG: 5\r\n\r\n+COPS: 0,0,\"SFR Kigen\",7\r\n\r\nOK\r\n");
+            modem->write("\r\n+CEREG: 5\r\n\r\n^SCTM_B: -1\r\n\r\n+COPS: 0,0,\"SFR Kigen\",7\r\n\r\nOK\r\n");
         };
         QSignalSpy urcs(engine.get(), &AtEngine::urc);
         AtResult result;
@@ -144,8 +144,9 @@ private slots:
         engine->send(QStringLiteral("AT+COPS?"), AtRequest::Poll, [&](const AtResult &r) { result = r; done = true; });
         QTRY_VERIFY(done);
         QCOMPARE(result.lines, QStringList({ "+COPS: 0,0,\"SFR Kigen\",7" }));
-        QCOMPARE(urcs.count(), 1);
+        QCOMPARE(urcs.count(), 2);
         QCOMPARE(urcs.at(0).at(0).toString(), QStringLiteral("+CEREG: 5"));
+        QCOMPARE(urcs.at(1).at(0).toString(), QStringLiteral("^SCTM_B: -1"));
     }
 
     void ownPrefixIsNotUrc()

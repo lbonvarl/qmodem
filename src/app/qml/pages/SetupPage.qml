@@ -108,14 +108,18 @@ Page {
         onFix: App.system.runHelper("enable-mm")
     }
     Check {
-        title: page.hostData ? qsTr("Port rule: ModemManager leaves the AT and NMEA ports to qmodem") : qsTr("Port rule: ModemManager ignores the Thingy UART bridge")
+        title: page.hostData ? qsTr("Port rule: ModemManager leaves qmodem's AT port available") : qsTr("Port rule: ModemManager ignores the Thingy UART bridge")
         status: !page.ports.vendorId ? 3 : App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
         detail: !page.ports.vendorId ? qsTr("Using a port override; USB rule coverage cannot be checked.")
               : !App.system.portRuleInstalled ? (page.hostData
-                  ? qsTr("Without it ModemManager grabs %1/%2 and AT traffic would interleave. The rule leaves the QMI port to ModemManager for the data call.").arg(page.nmeaName).arg(page.atName)
+                  ? (page.ports.nmea
+                     ? qsTr("Without it ModemManager may claim %1 (NMEA) or %2 (AT). The rule reserves both for qmodem and leaves the modem's data interfaces with ModemManager.").arg(page.nmeaName).arg(page.atName)
+                     : qsTr("Without it ModemManager may claim %1 for AT probing. The rule reserves that secondary AT channel for qmodem and leaves the primary control and data interfaces with ModemManager.").arg(page.atName))
                   : qsTr("Ignore the main UART and binary modem trace interfaces so probes do not interfere with the firmware."))
               : !page.ruleCovers ? qsTr("78-qmodem.rules is installed but does not list this modem (%1:%2). Reinstall it to update.").arg(page.ports.vendorId).arg(page.ports.productId)
-              : page.hostData ? qsTr("78-qmodem.rules is installed: %1 (NMEA) and %2 (AT) are ignored by ModemManager.").arg(page.nmeaName).arg(page.atName)
+              : page.hostData ? (page.ports.nmea
+                  ? qsTr("78-qmodem.rules is installed: %1 (NMEA) and %2 (AT) are ignored by ModemManager.").arg(page.nmeaName).arg(page.atName)
+                  : qsTr("78-qmodem.rules is installed: %1 (AT) is ignored by ModemManager; the primary control and data interfaces stay available to it.").arg(page.atName))
               : qsTr("78-qmodem.rules is installed: the main UART and binary modem trace ports are ignored by ModemManager.")
         fixText: !page.ports.vendorId ? "" : App.system.portRuleInstalled ? qsTr("Update rule") : qsTr("Install rule")
         fixAction: "install-rule"
@@ -156,12 +160,13 @@ Page {
     }
     Check {
         title: qsTr("GNSS data")
-        status: App.gnss.receiving ? 0 : 1
-        detail: App.gnss.receiving ? qsTr("Receiving GNSS data from %1.").arg(App.gnss.sourceDetail)
+        status: !App.modem.capabilities.gnss ? 3 : App.gnss.receiving ? 0 : 1
+        detail: !App.modem.capabilities.gnss ? qsTr("This modem profile does not document an onboard GNSS receiver.")
+              : App.gnss.receiving ? qsTr("Receiving GNSS data from %1.").arg(App.gnss.sourceDetail)
               : App.modem.gnssEngine.on ? qsTr("The GNSS receiver is running and waiting for a position fix. Give its antenna a clear view of the sky.")
               : App.modem.capabilities.gnssInBand ? qsTr("GNSS uses the main AT port with SLM or Serial Modem firmware. The other CDC port is a binary trace stream.")
               : qsTr("No NMEA yet (%1). Start the engine on the GNSS page.").arg(App.gnss.sourceDetail || qsTr("no source"))
-        fixText: App.gnss.receiving ? "" : qsTr("Open GNSS")
+        fixText: !App.modem.capabilities.gnss || App.gnss.receiving ? "" : qsTr("Open GNSS")
         onFix: Ui.go("gnss")
     }
 }

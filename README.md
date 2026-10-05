@@ -1,7 +1,8 @@
 # qmodem
 
-**A cellular modem workbench for Linux**, for Quectel EC25, Sierra Wireless WP76xx and
-Nordic nRF9151 on Thingy:91 X, with a generic 3GPP fallback for other modems. It covers radio, SIM/eSIM, the data
+**A cellular modem workbench for Linux**, for Quectel EC25, Sierra Wireless WP76xx, Nordic
+nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a generic 3GPP fallback
+for other modems. It covers radio, SIM/eSIM, the data
 connection, GNSS and an AT terminal in one window. It takes its ideas from Quectel
 QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarchy.org).
 
@@ -21,12 +22,14 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
   supports. Profiles can be overridden or added as JSON files ([MODEMS.md](docs/MODEMS.md)).
 - **Radio:** serving cell decoded (eNB/sector, EARFCN to MHz, bandwidth), live
   RSRP/RSRQ/SINR/RSSI charts, a neighbour table with the gap to the serving cell, the LTE band
-  editor (EC25 masks, WP76 presets, Nordic runtime masks) with revert, access technology, operator scan and
+  editor (EC25 masks, WP76 presets, Nordic runtime masks, Cinterion LTE mask) with revert, access technology, operator scan and
   selection, cell lock (EC25).
 - **SIM / eSIM:** PIN/PUK retries and PIN management, and an **eUICC read-out over AT** (EID,
-  SGP.22 versions, free memory, profile list) with every logical channel tracked and closed.
+  SGP.22 versions, free memory, profile list) with every logical channel tracked and closed
+  (EC25 and Cinterion use CCHO/CGLA; Sierra and Nordic use MANAGE CHANNEL through CSIM).
 - **Data:** NetworkManager gsm profiles (create, edit, connect, metric), IP/DNS, throughput,
-  module PDP contexts, and module-side ping/DNS (EC25 and Nordic serial firmware), NTP (EC25), and Nordic PSM/eDRX and connectivity statistics.
+  module PDP contexts, and module-side ping/DNS (EC25, Nordic serial firmware, Cinterion),
+  NTP (EC25), and Nordic PSM/eDRX and connectivity statistics.
 - **GNSS:** an OSM map recoloured to your theme, sky plot, C/N0 bars, DOP, TTFF, cold start,
   GPX/NMEA recording.
 - **Terminal and Commands:**
@@ -34,7 +37,7 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
     queries
   - history, completion and a live risk hint
   - editable quick-command chips
-  - a 234-entry command library (3GPP, Quectel, Sierra, Qualcomm, Nordic) with parameter forms beside
+  - a command library (3GPP, Quectel, Sierra, Qualcomm, Nordic, Cinterion) with parameter forms beside
     it, filtered for the connected modem
 - **Omarchy-native:** follows the active theme (`colors.toml` + `shell.toml`) and switches
   live, uses the shell's font, Nerd Font icons and keyboard navigation.
@@ -50,6 +53,8 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
     mangOH board)
   - Nordic nRF9151 / Thingy:91 X (USB `1915:910a`, requires an application exposing AT commands;
     [firmware requirements and validation status](docs/NORDIC.md))
+  - Cinterion ELS61-E R2 / Zoom 4625 (USB `1e2d:005b`; current profile uses secondary AT if02
+    and the ECM host data interfaces; [feature scope and test status](docs/CINTERION.md))
   - other 3GPP modems with a profile of your own (generic commands only)
 - Linux with Qt 6.5+ (base, declarative, wayland) and polkit. Omarchy has all of these.
 - Optional: ModemManager + NetworkManager (data connection), gpsd, lpac (eSIM profile changes).
@@ -63,7 +68,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.3.1-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.4.0-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -77,12 +82,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 
 1. Be in the `uucp` group, then log out and back in.
-2. For EC25/WP76 host data, enable ModemManager: `sudo systemctl enable --now ModemManager`.
+2. For EC25/WP76/Cinterion host data, enable ModemManager: `sudo systemctl enable --now ModemManager`.
 3. Make sure the port rule is active. It's installed by the package; for source builds use
-   **Install rule**. It reserves the profile's UART ports for qmodem and leaves EC25/WP76
-   QMI ports to ModemManager. For Thingy:91 X it ignores the main UART and binary trace
-   interfaces. Setup checks that the rule lists your modem when USB discovery is used.
-4. On EC25/WP76, create a data profile on **Data** and connect. On Thingy:91 X,
+   **Install rule**. It reserves the profile's AT ports for qmodem and leaves EC25/WP76 QMI,
+   Thingy:91 X trace, and Cinterion primary AT plus ECM interfaces available to their system
+   managers. Setup checks that the rule lists your modem when USB discovery is used.
+4. On EC25/WP76 and Cinterion, create a host data profile on **Data** and connect. On Thingy:91 X,
    follow [Nordic setup](docs/NORDIC.md): cellular data runs on the device, and GNSS
    uses the shared AT port with serial modem firmware.
 
@@ -93,8 +98,9 @@ Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 | [User guide](docs/USER-GUIDE.md) | Every page, the terminal and quick commands, safety, privacy, theming, CLI, files, troubleshooting |
 | [Modems](docs/MODEMS.md) | Supported modems and their features, recognition, profile files, adding a modem |
 | [Nordic / Thingy:91 X](docs/NORDIC.md) | Firmware choice, supported features, limitations, review findings and tests |
+| [Cinterion ELS61-E R2](docs/CINTERION.md) | USB interfaces, radio/SIM/data support, CMUX decision, limitations and validation status |
 | [Developer guide](docs/DEVELOPER.md) | Architecture, drivers and the state model, extending the library and parsers, simulator, tests, CI, releasing |
-| [AT command catalogue](docs/AT-COMMANDS.md) | Commands by area, with risk and verification status (EC25, WP7607, nRF9151) |
+| [AT command catalogue](docs/AT-COMMANDS.md) | Commands by area, with risk and verification status (EC25, WP7607, nRF9151, Cinterion) |
 | [Design](docs/DESIGN.md) | Original plan, engine evaluation and the decisions taken |
 | [Changelog](CHANGELOG.md) | Release notes |
 | `man qmodem`, `man qmodemctl` | Command-line reference |
@@ -115,7 +121,11 @@ qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 
 ## Status
 
-Supported: Quectel EC25, Sierra Wireless WP76xx and Nordic nRF9151. Nordic USB discovery
+Integrated: Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151 and Cinterion ELS61-E R2.
+The Cinterion USB identity was seen as `1e2d:005b`; ModemManager reported model ELS61-E R2
+and firmware `02.000`. Its direct qmodem AT polling and ECM data connection still need UI
+validation after installing the updated port rule; see [Cinterion guide](docs/CINTERION.md).
+Nordic USB discovery
 and native read-only telemetry were checked on a connected Thingy:91 X. It now runs
 modem firmware 2.0.4 and Serial Modem 1.0.1 with GNSS/CMUX/PPP enabled. Since 1.3.0,
 qmodem automatically opens CMUX for supported Nordic firmware and exposes a separate

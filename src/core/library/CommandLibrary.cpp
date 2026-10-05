@@ -77,6 +77,7 @@ QString CommandLibrary::vendorOf(const QString &command)
 {
     const QString c = command.trimmed().toUpper();
     if (c.startsWith(QLatin1String("AT!"))) return QStringLiteral("sierra");
+    if (c.startsWith(QLatin1String("AT^"))) return QStringLiteral("cinterion");
     if (c.startsWith(QLatin1String("AT%"))) return QStringLiteral("nordic");
     if (c.startsWith(QLatin1String("AT#"))) return QStringLiteral("nordic-slm");
     if (c.startsWith(QLatin1String("AT$QC"))) return QStringLiteral("qualcomm");

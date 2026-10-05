@@ -9,8 +9,8 @@ The original design and its decisions are in [DESIGN.md](DESIGN.md).
 qmodem/
 ├── CMakeLists.txt            top level: Qt 6.5+, C++20, subdirectories, install rules
 ├── data/
-│   ├── commands.json         command library (234 entries, 16 macros), embedded as :/qmodem/commands.json
-│   ├── modems/*.json         modem profiles (EC25, WP76xx, nRF9151, generic), embedded as :/qmodem/modems
+│   ├── commands.json         command library, embedded as :/qmodem/commands.json
+│   ├── modems/*.json         modem profiles (EC25, WP76xx, nRF9151, Cinterion, generic), embedded as :/qmodem/modems
 │   └── themes/*.toml         fallback palettes when no Omarchy theme is found
 ├── src/core/                 libqmodem: QtCore/Network/DBus only, no GUI
 │   ├── at/                   AtEngine, AtParse (field tokenizer), ErrorCodes (CME/CMS/SW)
@@ -21,6 +21,7 @@ qmodem/
 │   ├── ec25/                 Ec25Parsers (3GPP + Quectel, pure functions), Ec25Tables (EARFCN, bands, codes)
 │   ├── sierra/               SierraParsers (!GSTATUS, !LTEINFO, !BAND, !SELRAT, !GPS*, …)
 │   ├── nordic/               NordicParsers (%XMONITOR, %NCELLMEAS, bands, power, SLM/SM GNSS)
+│   ├── cinterion/            ELS61-E R2 band, RAT, serving/neighbor cell, IP and health parsers
 │   ├── gnss/                 NmeaDecoder
 │   ├── library/              CommandLibrary (JSON, risk classification, build, completion)
 │   ├── serial/               SerialPort (raw termios + QSocketNotifier)
@@ -111,9 +112,9 @@ these keys, so a page works with every driver that fills them.
 | `serving` | `rat`, `earfcn`, `band`, `pci`, `ci`/`ciHex`, `enbId`, `tac`, `dlMHz`, `dlBwMHz`, `rsrp`, `rsrq`, `sinr`, `rssi`, `srxlev`; WP76 `emmState`, `rrcState`, `psState`, `txPower` |
 | `signal` | `sysmode`, `rsrp`, `rsrq`, `sinr`, `rssi`; WP76 `rsrpRxD`, `rssiRxD`. The controller adds the qualities and `percent`. |
 | `neighbours` | `[{rat, kind: intra/inter/wcdma, earfcn/uarfcn, band, pci/psc, rsrp/rscp, rsrq/ecno, srxlev}]` |
-| `radioConfig` | `ratMode`, `ratModeText`, `band` (`lteMask`, `gwMask`, `lteBands`, `gwBands`, WP76 `presetIndex`, `presetName`); WP76 `ratModes`, `bandPresets`, `supportedLteBands`; EC25 `nwscanseq`, `roamservice`, `servicedomain`, `lock`, `urcport`, `usbnet` |
+| `radioConfig` | `ratMode`, `ratModeText`, `band` (`lteMask`, `gwMask`, `lteBands`, `gwBands`, WP76 `presetIndex`, `presetName`, Cinterion 2G/3G/4G masks); WP76 `ratModes`, `bandPresets`, `supportedLteBands`; EC25 `nwscanseq`, `roamservice`, `servicedomain`, `lock`, `urcport`, `usbnet` |
 | `packet` | `_cgdcont`/`_cgact`/`_cgpaddr`/`_cgcontrdp` (raw), merged by the controller into `contexts`; EC25 `counters`, `qicsgp`, `rmnet` |
-| `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`. The controller adds `maxTemp`. |
+| `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`; Cinterion `tempState` and optional `temperature` (only if already enabled in modem config). The controller adds `maxTemp`. |
 | `gnssEngine` | `on`, `known`; EC25 `outport`, `nmeasrc`, `gnssconfig`, `autogps`; WP76 `sessionStatus`, `lastFix`, `autostart`, `nmeaEnabled`, `xtraEnabled` |
 | `uicc` | `euicc`, `eid`, `profiles`, `info2`, `channel`, `error` |
 
@@ -158,9 +159,10 @@ value didn't change.
   output, escaped `:`) and refreshes in a chain: general → devices → device details → gsm
   profiles → per-profile details. It emits `refreshed()` at the end of a cycle.
 - **ModemManager** owns the QMI port (and on the EC25 `ttyUSB3`). `78-qmodem.rules` sets
-  `ID_MM_PORT_IGNORE` on the AT and NMEA interfaces of each bundled modem (EC25 01/02, WP76
-  02/03), so qmodem can own them. `tst_system` checks the rule against the profiles' `ports`, and
-  that `qmodem-setup` embeds the same text.
+  `ID_MM_PORT_IGNORE` on the AT and NMEA interfaces of EC25 01/02, WP76 02/03, Nordic 01/04,
+  and Cinterion 02. For Cinterion, ModemManager keeps the primary AT interface and both ECM
+  interfaces; qmodem opens only the secondary AT channel. `tst_system` checks the rule against
+  the profiles' ports and confirms that `qmodem-setup` embeds the same text.
 - **Conflict check:** `AppContext::updateIntegration()` compares ModemManager's port list with
   qmodem's ports and puts the controller on hold if they overlap.
 
@@ -281,10 +283,11 @@ ctest --test-dir build --output-on-failure
 | `tst_toml` | Theme file parsing |
 | `tst_library` | Library loading, risk classification, build, completion, user overrides |
 | `tst_atengine` | The engine on a PTY: echo, CME errors, URC routing, URC completion, timeout and resync, priorities, activity states, PIN masking |
-| `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, unknown device) on fake trees, udev rule vs profiles and helper |
+| `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, Cinterion, unknown device) on fake trees, udev rule vs profiles and helper |
 | `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
+| `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.
 

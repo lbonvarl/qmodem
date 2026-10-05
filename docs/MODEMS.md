@@ -11,23 +11,24 @@ show only what that modem supports.
 | Quectel EC25 (EC25-E, EG25) | `2c7c:0125` | `quectel-ec25` | Full support, validated on EC25-E `EC25EFAR08A07M4G` |
 | Sierra Wireless WP76xx (WP7607 on a mangOH board) | `1199:68c0` | `sierra-wp76` | Full support, validated on WP7607 `SWI9X07Y_02.37.06.05` |
 | Nordic nRF9151 (Thingy:91 X) | `1915:910a` | `nordic-nrf91` | USB/native read-only telemetry validated on modem firmware 2.0.2; writes/SLM/Serial Modem simulated, [firmware details](NORDIC.md) |
+| Cinterion ELS61-E R2 / Zoom 4625 | `1e2d:005b` | `cinterion-els61` | Integrated against vendor documentation; USB identity and firmware 02.000 observed; direct qmodem polling pending UI test, [details](CINTERION.md) |
 | Any other 3GPP modem | (port override) | `generic` | Identity, SIM, registration, CSQ signal, PDP contexts, clock |
 
 ### What each modem supports
 
-| Feature | EC25 | WP76xx | Generic |
-|---|---|---|---|
-| Serving cell | `AT+QENG` | `AT!GSTATUS?` + `AT!LTEINFO?` (RSRP per antenna, Tx power, EMM/RRC state) | Registration only |
-| Signal | `AT+QCSQ` (RSRP/RSRQ/SINR/RSSI) | `AT!GSTATUS?` | `AT+CSQ` (RSSI) |
-| Neighbour cells | LTE intra/inter, WCDMA | LTE intra/inter, WCDMA | – |
-| Bands | Mask editor (`AT+QCFG="band"`) | Module presets (`AT!BAND`) | – |
-| Access technology | `AT+QCFG="nwscanmode"` | `AT!SELRAT` (modes listed by the module) | – |
-| Scan order, roaming, service domain, cell lock | ✓ | – | – |
-| Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | – |
-| GNSS engine | `AT+QGPS`, `AT+QGPSCFG` | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | – |
-| eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CSIM` |
-| EID without reading the eUICC | – | `AT+CCID` | – |
-| Module ping, DNS, NTP, data counters | ✓ | – | – |
+| Feature | EC25 | WP76xx | Cinterion | Generic |
+|---|---|---|---|---|
+| Serving cell | `AT+QENG` | `AT!GSTATUS?` + `AT!LTEINFO?` (RSRP per antenna, Tx power, EMM/RRC state) | `AT^SMONI` (2G/3G/4G) | Registration only |
+| Signal | `AT+QCSQ` (RSRP/RSRQ/SINR/RSSI) | `AT!GSTATUS?` | `AT^SMONI` + `AT+CSQ` | `AT+CSQ` (RSSI) |
+| Neighbour cells | LTE intra/inter, WCDMA | LTE intra/inter, WCDMA | `AT^SMONP` while registered | – |
+| Bands | Mask editor (`AT+QCFG="band"`) | Module presets (`AT!BAND`) | 2G/3G/4G masks via `AT^SCFG` | – |
+| Access technology | `AT+QCFG="nwscanmode"` | `AT!SELRAT` (modes listed by the module) | GSM/UMTS/LTE modes via `AT^SXRAT` | – |
+| Scan order, roaming, service domain, cell lock | ✓ | – | – | – |
+| Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | Thermal state `AT^SCTM?`, voltage `AT^SBV` | – |
+| GNSS engine | `AT+QGPS`, `AT+QGPSCFG` | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | No documented GNSS | – |
+| eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` |
+| EID without reading the eUICC | – | `AT+CCID` | – | – |
+| Module ping, DNS, NTP, data counters | Ping/DNS/NTP/counters | – | Ping/DNS; NTP and module counters not integrated | – |
 
 ## Ports and the udev rule
 
@@ -39,6 +40,7 @@ port and runs the data call for NetworkManager.
 |---|---|---|
 | EC25 | if01 NMEA (ttyUSB1), if02 AT (ttyUSB2) | QMI (cdc-wdm0), if03 AT (ttyUSB3) |
 | WP76xx | if02 NMEA (ttyUSB1), if03 AT (ttyUSB2) | QMI (cdc-wdm0) only |
+| Cinterion ELS61-E R2 | if02 secondary AT (normally ttyACM1) | if00 primary AT, auxiliary interfaces and ECM if0a/if0c |
 
 The WP76xx has a single AT interface, so ModemManager runs it over QMI alone, which is
 all the data call needs. **Setup** checks that the installed rule lists the connected
@@ -48,6 +50,11 @@ Thingy:91 X uses if01 for the application UART and if04 for binary traces (typic
 `ttyACM0` and `ttyACM1`). Both are ignored by ModemManager. GNSS uses the application
 AT port with compatible serial modem firmware. See [NORDIC.md](NORDIC.md) for its
 feature matrix, firmware setup and the limits compared with EC25/WP76xx.
+
+The Cinterion USB profile selects the secondary AT interface while leaving both ECM links
+and the primary AT interface to ModemManager. CMUX is available in the AT specification,
+but qmodem keeps it off because the device already presents multiple USB channels. See
+[CINTERION.md](CINTERION.md) for the observed interface layout and test status.
 
 ### WP76xx specifics
 
@@ -99,14 +106,14 @@ files** or restart qmodem.
 | Key | Meaning |
 |---|---|
 | `id` | Unique profile id. A user file with an existing id overrides that profile. |
-| `driver` | `quectel-ec25`, `sierra-wp76`, `nordic-nrf91` or `generic`. Defaults to `id`. |
+| `driver` | `quectel-ec25`, `sierra-wp76`, `nordic-nrf91`, `cinterion-els61` or `generic`. Defaults to `id`. |
 | `vendor`, `name` | Shown in the sidebar, Setup and Device pages. |
 | `usb` | USB ids that select this profile. |
 | `modelPattern` | Regular expression (case-insensitive, multi-line) matched against the ATI answer. |
 | `ports` | USB interface number per role: `at`, `nmea`, `dm`, `modem` (secondary AT), `qmi`, `ecm`. `bInterfaceNumber` is hex in sysfs; write the decimal value (0x13 → 19). |
-| `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm`. |
+| `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm`, `cinterion`. |
 | `quickCommands` | Default quick commands for this modem. Your own edits are stored per modem. |
-| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands` (bands shown in the editor). WP76: `cndPassword`, `legatoHost`. Any modem: `nmeaStart`, a line written to the NMEA port to make it stream (`$GPS_START` on Sierra and Qualcomm NMEA ports). |
+| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands`; WP76: `cndPassword`, `legatoHost`; Cinterion: supported `lteBands`; Nordic: board band limits. Any modem may define `nmeaStart`. |
 
 ### Override a setting
 

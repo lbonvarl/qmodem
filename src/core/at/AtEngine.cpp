@@ -289,6 +289,7 @@ const QSet<QString> &AtEngine::urcPrefixes()
         QStringLiteral("#XMQTTEVT"), QStringLiteral("#XMQTTMSG"), QStringLiteral("#XHTTPCRSP"),
         QStringLiteral("#XHTTPCHEAD"), QStringLiteral("#XHTTPCDATA"), QStringLiteral("#XHTTPCSTAT"),
         QStringLiteral("#XSENDNTF"), QStringLiteral("#XAPOLL"), QStringLiteral("#XPPP"),
+        QStringLiteral("^SCTM_B"),
     };
     return set;
 }

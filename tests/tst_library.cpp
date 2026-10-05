@@ -45,6 +45,7 @@ private slots:
     void vendorsAndSupport()
     {
         QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT!GSTATUS?")), QStringLiteral("sierra"));
+        QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT^SMONI")), QStringLiteral("cinterion"));
         QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT$QCRMCALL?")), QStringLiteral("qualcomm"));
         QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("at+qeng=\"servingcell\"")), QStringLiteral("quectel"));
         QCOMPARE(CommandLibrary::vendorOf(QStringLiteral("AT+CEREG?")), QStringLiteral("3gpp"));

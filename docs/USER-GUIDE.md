@@ -1,7 +1,8 @@
 # qmodem user guide
 
-qmodem 1.1 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`),
-Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), generic
+qmodem 1.4 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`),
+Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), Cinterion ELS61-E R2 / Zoom 4625
+(USB `1e2d:005b`), generic
 3GPP modems · Linux, Qt 6. Modem support and profiles: [MODEMS.md](MODEMS.md).
 
 - [1. Installation](#1-installation)
@@ -62,15 +63,15 @@ Open the **Setup** page (`Ctrl+9`). Each line is a check with its fix:
 
 | Check | Why | Fix |
 |---|---|---|
-| Modem detected | qmodem looks for a supported USB id in sysfs (`2c7c:0125`, `1199:68c0`, or a profile of yours) and shows which profile it uses | Check the cable or adapter and `lsusb`; see [MODEMS.md](MODEMS.md) |
+| Modem detected | qmodem looks for a supported USB id in sysfs (`2c7c:0125`, `1199:68c0`, `1915:910a`, `1e2d:005b`, or a profile of yours) and shows which profile it uses | Check the cable or adapter and `lsusb`; see [MODEMS.md](MODEMS.md) |
 | Serial port access | `/dev/ttyUSB*` are `root:uucp 0660` | **Add me to uucp**, then log out and back in |
 | ModemManager running | Runs the data call for NetworkManager | **Enable and start** |
 | Port rule | Without it ModemManager also uses the AT and NMEA ports and commands would interleave. The check also verifies that the installed rule lists the connected modem | **Install rule** or **Update rule** (restarts ModemManager) |
 | No port conflict | Confirms ModemManager no longer uses qmodem's ports | Install the rule |
 | NetworkManager and mobile radio | NetworkManager must run with WWAN enabled | **Enable WWAN** |
 | Data profile | A NetworkManager gsm profile with your APN | **Open Data** |
-| AT session | qmodem talks to the AT port (`ttyUSB2` on both modems) | **Retry** |
-| GNSS data | NMEA is arriving from the NMEA port (`ttyUSB1`) or gpsd | **Open GNSS** |
+| AT session | qmodem talks to its selected AT port (usually `ttyUSB2`; Cinterion uses secondary AT if02) | **Retry** |
+| GNSS data | NMEA is arriving from the NMEA port (`ttyUSB1`) or gpsd, for profiles that support GNSS | **Open GNSS** |
 
 Privileged fixes run `qmodem-setup` through `pkexec`, so Omarchy's polkit agent asks for your
 password. Each failed check also shows the equivalent terminal command, with a copy button.
@@ -97,6 +98,15 @@ cdc-wdm0 (if08) QMI + wwp… netdev       ModemManager (QMI only) → NetworkMan
 enp…i19 (if19)  ECM                     link to the module's Linux (192.168.2.2)
 ```
 
+Cinterion ELS61-E R2 / Zoom 4625 (the observed USB composition):
+
+```
+ttyACM0 (if00)  primary AT              ModemManager
+ttyACM1 (if02)  secondary AT            qmodem (after the updated udev rule is active)
+ttyACM2/3/4     auxiliary ACM ports      ModemManager; one was labeled GPS by MM, not GNSS-tested
+enx… (if0a/0c)  ECM                     ModemManager → NetworkManager host data
+```
+
 ModemManager and NetworkManager bring the data link up and configure IP, routes and DNS, with
 no root needed at runtime. qmodem drives them for the connection and talks to the module
 directly for everything else. If ModemManager still holds the AT port, qmodem stays on hold
@@ -112,6 +122,18 @@ carries binary traces, not NMEA. The Setup page explains the firmware requiremen
 NetworkManager data controls are hidden because this board has no USB QMI/MBIM link.
 GNSS fixes arrive on the AT port with compatible serial firmware. See
 [NORDIC.md](NORDIC.md) for setup, supported features and validation status.
+
+### Cinterion ELS61-E R2 / Zoom 4625
+
+qmodem uses the secondary AT interface (USB if02, normally `/dev/ttyACM1`) and leaves the
+primary AT interface plus both ECM links to ModemManager and NetworkManager. Use Setup →
+**Install rule** or **Update rule** before first use. The profile offers GSM/UMTS/LTE
+registration, serving and registered neighbor cells, SIM/eUICC inspection, RAT and LTE
+band controls, PDP state, embedded-stack ping/DNS, supply voltage and thermal state. Host
+data uses ECM; module-side ping/DNS uses its separate bearer profile. CMUX is supported by
+the modem but qmodem leaves it disabled because the USB composition already has separate
+AT and data channels. This variant has no documented GNSS receiver; see
+[CINTERION.md](CINTERION.md), including the current hardware-validation status.
 
 ### Which modem qmodem uses
 
@@ -166,19 +188,24 @@ mode · `Ctrl+Q` quit.
 
 - **Serving cell:** technology, PLMN, cell ID split into eNB and sector, PCI, EARFCN and band,
   downlink/uplink frequency and bandwidth, TAC, RSRP/RSRQ/SINR/RSSI, srxlev. The WP76xx adds the
-  diversity-antenna RSRP, Tx power and EMM/PS state.
+  diversity-antenna RSRP, Tx power and EMM/PS state. Cinterion supplies GSM/UMTS/LTE cell
+  details, and its LTE connection state distinguishes srxlev from transmit power.
 - **Signal history:** four live charts with quality bands. Pick a 5 min, 15 min or 1 h window,
   or pause them.
 - **Neighbour cells:** LTE intra- and inter-frequency and WCDMA, sorted by level, with the
-  difference against the serving cell (a stronger neighbour is highlighted).
+  difference against the serving cell (a stronger neighbour is highlighted). Cinterion
+  neighbor measurements are polled only while the modem is registered.
 - **LTE bands (EC25):** tick the module's bands (EC25-E: B1/3/5/7/8/20/38/40/41, set by the
   profile) and choose **Apply**, or **Revert** to go back to the masks before your last change.
   The serving band is marked ●.
 - **Band preset (WP76xx):** the module's own band sets (`AT!BAND=?`) with their LTE and 2G/3G
   bands. Pick one and **Apply**, or **Revert**.
+- **LTE bands (Cinterion):** select among the ELS61-E R2 supported bands B1/B3/B8/B20/B28.
+  qmodem applies the hexadecimal mask immediately; excluding the serving band forces
+  reselection.
 - **Network selection:**
   - access technology: the modes the modem offers (EC25: automatic, GSM, WCDMA or LTE only;
-    WP76xx: the eight `AT!SELRAT` modes)
+    WP76xx: the eight `AT!SELRAT` modes; Cinterion: seven GSM/UMTS/LTE combinations)
   - EC25: scan order, roaming and service domain
   - an **operator scan** (up to 3 minutes) with manual **Select**, or **Automatic** to go back
   - EC25: **cell lock** to an EARFCN and PCI, with **Clear lock**
@@ -187,12 +214,12 @@ mode · `Ctrl+Q` quit.
 
 - Card status, initialisation, insertion and hot-plug settings, PIN lock, and the retries left
   for PIN1, PUK1, PIN2 and PUK2 (yellow or red when low).
-- Identity: ICCID, EID (WP76xx, from `AT+CCID`), IMSI, MSISDN, the service provider name from
+- Identity: ICCID, EID (WP76xx from `AT+CCID`; EC25/Cinterion from eUICC read-out), IMSI, MSISDN, the service provider name from
   EF_SPN (EC25), SMS centre.
 - PIN: unlock, enable or disable the lock, change the PIN. Retries are shown before you send,
   and PINs are never stored or logged.
-- **eUICC: Read eUICC** opens a logical channel to the ISD-R (EC25: `AT+CCHO`/`AT+CGLA`;
-  WP76xx: MANAGE CHANNEL through `AT+CSIM`) and reads:
+- **eUICC: Read eUICC** opens a logical channel to the ISD-R (EC25/Cinterion:
+  `AT+CCHO`/`AT+CGLA`; WP76xx/Nordic: MANAGE CHANNEL through `AT+CSIM`) and reads:
   - the EID
   - the SGP.22, profile and firmware versions and free memory (EuiccInfo2)
   - the profile list: ICCID, name, provider, class, enabled or disabled
@@ -214,10 +241,12 @@ mode · `Ctrl+Q` quit.
 - **Traffic:** host download and upload rates with a 10-minute chart, plus the module's own
   counters with **Reset** (EC25).
 - **Module contexts:** the PDP contexts stored in the module (CGDCONT, CGACT, CGPADDR,
-  CGCONTRDP) and, on the EC25, the TCP/IP context. **Define CID 1** changes only the module's
+  CGCONTRDP) and, on the EC25, the TCP/IP context. Cinterion also shows its own internet
+  profiles and active service connections. **Define CID 1** changes only the module's
   stored definition.
-- **Diagnostics (EC25):** ping, DNS lookup and NTP sync, all run *from the module*, so they work
-  without the host link.
+- **Diagnostics:** EC25 provides module-side ping, DNS and NTP. Cinterion provides module-side
+  ping and DNS through its embedded TCP/IP stack; it may open a bearer and incur data charges.
+  This embedded bearer is separate from host ECM networking.
 
 ### GNSS (`Ctrl+5`)
 
@@ -259,8 +288,8 @@ status) and **Restore defaults** for the quick commands.
 Three panes:
 
 - **Left:** the terminal, the same one as on the Terminal page.
-- **Top right:** the command library (234 entries). It lists the command sets of the connected
-  modem (3GPP plus Quectel, Sierra or Qualcomm); the button next to the area filter switches to
+- **Top right:** the command library. It lists the command sets of the connected
+  modem (3GPP plus the relevant vendor set); the button next to the area filter switches to
   all modems. Search by text and filter by area. Each row shows its risk (**R** read, **W**
   write, **!** dangerous), ✓ when verified on the connected modem, ✗ when not supported, and ⚡
   when it's in your quick commands.
@@ -481,9 +510,11 @@ hardware; the modem is recognised from its `ATI` answer.
 | Nothing happens from the menu | Run `qmodem` in a terminal to see the error. After an update, rebuild with `makepkg -sfiC` |
 | Banner: "No permission to open /dev/ttyUSB2" | Not in `uucp`, or the session predates it. Use Setup → **Add me to uucp**, then log out and back in |
 | Banner: "ModemManager is using ttyUSB2" | The port rule isn't installed, doesn't list this modem (rules from qmodem 1.0 only know the EC25), or ModemManager wasn't restarted. Use Setup → **Install rule** / **Update rule** |
-| "Looking for a supported modem…" | The USB device isn't present, or its USB id has no profile. Check `lsusb` for `2c7c:0125` or `1199:68c0`, or add a profile ([MODEMS.md](MODEMS.md)) |
+| "Looking for a supported modem…" | The USB device isn't present, or its USB id has no profile. Check `lsusb` for `2c7c:0125`, `1199:68c0`, `1915:910a` or `1e2d:005b`, or add a profile ([MODEMS.md](MODEMS.md)) |
 | Setup: "no profile matches, using generic 3GPP commands" | The modem answered `ATI` with a model no profile knows. Force a profile in Device → Modem profile, or add one |
 | WP76xx: proprietary commands answer `ERROR` | The `AT!ENTERCND` password differs from the factory `A710`. Set `cndPassword` in a profile override |
+| Cinterion: AT session is on hold | ModemManager may still own interface 02. Install/update the qmodem udev rule from Setup, then let ModemManager release the port; qmodem uses `/dev/ttyACM1` in the observed composition |
+| Cinterion: no GPS/NMEA fix | The ELS61-E R2 manuals do not document a GNSS receiver. Its auxiliary interface label in ModemManager is not proof of GNSS support; see [CINTERION.md](CINTERION.md) |
 | `qmodemctl` says busy | The GUI holds the port exclusively. Close it, or turn off "Exclusive AT port" |
 | No GNSS data | The engine is off: start it on the GNSS page. Check that the NMEA port is `usbnmea` (**NMEA to USB port**). If gpsd is running, qmodem uses it |
 | WP76xx: no NMEA data | The NMEA port needs `$GPS_START` (sent by qmodem 1.1.1 and later). Use **Reconnect NMEA source** on the GNSS page, and check that no other program (gpsd, ModemManager location) holds `ttyUSB1` |

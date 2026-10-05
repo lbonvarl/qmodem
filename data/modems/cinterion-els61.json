@@ -1,0 +1,22 @@
+{
+  "id": "cinterion-els61",
+  "driver": "cinterion-els61",
+  "vendor": "Cinterion",
+  "name": "ELS61-E R2 / Zoom 4625",
+  "usb": [ { "vid": "1e2d", "pid": "005b" } ],
+  "modelPattern": "ELS61-E-R2",
+  "ports": { "modem": 0, "at": 2, "ecm": 10 },
+  "library": [ "3gpp", "cinterion" ],
+  "quickCommands": [ "ATI", "AT+CGMR", "AT+CSQ", "AT^SMONI", "AT+COPS?", "AT+CEREG?", "AT^SXRAT?",
+                     "AT^SCFG=\"Radio/Band/2G\"", "AT^SCFG=\"Radio/Band/3G\"", "AT^SCFG=\"Radio/Band/4G\"",
+                     "AT+CPIN?", "AT+CPINR", "AT+CCID", "AT+CGDCONT?", "AT+CGPADDR", "AT^SICI?", "AT^SBV", "AT^SCTM?", "AT+CCLK?" ],
+  "settings": {
+    "lteBands": [ 1, 3, 8, 20, 28 ],
+    "gsmBands": [ "GSM 900", "GSM 1800" ],
+    "umtsBands": [ "WCDMA B1", "WCDMA B8" ],
+    "simMethod": "CCHO / CGLA",
+    "gnss": false,
+    "networkInterface": "USB CDC-ECM; managed by ModemManager and NetworkManager",
+    "firmwareHint": "ELS61-E R2 uses separate USB AT channels and CDC-ECM data interfaces. qmodem uses USB interface 02 while ModemManager retains interface 00 and the ECM interfaces. The module has no documented GNSS receiver."
+  }
+}

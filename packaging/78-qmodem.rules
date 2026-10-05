@@ -5,6 +5,7 @@
 #   Quectel EC25 (2c7c:0125)   if01 NMEA, if02 AT   ModemManager keeps if03 (AT)
 #   Sierra WP76xx (1199:68c0)  if02 NMEA, if03 AT   ModemManager runs on QMI only
 #   Thingy:91 X (1915:910a)    if01 AT, if04 binary modem trace (no QMI/NMEA)
+#   Cinterion ELS61-E R2       if02 secondary AT    ModemManager keeps if00 + both ECM interfaces
 #
 # Ordered after 77-mm-*-port-types.rules. Keep in sync with qmodem-setup.
 
@@ -19,5 +20,7 @@ ATTRS{idVendor}=="1199", ATTRS{idProduct}=="68c0", ENV{.QMODEM_IFNUM}=="03", ENV
 
 ATTRS{idVendor}=="1915", ATTRS{idProduct}=="910a", ENV{.QMODEM_IFNUM}=="01", ENV{ID_MM_PORT_IGNORE}="1"
 ATTRS{idVendor}=="1915", ATTRS{idProduct}=="910a", ENV{.QMODEM_IFNUM}=="04", ENV{ID_MM_PORT_IGNORE}="1"
+
+ATTRS{idVendor}=="1e2d", ATTRS{idProduct}=="005b", ENV{.QMODEM_IFNUM}=="02", ENV{ID_MM_PORT_IGNORE}="1"
 
 LABEL="qmodem_end"

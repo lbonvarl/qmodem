@@ -390,6 +390,29 @@ Page {
     }
 
     Card {
+        title: qsTr("Cinterion internet profiles")
+        visible: !!App.modem.capabilities.nativeIpStack
+        glyph: Icons.server
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        DataTable {
+            Layout.fillWidth: true
+            rows: App.modem.packet.nativeConnections || []
+            emptyText: qsTr("No native internet profile is currently open.")
+            columns: [
+                { title: "ID", width: 0.1, key: "id" },
+                { title: qsTr("STATE"), width: 0.24, key: "state" },
+                { title: qsTr("SERVICES"), width: 0.17, key: "services" },
+                { title: qsTr("ADDRESS"), width: 0.49, format: r => App.redact("ip", r.address) }
+            ]
+        }
+        Label {
+            text: qsTr("This is the module's separate TCP/IP stack. The module ping and DNS tools may need a stored AT^SICS bearer profile or a network-provided default APN; the host ECM connection is managed separately by NetworkManager.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+    }
+
+    Card {
         title: qsTr("Diagnostics")
         glyph: Icons.tachometer
         subtitle: qsTr("run from the module itself")
@@ -398,6 +421,15 @@ Page {
         id: diagCard
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
+
+        Label {
+            visible: !!diagCard.caps.nativeIpStack
+            text: qsTr("The Cinterion module executes ping and DNS through its embedded TCP/IP service. It can open a separate mobile data profile and may incur data usage.")
+            color: Theme.yellow
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            font.pixelSize: Theme.bodySmall
+        }
 
         RowLayout {
             visible: !!diagCard.caps.modulePing

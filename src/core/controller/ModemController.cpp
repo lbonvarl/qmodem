@@ -2,6 +2,7 @@
 
 #include "at/AtParse.h"
 #include "at/ErrorCodes.h"
+#include "cinterion/CinterionParsers.h"
 #include "ec25/Ec25Parsers.h"
 #include "ec25/Ec25Tables.h"
 #include "uicc/Euicc.h"
@@ -21,6 +22,7 @@
 
 namespace P = Ec25Parsers;
 namespace T = Ec25Tables;
+namespace C = CinterionParsers;
 
 namespace {
 
@@ -400,10 +402,13 @@ void ModemController::pollGroup(const QString &name, bool rerun)
         return;
     }
     const QList<DriverStep> steps = m_driver->steps(name);
-    if (steps.isEmpty()) return;
+    QList<DriverStep> runnable;
+    for (const DriverStep &step : steps)
+        if (!step.shouldRun || step.shouldRun(m_s)) runnable << step;
+    if (runnable.isEmpty()) return;
     m_groupsInFlight.insert(name);
-    auto remaining = std::make_shared<int>(int(steps.size()));
-    for (const DriverStep &s : steps) {
+    auto remaining = std::make_shared<int>(int(runnable.size()));
+    for (const DriverStep &s : runnable) {
         auto apply = s.apply;
         AtRequest req;
         req.command = s.command;
@@ -932,20 +937,29 @@ void ModemController::ping(const QString &host, int count)
     setBusy(QStringLiteral("ping"), true);
     AtRequest req;
     const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
+    const bool cinterion = m_driver && m_driver->name() == QLatin1String("cinterion-els61");
     req.command = nordic ? QStringLiteral("AT#XPING=\"%1\",45,5000,%2,1000").arg(host).arg(count)
-                         : QStringLiteral("AT+QPING=1,\"%1\",4,%2").arg(host).arg(count);
+                         : cinterion ? QStringLiteral("AT^SISX=Ping,1,\"%1\",%2,5000").arg(host).arg(count)
+                                     : QStringLiteral("AT+QPING=1,\"%1\",4,%2").arg(host).arg(count);
     req.priority = AtRequest::Action;
     req.timeoutMs = count * 6000 + 15000;
     req.tag = QStringLiteral("action:ping");
-    req.urcPrefix = nordic ? QStringLiteral("#XPING") : QStringLiteral("+QPING");
-    req.urcDone = nordic ? std::function<bool(const QStringList &)>([](const QStringList &lines) {
+    req.urcPrefix = cinterion ? QString() : nordic ? QStringLiteral("#XPING") : QStringLiteral("+QPING");
+    if (nordic) req.urcDone = [](const QStringList &lines) {
         for (const auto &l : lines) if (l.contains(QLatin1String("average"), Qt::CaseInsensitive)) return true;
         return false;
-    }) : &P::qpingComplete;
-    req.callback = [this, host, count, nordic](const AtResult &r) {
+    };
+    else if (!cinterion) req.urcDone = &P::qpingComplete;
+    req.callback = [this, host, count, nordic, cinterion](const AtResult &r) {
         setBusy(QStringLiteral("ping"), false);
         QVariantMap m = P::qping(r.urcLines);
-        if (nordic) {
+        if (cinterion) {
+            m = C::ping(r.lines);
+            if (!m.contains(QStringLiteral("sent"))) m.insert(QStringLiteral("sent"), count);
+            const QVariantList replies = m.value(QStringLiteral("replies")).toList();
+            if (!m.contains(QStringLiteral("received"))) m.insert(QStringLiteral("received"), replies.size());
+            if (!m.contains(QStringLiteral("lost"))) m.insert(QStringLiteral("lost"), qMax(0, count - replies.size()));
+        } else if (nordic) {
             QVariantList replies;
             double min = 1e9, max = 0, sum = 0;
             static const QRegularExpression sample(QStringLiteral("^#XPING: ([0-9]+(?:\\.[0-9]+)?) seconds$"));
@@ -976,15 +990,20 @@ void ModemController::dnsLookup(const QString &host)
     setBusy(QStringLiteral("dns"), true);
     AtRequest req;
     const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
-    req.command = nordic ? QStringLiteral("AT#XGETADDRINFO=\"%1\"").arg(host) : QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
+    const bool cinterion = m_driver && m_driver->name() == QLatin1String("cinterion-els61");
+    req.command = nordic ? QStringLiteral("AT#XGETADDRINFO=\"%1\"").arg(host)
+                         : cinterion ? QStringLiteral("AT^SISX=HostByName,1,\"%1\"").arg(host)
+                                     : QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
     req.priority = AtRequest::Action;
     req.timeoutMs = 70000;
     req.tag = QStringLiteral("action:dns");
-    if (!nordic) { req.urcPrefix = QStringLiteral("+QIURC"); req.urcDone = &P::dnsgipComplete; }
-    req.callback = [this, host, nordic](const AtResult &r) {
+    if (!nordic && !cinterion) { req.urcPrefix = QStringLiteral("+QIURC"); req.urcDone = &P::dnsgipComplete; }
+    req.callback = [this, host, nordic, cinterion](const AtResult &r) {
         setBusy(QStringLiteral("dns"), false);
         QVariantMap m = P::dnsgip(r.urcLines);
-        if (nordic) {
+        if (cinterion) {
+            m = C::hostByName(r.lines);
+        } else if (nordic) {
             QStringList addresses;
             for (const auto &f : AtParse::allFields(r.lines, QStringLiteral("#XGETADDRINFO"))) addresses.append(f);
             addresses.removeAll(QString());
