@@ -313,6 +313,69 @@ private slots:
         QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
         QVERIFY(modem.openChannels().isEmpty());
 
+        // Module-side ping/DNS need an internet connection profile (AT^SICS). Without one
+        // qmodem says so and sends nothing, with no statistics made up.
+        modem.ping(QStringLiteral("8.8.8.8"), 4);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().contains(QStringLiteral("ping")), 8000);
+        QVariantMap ping = modem.diagnostics().value("ping").toMap();
+        QCOMPARE(ping.value("ok").toBool(), false);
+        QVERIFY(!ping.contains("sent") && !ping.contains("lost"));
+        QVERIFY2(ping.value("error").toString().contains(QLatin1String("internet connection profile")), qPrintable(ping.value("error").toString()));
+        modem.dnsLookup(QStringLiteral("example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().contains(QStringLiteral("dns")), 8000);
+        QCOMPARE(modem.diagnostics().value("dns").toMap().value("ok").toBool(), false);
+        QVERIFY(modem.diagnostics().value("dns").toMap().value("errorText").toString().contains(QLatin1String("AT^SICS")));
+
+        QSignalSpy actions(&modem, &ModemController::actionFinished);
+        modem.setupInternetProfile(QStringLiteral("JTM2M")); // read-only mode is on
+        QCOMPARE(actions.count(), 1);
+        QCOMPARE(actions.at(0).at(1).toBool(), false);
+        QVERIFY(modem.packet().value("moduleProfiles").toList().isEmpty());
+        actions.clear();
+        modem.setupInternetProfile(QStringLiteral("bad apn;")); // never reaches the module
+        QCOMPARE(actions.count(), 1);
+        QCOMPARE(actions.at(0).at(1).toBool(), false);
+
+        settings.setReadOnly(false);
+        actions.clear();
+        modem.setupInternetProfile(QStringLiteral("JTM2M"));
+        QTRY_COMPARE_WITH_TIMEOUT(actions.count(), 1, 8000);
+        QVERIFY2(actions.at(0).at(1).toBool(), qPrintable(actions.at(0).at(2).toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(modem.packet().value("moduleProfiles").toList().size(), 1, 8000);
+        const QVariantMap profile = modem.packet().value("moduleProfiles").toList().first().toMap();
+        QCOMPARE(profile.value("id").toInt(), 0);
+        QCOMPARE(profile.value("conType").toString(), QStringLiteral("GPRS0"));
+        QCOMPARE(profile.value("apn").toString(), QStringLiteral("JTM2M"));
+
+        // The simulator, like the module, treats a quoted IP literal as a host name.
+        modem.ping(QStringLiteral("8.8.8.8"), 4);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().value("ping").toMap().value("ok").toBool(), 8000);
+        ping = modem.diagnostics().value("ping").toMap();
+        QCOMPARE(ping.value("sent").toInt(), 4);
+        QCOMPARE(ping.value("received").toInt(), 4);
+        QCOMPARE(ping.value("replies").toList().size(), 4);
+        QVERIFY(ping.contains("min") && ping.contains("avg") && ping.contains("max"));
+        QCOMPARE(ping.value("replies").toList().first().toMap().value("ip").toString(), QStringLiteral("8.8.8.8"));
+        modem.dnsLookup(QStringLiteral("example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(modem.diagnostics().value("dns").toMap().value("ok").toBool(), 8000);
+        QCOMPARE(modem.diagnostics().value("dns").toMap().value("addresses").toStringList(), QStringList({ "93.184.215.14" }));
+
+        // Its connection stays up for a while after use: the module refuses changes.
+        actions.clear();
+        modem.setupInternetProfile(QStringLiteral("OTHER"));
+        QTRY_COMPARE_WITH_TIMEOUT(actions.count(), 1, 8000);
+        QCOMPARE(actions.at(0).at(1).toBool(), false);
+        QVERIFY2(actions.at(0).at(2).toString().contains(QLatin1String("operation not allowed")), qPrintable(actions.at(0).at(2).toString()));
+
+        actions.clear();
+        modem.removeInternetProfile();
+        QTRY_COMPARE_WITH_TIMEOUT(actions.count(), 1, 8000);
+        QVERIFY(actions.at(0).at(1).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(modem.packet().value("moduleProfiles").toList().isEmpty(), 8000);
+        modem.ping(QStringLiteral("8.8.8.8"), 1);
+        QCOMPARE(modem.diagnostics().value("ping").toMap().value("ok").toBool(), false);
+        settings.setReadOnly(true);
+
         // The ELS61 macros run to the end without an error line (read-only mode on).
         CommandLibrary lib;
         lib.loadDefaults();

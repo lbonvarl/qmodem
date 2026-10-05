@@ -52,6 +52,10 @@ DriverStep bandStep(const QString &rat)
 QList<DriverStep> packetSteps()
 {
     QList<DriverStep> st = Common3gpp::packet();
+    // The module-side internet service (ping, DNS) runs on a configured profile.
+    st << DriverStep{ QStringLiteral("AT^SICS?"), [](const AtResult &r, ModemState &s) {
+        if (r.ok()) s.packet.insert(QStringLiteral("moduleProfiles"), C::internetProfiles(r.lines));
+    }, 5000 };
     st << DriverStep{ QStringLiteral("AT^SICI?"), [](const AtResult &r, ModemState &s) {
         if (r.ok()) s.packet.insert(QStringLiteral("nativeConnections"), C::internetConnections(r.lines));
     }, 5000 };
@@ -230,6 +234,7 @@ QVariantMap CinterionEls61Driver::capabilities(const ModemState &) const
         { QStringLiteral("moduleDns"), true },
         { QStringLiteral("moduleNtp"), false },
         { QStringLiteral("nativeIpStack"), true },
+        { QStringLiteral("internetProfileSetup"), true },
         { QStringLiteral("firmwareHint"), profile().settings.value(QStringLiteral("firmwareHint")) },
         { QStringLiteral("gnss"), QString() },
         { QStringLiteral("euicc"), true },
@@ -258,6 +263,17 @@ QStringList CinterionEls61Driver::actionCommands(const QString &action, const QV
         if (!mask) return {};
         const QString hex = QStringLiteral("0x%1").arg(mask, 0, 16);
         return { QStringLiteral("AT^SCFG=\"Radio/Band/4G\",\"%1\"").arg(hex) };
+    }
+    if (action == QLatin1String("internetProfile") || action == QLatin1String("internetProfileRemove")) {
+        bool ok = false;
+        const int id = args.value(QStringLiteral("id"), 0).toInt(&ok);
+        if (!ok || id < 0 || id > 5) return {};
+        if (action == QLatin1String("internetProfileRemove")) return { QStringLiteral("AT^SICS=%1,conType,none").arg(id) };
+        const QString apn = args.value(QStringLiteral("apn")).toString();
+        if (!QRegularExpression(QStringLiteral("^[A-Za-z0-9._-]{1,62}$")).match(apn).hasMatch()) return {};
+        // Parameters are refused ("operation not allowed") while the profile's
+        // connection is up, which ends by itself about 20 s after the last use.
+        return { QStringLiteral("AT^SICS=%1,conType,GPRS0").arg(id), QStringLiteral("AT^SICS=%1,apn,\"%2\"").arg(id).arg(apn) };
     }
     return ModemDriver::actionCommands(action, args, state);
 }

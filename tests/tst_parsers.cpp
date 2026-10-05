@@ -24,6 +24,10 @@ private slots:
         QCOMPARE(AtParse::fields(QStringLiteral("+COPS: 0,0,\"SFR, the operator\",7")),
                  QStringList({ "0", "0", "SFR, the operator", "7" }));
         QCOMPARE(AtParse::fields(QStringLiteral("+CGCONTRDP: 1,5,JTM2M,10.41.226.207,,8.8.8.8,8.8.4.4")).size(), 7);
+        // Space after each comma, as in the Cinterion ^SISX answers.
+        QCOMPARE(AtParse::fields(QStringLiteral("^SISX: \"Ping\", 1, 0, \"8.8.8.8\", 152")),
+                 QStringList({ "Ping", "1", "0", "8.8.8.8", "152" }));
+        QCOMPARE(AtParse::fields(QStringLiteral("+COPS: 0, 0, \" SFR \", 7")), QStringList({ "0", "0", " SFR ", "7" })); // inner spaces kept
         QCOMPARE(AtParse::responsePrefixFor(QStringLiteral("AT+CEREG?")), QStringLiteral("+CEREG"));
         QCOMPARE(AtParse::responsePrefixFor(QStringLiteral("at+qeng=\"servingcell\"")), QStringLiteral("+QENG"));
         QCOMPARE(AtParse::responsePrefixFor(QStringLiteral("AT$QCRMCALL?")), QStringLiteral("$QCRMCALL"));

@@ -157,3 +157,14 @@ OK
 ^SCTM: 0,0
 
 OK
+### AT^SICS?
+^SICS: 0,"conType",""
+^SICS: 1,"conType",""
+^SICS: 2,"conType",""
+^SICS: 3,"conType",""
+^SICS: 4,"conType",""
+^SICS: 5,"conType",""
+OK
+### AT^SISX=?
+^SISX: "Ping", (0-5), , (1-30), (200-10000)
+OK

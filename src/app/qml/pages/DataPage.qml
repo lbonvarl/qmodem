@@ -415,9 +415,55 @@ Page {
                 { title: qsTr("ADDRESS"), width: 0.49, format: r => App.redact("ip", r.address) }
             ]
         }
+        // Module-side ping and DNS run on a profile of the module's own TCP/IP stack.
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.controlColor, 0.15) }
+        Field {
+            id: profileField
+            readonly property var profiles: App.modem.packet.moduleProfiles || []
+            label: qsTr("Module profile")
+            value: profiles.length ? profiles.map(p => p.id + " · " + p.conType + (p.apn ? " · " + p.apn : "")).join("   ") : qsTr("none — set one up to ping or resolve")
+            valueColor: profiles.length ? Theme.green : Theme.yellow
+            wrap: true
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            QField {
+                id: moduleApn
+                Layout.fillWidth: true
+                placeholderText: qsTr("APN")
+                // Your SIM's APN: the NetworkManager profile's, else a user-defined PDP context
+                // (not the network-assigned "….mncNNN.mccNNN.gprs" default bearer, which the
+                // module's own connection cannot use).
+                readonly property string suggestion: {
+                    if (App.nm.profiles.length && App.nm.profiles[0].apn) return App.nm.profiles[0].apn
+                    const ctx = (App.modem.packet.contexts || []).find(c => c.apn && !/\.mnc\d+\.mcc\d+/i.test(c.apn) && !/^(ims|sos|xcap)$/i.test(c.apn))
+                    return ctx ? ctx.apn : ""
+                }
+                onSuggestionChanged: if (!activeFocus && text.length === 0) text = suggestion
+                Component.onCompleted: if (text.length === 0) text = suggestion
+            }
+            QButton {
+                text: profileField.profiles.length ? qsTr("Change APN") : qsTr("Set up profile")
+                primary: !profileField.profiles.length
+                busy: App.modem.busyActions.indexOf("internetprofile") >= 0
+                enabled: App.modem.ready && moduleApn.text.length > 0
+                onClicked: Ui.guarded(qsTr("Module internet profile"),
+                                      qsTr("Define the module's internet connection with APN %1? It lasts until the module restarts and is used by the ping and DNS tests, which can use mobile data.").arg(moduleApn.text),
+                                      "W", () => App.modem.setupInternetProfile(moduleApn.text))
+            }
+            QButton {
+                visible: profileField.profiles.length > 0
+                text: qsTr("Remove")
+                enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Module internet profile"), qsTr("Remove the module's internet profile? Ping and DNS stop working until you set one up again."),
+                                      "W", () => App.modem.removeInternetProfile())
+            }
+        }
         Label {
-            text: qsTr("This is the module's separate TCP/IP stack. The module ping and DNS tools may need a stored AT^SICS bearer profile or a network-provided default APN; the host ECM connection is managed separately by NetworkManager.")
+            text: qsTr("This is the module's own TCP/IP stack, separate from the host link that NetworkManager manages. The profile is volatile (lost at module reset; \"AT^SIPS\" in the Commands page saves it). It cannot be changed for about 20 s after a ping, until its connection closes by itself.")
             dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            font.pixelSize: Theme.bodySmall
         }
     }
 
@@ -467,6 +513,7 @@ Page {
                 Label {
                     required property var modelData
                     required property int index
+                    Layout.fillWidth: true
                     text: qsTr("reply %1 from %2: %3 ms").arg(index + 1).arg(modelData.ip).arg(modelData.timeMs)
                           + (modelData.ttl !== undefined ? qsTr(", ttl %1").arg(modelData.ttl) : "")
                     font.pixelSize: Theme.bodySmall
@@ -474,12 +521,18 @@ Page {
                 }
             }
             Label {
-                text: page.diag.ping
-                      ? (page.diag.ping.sent !== undefined
-                         ? qsTr("%1 sent, %2 received, %3 lost · min %4 / avg %5 / max %6 ms").arg(page.diag.ping.sent).arg(page.diag.ping.received).arg(page.diag.ping.lost).arg(page.diag.ping.min).arg(page.diag.ping.avg).arg(page.diag.ping.max)
-                         : (page.diag.ping.error || qsTr("error %1").arg(page.diag.ping.result)))
-                      : ""
-                color: page.diag.ping && page.diag.ping.lost === 0 ? Theme.green : Theme.yellow
+                readonly property var ping: page.diag.ping
+                readonly property bool failed: !!ping && ping.ok === false
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                // A failed command shows its error, never statistics; min/avg/max only when measured.
+                text: !ping ? ""
+                    : failed ? (ping.error || qsTr("error %1").arg(ping.result))
+                    : ping.sent === undefined ? qsTr("no result")
+                    : qsTr("%1 sent, %2 received, %3 lost").arg(ping.sent).arg(ping.received).arg(ping.lost)
+                      + (ping.min !== undefined && ping.avg !== undefined && ping.max !== undefined
+                         ? qsTr(" · min %1 / avg %2 / max %3 ms").arg(Fmt.num(ping.min, 0)).arg(Fmt.num(ping.avg, 0)).arg(Fmt.num(ping.max, 0)) : "")
+                color: failed ? Theme.red : ping && ping.lost === 0 ? Theme.green : Theme.yellow
                 font.pixelSize: Theme.bodySmall
             }
         }
@@ -501,7 +554,7 @@ Page {
                   + (page.diag.dns.ttl !== undefined ? "  (ttl " + page.diag.dns.ttl + " s)" : "") : Fmt.dash(page.diag.dns.errorText)) : ""
             color: page.diag.dns && page.diag.dns.ok ? Theme.green : Theme.red
             font.pixelSize: Theme.bodySmall
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
 
@@ -521,6 +574,8 @@ Page {
             text: page.diag.ntp ? (page.diag.ntp.ok ? qsTr("clock set to %1").arg(page.diag.ntp.time) : qsTr("NTP error %1").arg(page.diag.ntp.error)) : ""
             color: page.diag.ntp && page.diag.ntp.ok ? Theme.green : Theme.red
             font.pixelSize: Theme.bodySmall
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
     }
 }

@@ -138,6 +138,9 @@ public:
     Q_INVOKABLE void readEuicc();
     Q_INVOKABLE void defineContext(int cid, const QString &type, const QString &apn);
     Q_INVOKABLE void resetCounters();
+    // Cinterion: module-side ping/DNS run on an internet connection profile (AT^SICS).
+    Q_INVOKABLE void setupInternetProfile(const QString &apn);
+    Q_INVOKABLE void removeInternetProfile();
     Q_INVOKABLE void ping(const QString &host, int count);
     Q_INVOKABLE void setPowerSaving(bool enabled, const QString &tau, const QString &active);
     Q_INVOKABLE void setConnectivityStatistics(bool enabled);
@@ -208,6 +211,7 @@ private:
     QString m_cmuxFailedPort; // CMUX failed here this session: stay on plain AT
     int m_consecutiveTimeouts = 0;
     void markUnresponsive(const QString &detail);
+    int internetProfileId() const; // first configured AT^SICS profile, -1 if none
     void onCmuxResult(bool ok, const QString &error);
 
     // Runs `commands` sequentially as one user action; stops on the first

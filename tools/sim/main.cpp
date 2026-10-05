@@ -636,6 +636,84 @@ private:
                         .arg(m_earfcn).arg(m_band).arg(int(m_rsrp)).arg(m_rsrq, 0, 'f', 1) });
             return true;
         }
+        // The module's ping/DNS need an internet connection profile (AT^SICS); a
+        // fresh module has none and answers like this (seen on the real ELS61).
+        if (up == QLatin1String("AT^SICS?")) {
+            QStringList out;
+            for (int id = 0; id < 6; ++id) {
+                if (!m_sicsType.contains(id)) { out << QStringLiteral("^SICS: %1,\"conType\",\"\"").arg(id); continue; }
+                out << QStringLiteral("^SICS: %1,\"conType\",\"%2\"").arg(id).arg(m_sicsType.value(id));
+                if (m_sicsApn.contains(id)) out << QStringLiteral("^SICS: %1,\"apn\",\"%2\"").arg(id).arg(m_sicsApn.value(id));
+            }
+            reply(out);
+            return true;
+        }
+        if (up == QLatin1String("AT^SICI?")) {
+            if (m_sicsType.isEmpty()) { reply({}); return true; }
+            const bool upNow = QDateTime::currentMSecsSinceEpoch() < m_sicsUpUntil;
+            reply({ upNow ? QStringLiteral("^SICI: 0,2,0,\"10.64.12.34\"") : QStringLiteral("^SICI: 0,0,0,\"0.0.0.0\"") });
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT^SICS=")) && !up.endsWith(u'?')) {
+            const QStringList f = cmd.mid(8).split(u',');
+            bool ok = false;
+            const int id = f.value(0).toInt(&ok);
+            if (!ok || id < 0 || id > 5 || f.size() < 3) { reply({}, QStringLiteral("+CME ERROR: invalid index")); return true; }
+            const QString tag = f.value(1).trimmed().toLower();
+            const QString value = QStringList(f.mid(2)).join(u',').remove(u'"').trimmed();
+            if (tag == QLatin1String("contype") && value.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0) {
+                m_sicsType.remove(id); m_sicsApn.remove(id);
+            } else if (QDateTime::currentMSecsSinceEpoch() < m_sicsUpUntil) {
+                reply({}, QStringLiteral("+CME ERROR: operation not allowed")); return true;
+            } else if (tag == QLatin1String("contype")) {
+                if (value.isEmpty()) { reply({}, QStringLiteral("+CME ERROR: invalid index")); return true; }
+                m_sicsType.insert(id, value);
+            } else if (tag == QLatin1String("apn")) {
+                m_sicsApn.insert(id, value);
+            }
+            reply({});
+            return true;
+        }
+        // Behaviour recorded on the real module: profiles 0-5 start unconfigured
+        // (conType ""), AT^SISX needs a configured one, an IP literal must not be
+        // quoted, and a profile's connection closes ~20 s after its last use.
+        if (up.startsWith(QLatin1String("AT^SISX=")) && up != QLatin1String("AT^SISX=?")) {
+            const QStringList f = cmd.mid(8).split(u',');
+            bool ok = false;
+            const int id = f.value(1).toInt(&ok);
+            const QString service = f.value(0).trimmed();
+            if (!ok || !m_sicsType.contains(id)) { reply({}, QStringLiteral("+CME ERROR: invalid index")); return true; }
+            const QString target = f.value(2).trimmed();
+            const bool quoted = target.startsWith(u'"');
+            const QString host = QString(target).remove(u'"');
+            static const QRegularExpression ipLiteral(QStringLiteral("^\\d+\\.\\d+\\.\\d+\\.\\d+$"));
+            const bool literal = ipLiteral.match(host).hasMatch();
+            if (service.compare(QLatin1String("Ping"), Qt::CaseInsensitive) == 0) {
+                const int count = f.value(3).toInt();
+                if (count < 1 || count > 30) { reply({}, QStringLiteral("+CME ERROR: invalid index")); return true; }
+                if (quoted && literal) { reply({}, QStringLiteral("+CME ERROR: resolve host name failure")); return true; }
+                const QString addr = literal ? host : QStringLiteral("93.184.215.14");
+                QStringList out;
+                int lo = 999, hi = 0, sum = 0;
+                for (int i = 0; i < count; ++i) {
+                    const int ms = 60 + QRandomGenerator::global()->bounded(40);
+                    lo = qMin(lo, ms); hi = qMax(hi, ms); sum += ms;
+                    out << QStringLiteral("^SISX: \"Ping\", 1, %1, \"%2\", %3").arg(id).arg(addr).arg(ms);
+                }
+                out << QStringLiteral("^SISX: \"Ping\", 2, %1, %2, %2, 0, 0").arg(id).arg(count)
+                    << QStringLiteral("^SISX: \"Ping\", 3, %1, %2, %3, %4").arg(id).arg(lo).arg(hi).arg(sum / count);
+                m_sicsUpUntil = QDateTime::currentMSecsSinceEpoch() + 20000;
+                reply(out);
+                return true;
+            }
+            if (service.compare(QLatin1String("HostByName"), Qt::CaseInsensitive) == 0) {
+                m_sicsUpUntil = QDateTime::currentMSecsSinceEpoch() + 20000;
+                reply({ QStringLiteral("^SISX: \"HostByName\", \"93.184.215.14\"") });
+                return true;
+            }
+            reply({}, QStringLiteral("+CME ERROR: invalid index"));
+            return true;
+        }
         // Temperature only after AT^SCTM=0,1 (qmodem's init command).
         if (up == QLatin1String("AT^SCTM=0,1")) { m_tempCtrl = true; reply({}); return true; }
         if (up == QLatin1String("AT^SCTM?")) {
@@ -929,6 +1007,8 @@ private:
     bool m_wp76 = false;
     bool m_els61 = false;
     bool m_tempCtrl = false;
+    QHash<int, QString> m_sicsType, m_sicsApn; // AT^SICS profiles (volatile, like the module)
+    qint64 m_sicsUpUntil = 0;
     quint32 m_els61LteMask = 0x08080085;
     bool m_nordic = false, m_slm = false, m_sm = false, m_rejectBands = false, m_contextActive = true;
     bool m_cmuxMode = false;

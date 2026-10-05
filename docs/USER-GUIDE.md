@@ -244,9 +244,13 @@ mode · `Ctrl+Q` quit.
   CGCONTRDP) and, on the EC25, the TCP/IP context. Cinterion also shows its own internet
   profiles and active service connections. **Define CID 1** changes only the module's
   stored definition.
-- **Diagnostics:** EC25 provides module-side ping, DNS and NTP. Cinterion provides module-side
-  ping and DNS through its embedded TCP/IP stack; it may open a bearer and incur data charges.
-  This embedded bearer is separate from host ECM networking.
+- **Diagnostics:** EC25 provides module-side ping, DNS and NTP. Cinterion and Nordic provide
+  module-side ping and DNS. A failed command shows its error rather than statistics.
+  - The Cinterion ELS61 runs them on its own TCP/IP stack, separate from host ECM networking,
+    on a **module internet profile**. A fresh module has none: in the "Cinterion internet
+    profiles" card use **Set up profile** (the APN is pre-filled from your NetworkManager
+    profile) before pinging. The profile is lost at module reset, and the tests can use mobile
+    data.
 
 ### GNSS (`Ctrl+5`)
 

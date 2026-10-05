@@ -143,6 +143,47 @@ private slots:
         QCOMPARE(cells.at(2).toMap().value(QStringLiteral("rssi")).toInt(), -61);
     }
 
+    // Answers recorded on a real ELS61-E R2 (spaces after the commas included).
+    void internetServiceAnswers()
+    {
+        const QVariantList none = C::internetProfiles({ QStringLiteral("^SICS: 0,\"conType\",\"\""), QStringLiteral("^SICS: 1,\"conType\",\"\"") });
+        QVERIFY(none.isEmpty());
+        const QVariantList set = C::internetProfiles({ QStringLiteral("^SICS: 0,\"conType\",\"GPRS0\""), QStringLiteral("^SICS: 0,\"apn\",\"JTM2M\""),
+                                                       QStringLiteral("^SICS: 1,\"conType\",\"\""), QStringLiteral("^SICS: 2,\"conType\",\"none\"") });
+        QCOMPARE(set.size(), 1);
+        QCOMPARE(set.first().toMap().value("id").toInt(), 0);
+        QCOMPARE(set.first().toMap().value("conType").toString(), QStringLiteral("GPRS0"));
+        QCOMPARE(set.first().toMap().value("apn").toString(), QStringLiteral("JTM2M"));
+
+        const QVariantMap ping = C::ping({
+            QStringLiteral("^SISX: \"Ping\", 1, 0, \"8.8.8.8\", 152"), QStringLiteral("^SISX: \"Ping\", 1, 0, \"8.8.8.8\", 80"),
+            QStringLiteral("^SISX: \"Ping\", 1, 0, \"8.8.8.8\", 87"), QStringLiteral("^SISX: \"Ping\", 1, 0, \"8.8.8.8\", 73"),
+            QStringLiteral("^SISX: \"Ping\", 2, 0, 4, 4, 0, 0"), QStringLiteral("^SISX: \"Ping\", 3, 0, 73, 152, 98") });
+        QCOMPARE(ping.value("replies").toList().size(), 4);
+        QCOMPARE(ping.value("replies").toList().first().toMap().value("ip").toString(), QStringLiteral("8.8.8.8"));
+        QCOMPARE(ping.value("replies").toList().first().toMap().value("timeMs").toInt(), 152);
+        QCOMPARE(ping.value("sent").toInt(), 4);
+        QCOMPARE(ping.value("received").toInt(), 4);
+        QCOMPARE(ping.value("lost").toInt(), 0);
+        QCOMPARE(ping.value("min").toInt(), 73);
+        QCOMPARE(ping.value("max").toInt(), 152);
+        QCOMPARE(ping.value("avg").toInt(), 98);
+        QCOMPARE(C::hostByName({ QStringLiteral("^SISX: \"HostByName\", \"93.184.215.14\"") }).value("addresses").toStringList(),
+                 QStringList({ "93.184.215.14" }));
+
+        // Driver: AT^SICS? is polled with the packet group, and setup/remove commands.
+        const CinterionEls61Driver driver(ModemProfiles::byId(QStringLiteral("cinterion-els61")));
+        bool polled = false;
+        for (const DriverStep &step : driver.steps(QStringLiteral("packet"))) polled = polled || step.command == QLatin1String("AT^SICS?");
+        QVERIFY(polled);
+        QCOMPARE(driver.actionCommands(QStringLiteral("internetProfile"), { { "id", 0 }, { "apn", "JTM2M" } }, {}),
+                 QStringList({ "AT^SICS=0,conType,GPRS0", "AT^SICS=0,apn,\"JTM2M\"" }));
+        QVERIFY(driver.actionCommands(QStringLiteral("internetProfile"), { { "id", 0 }, { "apn", "bad\";AT" } }, {}).isEmpty());
+        QVERIFY(driver.actionCommands(QStringLiteral("internetProfile"), { { "id", 9 }, { "apn", "JTM2M" } }, {}).isEmpty());
+        QCOMPARE(driver.actionCommands(QStringLiteral("internetProfileRemove"), { { "id", 0 } }, {}), QStringList({ "AT^SICS=0,conType,none" }));
+        QCOMPARE(driver.capabilities({}).value("internetProfileSetup").toBool(), true);
+    }
+
     void nativeIpAndHealth()
     {
         const QVariantList connections = C::internetConnections({

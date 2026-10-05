@@ -50,6 +50,23 @@ QString failureText(const AtResult &r)
     return s;
 }
 
+// ELS61 ping/DNS run on one of the module's own internet connection profiles
+// (AT^SICS). Without one the command fails with "invalid index", which says
+// nothing to the user.
+QString noInternetProfileText()
+{
+    return QObject::tr("The module has no internet connection profile (AT^SICS), so it cannot ping or resolve. "
+                       "Set one up under \"Module internet profile\" on this page. Module-side tests use their own "
+                       "data connection, not the host link, and can use mobile data.");
+}
+
+QString internetProfileHint(const AtResult &r)
+{
+    if (r.status == AtResult::Status::CmeError && r.errorText.contains(QLatin1String("invalid index"), Qt::CaseInsensitive))
+        return noInternetProfileText();
+    return {};
+}
+
 bool matches(const QString &value, const char *pattern)
 {
     return QRegularExpression(QString::fromLatin1(pattern)).match(value).hasMatch();
@@ -966,16 +983,51 @@ void ModemController::resetCounters()
     driverAction(QStringLiteral("counters"), QStringLiteral("resetCounters"), {}, { QStringLiteral("packet") });
 }
 
+int ModemController::internetProfileId() const
+{
+    const QVariantList profiles = m_s.packet.value(QStringLiteral("moduleProfiles")).toList();
+    return profiles.isEmpty() ? -1 : profiles.first().toMap().value(QStringLiteral("id")).toInt();
+}
+
+void ModemController::setupInternetProfile(const QString &apn)
+{
+    if (!matches(apn, "^[A-Za-z0-9._-]{1,62}$")) {
+        emit actionFinished(QStringLiteral("internetprofile"), false, tr("Enter the APN of your SIM (letters, digits, dots, dashes)."));
+        return;
+    }
+    // Reuse the configured profile; otherwise the first one.
+    driverAction(QStringLiteral("internetprofile"), QStringLiteral("internetProfile"),
+                 { { QStringLiteral("id"), qMax(0, internetProfileId()) }, { QStringLiteral("apn"), apn } },
+                 { QStringLiteral("packet") });
+}
+
+void ModemController::removeInternetProfile()
+{
+    if (internetProfileId() < 0) return;
+    driverAction(QStringLiteral("internetprofile"), QStringLiteral("internetProfileRemove"),
+                 { { QStringLiteral("id"), internetProfileId() } }, { QStringLiteral("packet") });
+}
+
 void ModemController::ping(const QString &host, int count)
 {
     if (!ready() || !matches(host, "^[A-Za-z0-9._:-]{1,253}$") || !supports(QStringLiteral("modulePing"), QStringLiteral("ping"))) return;
     count = qBound(1, count, 10);
-    setBusy(QStringLiteral("ping"), true);
-    AtRequest req;
     const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
     const bool cinterion = m_driver && m_driver->name() == QLatin1String("cinterion-els61");
+    if (cinterion && internetProfileId() < 0) {
+        QVariantMap m{ { "host", host }, { "ok", false }, { "error", noInternetProfileText() },
+                       { "time", QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) } };
+        m_diagnostics.insert(QStringLiteral("ping"), m);
+        emit diagnosticsChanged();
+        emit actionFinished(QStringLiteral("ping"), false, noInternetProfileText());
+        return;
+    }
+    setBusy(QStringLiteral("ping"), true);
+    AtRequest req;
+    // The address is not quoted: a quoted IP literal is looked up as a host name
+    // and fails ("resolve host name failure").
     req.command = nordic ? QStringLiteral("AT#XPING=\"%1\",45,5000,%2,1000").arg(host).arg(count)
-                         : cinterion ? QStringLiteral("AT^SISX=Ping,1,\"%1\",%2,5000").arg(host).arg(count)
+                         : cinterion ? QStringLiteral("AT^SISX=Ping,%1,%2,%3,5000").arg(internetProfileId()).arg(host).arg(count)
                                      : QStringLiteral("AT+QPING=1,\"%1\",4,%2").arg(host).arg(count);
     req.priority = AtRequest::Action;
     req.timeoutMs = count * 6000 + 15000;
@@ -997,10 +1049,13 @@ void ModemController::ping(const QString &host, int count)
         QVariantMap m = P::qping(r.urcLines);
         if (cinterion) {
             m = C::ping(r.lines);
-            if (!m.contains(QStringLiteral("sent"))) m.insert(QStringLiteral("sent"), count);
-            const QVariantList replies = m.value(QStringLiteral("replies")).toList();
-            if (!m.contains(QStringLiteral("received"))) m.insert(QStringLiteral("received"), replies.size());
-            if (!m.contains(QStringLiteral("lost"))) m.insert(QStringLiteral("lost"), qMax(0, count - replies.size()));
+            // A failed command has no statistics; do not present it as "4 lost".
+            if (r.ok()) {
+                if (!m.contains(QStringLiteral("sent"))) m.insert(QStringLiteral("sent"), count);
+                const QVariantList replies = m.value(QStringLiteral("replies")).toList();
+                if (!m.contains(QStringLiteral("received"))) m.insert(QStringLiteral("received"), replies.size());
+                if (!m.contains(QStringLiteral("lost"))) m.insert(QStringLiteral("lost"), qMax(0, count - replies.size()));
+            }
         } else if (nordic) {
             QVariantList replies;
             double min = 1e9, max = 0, sum = 0;
@@ -1018,10 +1073,11 @@ void ModemController::ping(const QString &host, int count)
         m.insert(QStringLiteral("host"), host);
         m.insert(QStringLiteral("ok"), r.ok());
         m.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
-        if (!r.ok()) m.insert(QStringLiteral("error"), failureText(r));
+        const QString failure = failureText(r) + (internetProfileHint(r).isEmpty() ? QString() : QStringLiteral(". ") + internetProfileHint(r));
+        if (!r.ok()) m.insert(QStringLiteral("error"), failure);
         m_diagnostics.insert(QStringLiteral("ping"), m);
         emit diagnosticsChanged();
-        emit actionFinished(QStringLiteral("ping"), r.ok(), r.ok() ? QString() : failureText(r));
+        emit actionFinished(QStringLiteral("ping"), r.ok(), r.ok() ? QString() : failure);
     };
     m_engine->send(std::move(req));
 }
@@ -1029,12 +1085,20 @@ void ModemController::ping(const QString &host, int count)
 void ModemController::dnsLookup(const QString &host)
 {
     if (!ready() || !matches(host, "^[A-Za-z0-9._-]{1,253}$") || !supports(QStringLiteral("moduleDns"), QStringLiteral("dns"))) return;
-    setBusy(QStringLiteral("dns"), true);
-    AtRequest req;
     const bool nordic = m_driver && m_driver->name() == QLatin1String("nordic-nrf91");
     const bool cinterion = m_driver && m_driver->name() == QLatin1String("cinterion-els61");
+    if (cinterion && internetProfileId() < 0) {
+        QVariantMap m{ { "host", host }, { "ok", false }, { "errorText", noInternetProfileText() }, { "addresses", QStringList() },
+                       { "time", QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) } };
+        m_diagnostics.insert(QStringLiteral("dns"), m);
+        emit diagnosticsChanged();
+        emit actionFinished(QStringLiteral("dns"), false, noInternetProfileText());
+        return;
+    }
+    setBusy(QStringLiteral("dns"), true);
+    AtRequest req;
     req.command = nordic ? QStringLiteral("AT#XGETADDRINFO=\"%1\"").arg(host)
-                         : cinterion ? QStringLiteral("AT^SISX=HostByName,1,\"%1\"").arg(host)
+                         : cinterion ? QStringLiteral("AT^SISX=HostByName,%1,\"%2\"").arg(internetProfileId()).arg(host)
                                      : QStringLiteral("AT+QIDNSGIP=1,\"%1\"").arg(host);
     req.priority = AtRequest::Action;
     req.timeoutMs = 70000;
@@ -1054,7 +1118,7 @@ void ModemController::dnsLookup(const QString &host)
         m.insert(QStringLiteral("host"), host);
         m.insert(QStringLiteral("ok"), r.ok() && m.value(QStringLiteral("error")).toInt() == 0);
         m.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
-        if (!r.ok()) m.insert(QStringLiteral("errorText"), failureText(r));
+        if (!r.ok()) m.insert(QStringLiteral("errorText"), failureText(r) + (internetProfileHint(r).isEmpty() ? QString() : QStringLiteral(". ") + internetProfileHint(r)));
         else if (m.value(QStringLiteral("error")).toInt() != 0)
             m.insert(QStringLiteral("errorText"), ErrorCodes::cmeText(m.value(QStringLiteral("error")).toInt()));
         m_diagnostics.insert(QStringLiteral("dns"), m);

@@ -2,6 +2,36 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.4.3] — 2026-10-05
+
+Cinterion ELS61-E R2: module-side ping and DNS did not work, and the Diagnostics card did not
+fit its column. Verified on the module, firmware 02.000.
+
+### Fixed
+- **Ping and DNS** failed with `invalid index`: they ran on internet profile 1, and a fresh
+  module has no profile at all. qmodem now reads `AT^SICS?`, runs on the configured profile,
+  and says so when there is none instead of sending the command.
+- **Ping to an IP address** failed even with a profile (`resolve host name failure`): the module
+  looks up a quoted address as a host name. The address is no longer quoted.
+- **Data page → Cinterion internet profiles → Module profile:** *Set up profile* defines the
+  profile (`AT^SICS=0,conType,GPRS0` + the APN, pre-filled from your NetworkManager profile
+  because the network-assigned default bearer name does not work), *Change APN* and *Remove*
+  (`conType,none`). Writes ask for confirmation and respect read-only mode. The profile is
+  volatile; the module refuses changes for a few seconds after a ping.
+- A failed ping showed "4 sent, 0 received, 4 lost · min undefined / avg undefined /
+  max undefined" and hid the error. It now shows the error, and min/avg/max only when measured.
+- **Diagnostics layout:** the long result line could not wrap and pushed the card content past
+  its border. Results wrap inside the card.
+- The AT field parser kept the space before a quoted value after a comma (`"Ping", 1, 0,
+  "8.8.8.8"` read as " 8.8.8.8").
+
+### Library and tests
+- `AT^SICS?`, `AT^SICS=…conType`, `AT^SICS=…apn`, `AT^SISX=Ping` and `HostByName` entries use
+  profile 0 and are marked verified; ping documents the unquoted address.
+- `qmodem-sim --model els61` models the profiles like the module (unconfigured at start,
+  `invalid index`, quoted-IP failure, connection lifetime). Tests cover the whole flow, the
+  recorded answers, and the real-module spacing.
+
 ## [1.4.2] — 2026-10-05
 
 ### Cinterion ELS61-E R2
@@ -310,6 +340,7 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.4.3]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.3
 [1.4.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.2
 [1.4.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.1
 [1.4.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.0

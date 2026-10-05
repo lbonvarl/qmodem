@@ -33,12 +33,24 @@ qmodem and are delegated to lpac.
 
 The Data page shows 3GPP PDP contexts and the module's embedded connection profiles and
 live connection information (`AT^SICS?`, `AT^SICI?`). Module-side ping and DNS use
-`AT^SISX`; when no bearer is open, the module may implicitly open a default-APN bearer.
+`AT^SISX`, which needs a configured internet connection profile: a fresh module has none
+(profiles 0–5 all report an empty `conType`) and answers `invalid index`. On the Data page,
+**Module profile** sets one up (`AT^SICS=0,conType,GPRS0` and `AT^SICS=0,apn,"<APN>"`; the
+APN comes from your NetworkManager profile, not from the network-assigned default bearer
+name, which the module's own connection cannot use) and **Remove** clears it
+(`AT^SICS=0,conType,none`). Verified on the module: ping answers with per-reply times and
+min/max/avg, and `HostByName` returns the address. Notes:
+- An IP address passed to ping must not be quoted; a quoted address is resolved as a host name
+  and fails with `resolve host name failure`.
+- The profile is volatile (lost at module reset); `AT^SIPS="connection","save",<id>` (Commands
+  page, not exercised on hardware) stores it.
+- The profile's connection stays up for a few seconds after use and then closes by itself;
+  `AT^SICS` changes are refused (`operation not allowed`) until it has.
+- It reuses the existing data bearer's address and does not open a visible PDP context.
+
 That embedded IP path is distinct from host networking. Host traffic uses the USB ECM
-network interfaces through ModemManager and NetworkManager. If you configure a module-side
-APN with `AT^SICS`, `AT^SIPS="connection","save",<id>` saves it to non-volatile memory.
-The Commands page has this persistence operation. These diagnostics
-can create billable data traffic.
+network interfaces through ModemManager and NetworkManager. These diagnostics can create
+billable data traffic.
 
 ## USB ownership and CMUX
 

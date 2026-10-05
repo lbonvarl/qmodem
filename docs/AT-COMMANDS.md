@@ -327,7 +327,8 @@ interfaces while this driver was integrated.
 | `AT^SBV`, `AT^SCTM?` | Supply voltage and thermal status | R | Temperature value only when `tempCtrl=1`; qmodem does not enable it |
 | `AT^SICS?`, `AT^SICI?` | Embedded data profiles and connection state | R | Separate from the host's ECM bearer |
 | `AT^SIPS="connection","save",<id>` | Persist one embedded data profile | W | Writes the selected connection profile to non-volatile storage |
-| `AT^SISX=Ping,…`, `AT^SISX=HostByName,…` | Module-side ping and DNS | W | May open a default or configured bearer and incur data charges |
+| `AT^SICS=<id>,conType,GPRS0` / `none`, `AT^SICS=<id>,apn,"<apn>"` | Define / remove an internet connection profile | W | Volatile; refused while the profile's connection is up |
+| `AT^SISX=Ping,<profile>,<address>,<count>,<timelimit>`, `AT^SISX=HostByName,<profile>,"<name>"` | Module-side ping and DNS | W | Need a configured profile (else `invalid index`); do not quote an IP address in Ping; data charges |
 | `AT+CMUX=0` | Enter 3GPP 27.010 basic-mode multiplexing | ! | Host initiates within five seconds; default maximum frame size 98 bytes. qmodem keeps CMUX off because multiple AT and ECM USB interfaces are already present. |
 | `AT^SSRVSET="actSrvSet"` | Read ECM/MBIM service set | R | Writing a different set requires restart and changes the USB composition |
 

@@ -4,6 +4,7 @@
 #include "ec25/Ec25Tables.h"
 
 #include <QHash>
+#include <QMap>
 #include <QRegularExpression>
 
 namespace T = Ec25Tables;
@@ -298,6 +299,26 @@ QVariantList internetConnections(const QStringList &lines)
                             { QStringLiteral("stateValue"), f.at(1).toInt() },
                             { QStringLiteral("services"), servicesOk ? services : 0 },
                             { QStringLiteral("address"), f.at(3) } };
+    }
+    return out;
+}
+
+QVariantList internetProfiles(const QStringList &lines)
+{
+    QMap<int, QVariantMap> byId;
+    for (const QStringList &f : AtParse::allFields(lines, QStringLiteral("^SICS"))) {
+        bool ok = false;
+        const int id = f.value(0).toInt(&ok);
+        if (!ok || f.size() < 2) continue;
+        byId[id].insert(f.at(1), f.value(2));
+    }
+    QVariantList out;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it) {
+        const QString type = it->value(QStringLiteral("conType")).toString();
+        if (type.isEmpty() || type.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0) continue;
+        QVariantMap p{ { QStringLiteral("id"), it.key() }, { QStringLiteral("conType"), type },
+                       { QStringLiteral("apn"), it->value(QStringLiteral("apn")).toString() } };
+        out << p;
     }
     return out;
 }

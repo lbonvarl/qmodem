@@ -40,6 +40,8 @@ QStringList fields(const QString &line, QList<bool> *quoted)
         if (c == u'"') {
             inQuote = true;
             wasQuoted = true;
+            // Modules that print ", " between fields (Cinterion ^SISX) leave a space before the quote.
+            if (current.trimmed().isEmpty()) current.clear();
             continue;
         }
         if (c == u',') {
