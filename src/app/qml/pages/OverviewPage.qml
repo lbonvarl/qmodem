@@ -6,7 +6,7 @@ import Qmodem.Core
 Page {
     id: page
     title: qsTr("Overview")
-    subtitle: Fmt.dash(App.modem.identity.model) + " · " + Fmt.dash(App.modem.identity.revision)
+    subtitle: Fmt.dash(App.modem.identity.model) + " · " + Fmt.dash(App.modem.identity.revision || App.modem.identity.firmware)
     headerActions: [
         QButton { text: qsTr("Refresh"); glyph: Icons.refresh; onClicked: App.modem.refresh("all") }
     ]
@@ -48,8 +48,8 @@ Page {
                 Layout.fillWidth: true
                 Label { text: "RSRQ"; dim: true }
                 Label { text: Fmt.dash(page.sig.rsrq) + " dB"; color: Theme.quality(page.sig.rsrqQuality || 0) }
-                Label { text: App.modem.capabilities.signalRatioLabel || "SINR"; dim: true }
-                Label { text: Fmt.num(page.sig.sinr, 1) + " dB"; color: Theme.quality(page.sig.sinrQuality || 0) }
+                Label { visible: App.modem.capabilities.signalRatio !== false; text: App.modem.capabilities.signalRatioLabel || "SINR"; dim: true }
+                Label { visible: App.modem.capabilities.signalRatio !== false; text: Fmt.num(page.sig.sinr, 1) + " dB"; color: Theme.quality(page.sig.sinrQuality || 0) }
                 Label { text: "RSSI"; dim: true }
                 Label { text: Fmt.dash(page.sig.rssi) + " dBm"; color: Theme.quality(page.sig.rssiQuality || 0) }
             }
@@ -90,8 +90,9 @@ Page {
         }
         Field {
             label: qsTr("Band")
-            value: page.net.nwinfo ? page.net.nwinfo.band
-                 : App.modem.serving.band !== undefined ? (App.modem.serving.rat === "LTE" ? "LTE BAND " : "") + App.modem.serving.band : undefined
+            // Same form as the status strip on every modem: "LTE B3", "LTE-M B20".
+            value: page.srv.band !== undefined ? (page.srv.rat ? page.srv.rat + " " : "") + "B" + page.srv.band
+                 : page.net.nwinfo ? page.net.nwinfo.band : undefined
         }
         Field { label: qsTr("EARFCN"); value: page.srv.earfcn; unit: page.srv.dlMHz !== undefined ? "↓ " + Fmt.mhz(page.srv.dlMHz) : "" }
         Field { label: qsTr("Cell"); value: page.srv.enbId !== undefined ? App.redact("cell", "eNB " + page.srv.enbId + " / " + page.srv.sector) : undefined }
@@ -164,6 +165,7 @@ Page {
     Card {
         title: qsTr("GNSS")
         glyph: Icons.gnss
+        visible: Ui.hasGnss
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field {

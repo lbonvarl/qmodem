@@ -23,9 +23,11 @@ Rectangle {
                   .arg(App.modem.transport.state === "cmux" ? qsTr(" · CMUX") : "")
         }
         Label {
+            visible: Ui.hasGnss
             font.pixelSize: Theme.caption
             dim: true
-            text: (App.modem.capabilities.gnssInBand ? qsTr("GNSS %1 · %2") : qsTr("NMEA %1 · %2"))
+            // In-band sources describe themselves ("GNSS on the shared AT port").
+            text: (App.modem.capabilities.gnssInBand ? "%1 · %2" : qsTr("NMEA %1 · %2"))
                   .arg(App.gnss.sourceDetail || "—").arg(App.gnss.receiving ? qsTr("receiving")
                                                          : App.modem.gnssEngine.on ? qsTr("acquiring") : qsTr("idle"))
         }

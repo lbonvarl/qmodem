@@ -18,4 +18,7 @@ QVariantMap gpsFix(const QString &line);
 QVariantMap psm(const QStringList &lines);
 QVariantMap connectivityStats(const QStringList &lines);
 int timerSeconds(const QString &bits, bool extendedTau);
+// +CEDRXRDP: <AcT>,<requested>,<network>,<PTW> as one line for the Radio page:
+// "LTE-M · requested 0010 · network 0010 · paging window 0000", or "not in use".
+QString edrxDynamicText(const QStringList &lines);
 }

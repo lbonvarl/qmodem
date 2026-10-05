@@ -59,6 +59,7 @@ private:
     bool openPty();
     void closePty();
     void readPty();
+    void updatePtyReader();
     void flushPty();
     void receiveFlow(bool paused);
 
@@ -70,7 +71,7 @@ private:
     QSet<int> m_open, m_paused;
     QHash<int, QByteArray> m_pending;
     bool m_flow = true, m_rxPaused = false;
-    int m_master = -1, m_slave = -1, m_ppp = 0;
+    int m_master = -1, m_slave = -1, m_ppp = -1; // -1: no PPP channel
     QString m_pty, m_error;
     QSocketNotifier *m_read = nullptr, *m_write = nullptr;
     QByteArray m_ptyPending;

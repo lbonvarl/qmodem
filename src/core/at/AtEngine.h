@@ -121,7 +121,9 @@ private:
         bool resync = false; // internal "AT" after a timeout
     };
 
-    void onData(const QByteArray &data);
+    // fromPort: raw serial bytes (may switch transport mid-read), not text
+    // already decoded from the CMUX AT channel.
+    void onData(const QByteArray &data, bool fromPort = false);
     void handleLine(const QString &line);
     void startNext();
     void finish(AtResult::Status status);
@@ -133,7 +135,7 @@ private:
 
     SerialPort *m_port = nullptr;
     Cmux *m_cmux = nullptr;
-    bool m_closing = false, m_cmuxStarting = false;
+    bool m_closing = false, m_cmuxStarting = false, m_destroying = false;
     bool m_cmuxRecover = false;
     int m_cmuxAt = 1, m_cmuxChannels = 2;
     QString m_transportError;

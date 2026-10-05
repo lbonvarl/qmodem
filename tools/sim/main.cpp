@@ -94,11 +94,12 @@ class Simulator : public QObject
 {
 public:
     Simulator(double lat, double lon, int fixDelay, const QString &model, bool rejectBands, bool coldBoot)
-        : m_wp76(model == QLatin1String("wp76")), m_nordic(model.startsWith(QLatin1String("nrf9151"))),
+        : m_wp76(model == QLatin1String("wp76")), m_els61(model == QLatin1String("els61")), m_nordic(model.startsWith(QLatin1String("nrf9151"))),
           m_slm(model == QLatin1String("nrf9151") || model == QLatin1String("nrf9151-sm")), m_sm(model == QLatin1String("nrf9151-sm")), m_rejectBands(rejectBands),
           m_baseLat(lat), m_baseLon(lon), m_fixDelay(fixDelay)
     {
         if (m_wp76) m_transcript = loadTranscript(QStringLiteral(":/sim/wp76.at"));
+        if (m_els61) { m_transcript = loadTranscript(QStringLiteral(":/sim/els61.at")); m_band = 3; m_earfcn = 1501; m_gpsOn = false; }
         if (m_nordic) { m_band = 3; m_earfcn = 1501; m_gpsOn = false; m_echo = false; }
         if (m_nordic && coldBoot) { m_cfun = 0; m_simInitialized = false; m_lteActive = false; m_gnssActive = false; }
         m_at = openPty();
@@ -108,7 +109,7 @@ public:
         auto *nn = new QSocketNotifier(m_nmea.master, QSocketNotifier::Read, this);
         connect(nn, &QSocketNotifier::activated, this, &Simulator::onNmeaReadable);
         // The WP7607's USB NMEA port streams only after "$GPS_START" is written to it.
-        m_nmeaStreaming = !m_wp76;
+        m_nmeaStreaming = !m_wp76 && !m_els61; // the ELS61 has no GNSS receiver
         connect(&m_nmeaTimer, &QTimer::timeout, this, &Simulator::emitNmea);
         m_nmeaTimer.start(1000);
         connect(&m_walk, &QTimer::timeout, this, &Simulator::walkRadio);
@@ -116,8 +117,8 @@ public:
     }
 
     QString atPath() const { return m_at.slave; }
-    bool transcriptLoaded() const { return !m_wp76 || !m_transcript.isEmpty(); }
-    QString nmeaPath() const { return m_nordic ? QString() : m_nmea.slave; }
+    bool transcriptLoaded() const { return (!m_wp76 && !m_els61) || !m_transcript.isEmpty(); }
+    QString nmeaPath() const { return m_nordic || m_els61 ? QString() : m_nmea.slave; }
     bool ok() const { return m_at.master >= 0 && m_nmea.master >= 0; }
 
 private:
@@ -245,6 +246,10 @@ private:
         if (up == QLatin1String("ATE1")) { m_echo = true; reply({}); return; }
         if (m_wp76) {
             if (!handleWp76(cmd, up) && !handleCommon(cmd, up) && !handleUicc(cmd, up)) reply({}, QStringLiteral("ERROR"));
+            return;
+        }
+        if (m_els61) {
+            if (!handleEls61(cmd, up) && !handleCommon(cmd, up)) reply({}, QStringLiteral("ERROR"));
             return;
         }
         if (fixed.contains(up)) { reply(fixed.value(up)); return; }
@@ -622,6 +627,72 @@ private:
         return true;
     }
 
+    // ---- Cinterion ELS61-E R2 (recorded answers in els61.at)
+    bool handleEls61(const QString &cmd, const QString &up)
+    {
+        if (up == QLatin1String("AT+CMEE=2")) { reply({}); return true; }
+        if (up == QLatin1String("AT^SMONI")) {
+            reply({ QStringLiteral("^SMONI: 4G,%1,%2,20,20,FDD,001,01,1A2B,1A2B304,114,28,%3,%4,NOCONN")
+                        .arg(m_earfcn).arg(m_band).arg(int(m_rsrp)).arg(m_rsrq, 0, 'f', 1) });
+            return true;
+        }
+        // Temperature only after AT^SCTM=0,1 (qmodem's init command).
+        if (up == QLatin1String("AT^SCTM=0,1")) { m_tempCtrl = true; reply({}); return true; }
+        if (up == QLatin1String("AT^SCTM?")) {
+            reply({ m_tempCtrl ? QStringLiteral("^SCTM: 0,0,%1").arg(temperature()) : QStringLiteral("^SCTM: 0,0") });
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT^SXRAT=")) && up != QLatin1String("AT^SXRAT=?")) {
+            m_selrat = up.mid(9).section(u',', 0, 0);
+            reply({});
+            return true;
+        }
+        if (up == QLatin1String("AT^SXRAT?")) { reply({ QStringLiteral("^SXRAT: %1,3,2").arg(m_selrat == QLatin1String("00") ? QStringLiteral("6") : m_selrat) }); return true; }
+        if (up.startsWith(QLatin1String("AT^SCFG=\"RADIO/BAND/4G\","))) {
+            m_els61LteMask = up.section(u',', 1).remove(u'"').toUInt(nullptr, 16);
+            reply({});
+            return true;
+        }
+        if (up == QLatin1String("AT^SCFG=\"RADIO/BAND/4G\"")) {
+            reply({ QStringLiteral("^SCFG: \"Radio/Band/4G\",\"0x%1\"").arg(m_els61LteMask, 8, 16, QLatin1Char('0')).toUpper().replace(QLatin1String("0X"), QLatin1String("0x")) });
+            return true;
+        }
+        // eUICC: +CCHO hands out an opaque session id, and STORE DATA answers a
+        // bare 9000 with the response kept for GET RESPONSE (no 61xx).
+        if (up.startsWith(QLatin1String("AT+CCHO="))) {
+            if (!up.contains(QLatin1String("A0000005591010FFFFFFFF8900000100"))) { reply({}, QStringLiteral("+CME ERROR: 3")); return true; }
+            m_channels.insert(257);
+            reply({ QStringLiteral("+CCHO: 257") });
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT+CCHC="))) {
+            if (m_channels.remove(up.mid(8).toInt())) reply({});
+            else reply({}, QStringLiteral("+CME ERROR: Unknown"));
+            return true;
+        }
+        if (up.startsWith(QLatin1String("AT+CGLA="))) {
+            const QStringList f = cmd.mid(8).split(u',');
+            const QString apdu = f.value(2).remove(u'"').toUpper();
+            if (!m_channels.contains(f.value(0).toInt())) { reply({}, QStringLiteral("+CME ERROR: Unknown")); return true; }
+            if (apdu.mid(2, 2) == QLatin1String("C0")) {
+                const QString hex = nextChunk(apdu.mid(8, 2).toInt(nullptr, 16));
+                reply({ QStringLiteral("+CGLA: %1,\"%2\"").arg(hex.size()).arg(hex) });
+                return true;
+            }
+            const QByteArray response = es10Response(apdu);
+            if (response.isEmpty()) { reply({ QStringLiteral("+CGLA: 4,\"6D00\"") }); return true; }
+            m_pending = response;
+            reply({ QStringLiteral("+CGLA: 4,\"9000\"") });
+            return true;
+        }
+        static const QStringList live = { QStringLiteral("AT+CCLK?"), QStringLiteral("AT+CFUN?"), QStringLiteral("AT+CSQ") };
+        if (live.contains(up)) return false;
+        const auto it = m_transcript.constFind(up);
+        if (it == m_transcript.cend()) return false;
+        reply(it->lines, it->final);
+        return true;
+    }
+
     // ---- eUICC: ISD-R on logical channels with chunked GET RESPONSE
     bool handleUicc(const QString &cmd, const QString &up)
     {
@@ -856,6 +927,9 @@ private:
     }
 
     bool m_wp76 = false;
+    bool m_els61 = false;
+    bool m_tempCtrl = false;
+    quint32 m_els61LteMask = 0x08080085;
     bool m_nordic = false, m_slm = false, m_sm = false, m_rejectBands = false, m_contextActive = true;
     bool m_cmuxMode = false;
     QSet<int> m_cmuxOpen;
@@ -900,27 +974,27 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qmodem-sim"));
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("Fake Quectel EC25 or Sierra Wireless WP7607 on pseudo terminals"));
+    cli.setApplicationDescription(QStringLiteral("Simulated modem (Quectel EC25, Sierra WP7607, Nordic nRF9151, Cinterion ELS61) on pseudo terminals"));
     cli.addHelpOption();
     const QCommandLineOption infoOpt(QStringLiteral("info"), QStringLiteral("Write the PTY paths to this file."), QStringLiteral("file"));
     const QCommandLineOption latOpt(QStringLiteral("lat"), QStringLiteral("Simulated latitude."), QStringLiteral("deg"), QStringLiteral("48.85837"));
     const QCommandLineOption lonOpt(QStringLiteral("lon"), QStringLiteral("Simulated longitude."), QStringLiteral("deg"), QStringLiteral("2.29448"));
     const QCommandLineOption delayOpt(QStringLiteral("fix-delay"), QStringLiteral("Seconds from engine start to first fix."), QStringLiteral("s"), QStringLiteral("6"));
-    const QCommandLineOption modelOpt(QStringLiteral("model"), QStringLiteral("Modem to simulate: ec25, wp76, nrf9151 (SLM), nrf9151-at (AT Client), nrf9151-sm (Serial Modem)."), QStringLiteral("model"), QStringLiteral("ec25"));
+    const QCommandLineOption modelOpt(QStringLiteral("model"), QStringLiteral("Modem to simulate: ec25, wp76, nrf9151 (SLM), nrf9151-at (AT Client), nrf9151-sm (Serial Modem), els61."), QStringLiteral("model"), QStringLiteral("ec25"));
     const QCommandLineOption rejectOpt(QStringLiteral("reject-bands"), QStringLiteral("Reject Nordic band writes to exercise radio recovery."));
     const QCommandLineOption coldOpt(QStringLiteral("cold-boot"), QStringLiteral("Start Nordic at CFUN=0 with SIM and GNSS disabled."));
     cli.addOptions({ infoOpt, latOpt, lonOpt, delayOpt, modelOpt, rejectOpt, coldOpt });
     cli.process(app);
 
     const QString model = cli.value(modelOpt).toLower();
-    if (!QStringList{ "ec25", "wp76", "nrf9151", "nrf9151-at", "nrf9151-sm" }.contains(model)) {
+    if (!QStringList{ "ec25", "wp76", "nrf9151", "nrf9151-at", "nrf9151-sm", "els61" }.contains(model)) {
         fprintf(stderr, "qmodem-sim: unknown model %s\n", qPrintable(model));
         return 2;
     }
     Simulator sim(cli.value(latOpt).toDouble(), cli.value(lonOpt).toDouble(), cli.value(delayOpt).toInt(),
                   model, cli.isSet(rejectOpt), cli.isSet(coldOpt));
     if (!sim.transcriptLoaded()) {
-        fprintf(stderr, "qmodem-sim: WP7607 transcript missing\n");
+        fprintf(stderr, "qmodem-sim: recorded answers for %s missing\n", qPrintable(model));
         return 1;
     }
     if (!sim.ok()) {

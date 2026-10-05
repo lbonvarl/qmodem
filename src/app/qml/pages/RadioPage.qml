@@ -30,7 +30,7 @@ Page {
     Card {
         title: qsTr("Serving cell")
         glyph: Icons.broadcast
-        subtitle: Fmt.dash(page.srv.state)
+        subtitle: page.srv.state || ""
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Technology"); value: page.srv.rat ? page.srv.rat + (page.srv.duplex ? " " + page.srv.duplex : "") : undefined }
@@ -43,7 +43,7 @@ Page {
         Field { label: qsTr("TAC"); value: page.srv.tacHex !== undefined ? App.redact("cell", page.srv.tacHex + " (" + page.srv.tac + ")") : undefined }
         Field { label: qsTr("RSRP"); value: page.srv.rsrp; unit: "dBm"; valueColor: Theme.quality(page.sig.rsrpQuality || 0) }
         Field { label: qsTr("RSRQ"); value: page.srv.rsrq; unit: "dB"; valueColor: Theme.quality(page.sig.rsrqQuality || 0) }
-        Field { label: page.caps.signalRatioLabel || "SINR"; value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
+        Field { visible: page.caps.signalRatio !== false; label: page.caps.signalRatioLabel || "SINR"; value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
         Field { label: qsTr("RSSI"); value: page.srv.rssi; unit: "dBm" }
         Field { label: qsTr("RSRP diversity"); value: page.sig.rsrpRxD; unit: "dBm"; visible: page.sig.rsrpRxD !== undefined }
         Field { label: qsTr("Srxlev"); value: page.srv.srxlev }
@@ -116,6 +116,7 @@ Page {
         }
         Chart {
             windowSeconds: page.chartWindow; paused: historyCard.chartsPaused
+            visible: page.caps.signalRatio !== false
             name: page.caps.signalRatioLabel || "SINR"; series: App.modem.sinrSeries; tone: Theme.green; lo: -10; hi: 30
             bands: [{ from: -10, to: 0, color: Theme.alpha(Theme.red, 0.05) }, { from: 20, to: 30, color: Theme.alpha(Theme.green, 0.05) }]
         }
@@ -193,7 +194,7 @@ Page {
         Field { visible: page.caps.bandEditor === "binary" && (page.caps.umtsBands || []).length > 0; label: qsTr("UMTS bands"); value: page.caps.umtsBands.join(", "); wrap: true }
         Label {
             visible: page.caps.bandEditor === "binary"
-            text: page.caps.bandChangeNote || qsTr("Changes briefly take LTE offline. Permanent board band limits are preserved; Revert restores the previous allowed bands.")
+            text: page.caps.bandChangeNote || qsTr("Changes briefly take LTE offline. Revert restores the previous allowed bands.")
             dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
         }
         RowLayout {
@@ -285,15 +286,29 @@ Page {
             QField { id: psmActive; text: page.cfg.psm && page.cfg.psm.activeBits ? page.cfg.psm.activeBits : "00000101"; Layout.fillWidth: true }
         }
         RowLayout {
-            QButton { text: qsTr("Request PSM"); enabled: App.modem.ready; onClicked: App.modem.setPowerSaving(true, psmTau.text, psmActive.text) }
-            QButton { text: qsTr("Disable PSM"); enabled: App.modem.ready; onClicked: App.modem.setPowerSaving(false, psmTau.text, psmActive.text) }
+            QButton {
+                text: qsTr("Request PSM"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Power saving"), qsTr("Request PSM with TAU %1 and active time %2?").arg(psmTau.text).arg(psmActive.text), "W",
+                                      () => App.modem.setPowerSaving(true, psmTau.text, psmActive.text))
+            }
+            QButton {
+                text: qsTr("Disable PSM"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Power saving"), qsTr("Disable PSM?"), "W", () => App.modem.setPowerSaving(false, psmTau.text, psmActive.text))
+            }
         }
         RowLayout {
             Layout.fillWidth: true
             QCombo { id: edrxRat; items: [{ value: 4, label: "LTE-M" }, { value: 5, label: "NB-IoT" }]; selectedValue: 4 }
             QField { id: edrxBits; text: "0010"; placeholderText: qsTr("4 binary digits"); Layout.fillWidth: true }
-            QButton { text: qsTr("Request eDRX"); enabled: App.modem.ready; onClicked: App.modem.setEdrx(true, edrxRat.currentValue, edrxBits.text) }
-            QButton { text: qsTr("Disable"); enabled: App.modem.ready; onClicked: App.modem.setEdrx(false, edrxRat.currentValue, edrxBits.text) }
+            QButton {
+                text: qsTr("Request eDRX"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("eDRX"), qsTr("Request eDRX %1 on %2?").arg(edrxBits.text).arg(edrxRat.currentText), "W",
+                                      () => App.modem.setEdrx(true, edrxRat.currentValue, edrxBits.text))
+            }
+            QButton {
+                text: qsTr("Disable"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("eDRX"), qsTr("Disable eDRX on %1?").arg(edrxRat.currentText), "W", () => App.modem.setEdrx(false, edrxRat.currentValue, edrxBits.text))
+            }
         }
     }
 

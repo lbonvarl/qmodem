@@ -83,7 +83,7 @@ void Cmux::start(int atDlci, int channelCount, std::function<bool(const QByteArr
     m_transmit = std::move(transmit);
     if (atDlci < 1 || atDlci > channelCount || channelCount > 63) { fail(QStringLiteral("Invalid CMUX channel layout")); return; }
     m_at = atDlci; m_count = channelCount;
-    m_ppp = channelCount >= 2 ? (atDlci == 1 ? 2 : 1) : 0;
+    m_ppp = channelCount >= 2 ? (atDlci == 1 ? 2 : 1) : -1;
     m_state = Connecting;
     m_opening = 0; m_tries = 0;
     m_retry.start();
@@ -113,10 +113,10 @@ void Cmux::receive(const QByteArray &bytes)
 void Cmux::openNext()
 {
     if (!m_open.contains(m_at)) m_opening = m_at;
-    else if (m_ppp && !m_open.contains(m_ppp)) m_opening = m_ppp;
+    else if (m_ppp > 0 && !m_open.contains(m_ppp)) m_opening = m_ppp;
     else {
         m_retry.stop();
-        if (m_ppp && !openPty()) { fail(QStringLiteral("Cannot create CMUX PPP serial port")); return; }
+        if (m_ppp > 0 && !openPty()) { fail(QStringLiteral("Cannot create CMUX PPP serial port")); return; }
         m_state = Connected; emit changed(); emit connected(); return;
     }
     m_tries = 0; m_retry.start(); send(m_opening, sabm | 0x10);
@@ -130,7 +130,7 @@ void Cmux::handle(const CmuxWire::Frame &f)
         if (f.dlci) send(0, uih, msc(f.dlci));
         openNext();
     } else if (type == sabm) {
-        if (f.dlci == 0 || f.dlci == m_at || f.dlci == m_ppp) {
+        if (f.dlci == 0 || f.dlci == m_at || (m_ppp > 0 && f.dlci == m_ppp)) {
             m_open.insert(f.dlci); send(f.dlci, ua | 0x10);
             if (f.dlci == m_ppp && m_state == Connected && m_master < 0) {
                 if (!openPty()) { fail(QStringLiteral("Cannot reopen CMUX PPP serial port")); return; }
@@ -140,7 +140,7 @@ void Cmux::handle(const CmuxWire::Frame &f)
         else send(f.dlci, dm | 0x10);
     } else if (type == disc || type == dm) {
         if (type == disc) send(f.dlci, ua | 0x10);
-        if (f.dlci == m_ppp && m_state == Connected) {
+        if (m_ppp > 0 && f.dlci == m_ppp && m_state == Connected) {
             m_open.remove(m_ppp); m_pending.remove(m_ppp); closePty(); m_rxPaused = false; emit changed();
         } else if (m_state != Closing) fail(QStringLiteral("CMUX channel %1 was closed by the modem").arg(f.dlci));
     } else if (type == uih) {
@@ -174,9 +174,11 @@ void Cmux::control(const QByteArray &bytes)
     } else if (command && type == 0xe0 && length >= 2) {
         const int dlci = quint8(bytes[2]) >> 2;
         if (quint8(bytes[3]) & 2) m_paused.insert(dlci); else { m_paused.remove(dlci); drain(dlci); }
+        updatePtyReader();
     } else if (command && (type == 0xa0 || type == 0x60)) {
         m_flow = type == 0xa0;
         if (m_flow) for (int dlci : m_open) drain(dlci);
+        updatePtyReader();
     }
 }
 
@@ -223,7 +225,7 @@ void Cmux::reset()
 QVariantMap Cmux::status() const
 {
     return {{"state", m_state == Connected ? "cmux" : m_state == Connecting ? "connecting" : m_state == Closing ? "closing" : m_state == Failed ? "failed" : "plain"},
-            {"atChannel", m_at}, {"channels", m_count}, {"pppChannel", m_ppp}, {"pppPort", m_pty},
+            {"atChannel", m_at}, {"channels", m_count}, {"pppChannel", qMax(0, m_ppp)}, {"pppPort", m_pty},
             {"rxFrames", QVariant::fromValue(m_rxFrames)}, {"txFrames", QVariant::fromValue(m_txFrames)},
             {"frameErrors", m_decoder.errors}, {"error", m_error}};
 }
@@ -256,8 +258,16 @@ void Cmux::closePty()
     m_master = m_slave = -1; m_pty.clear(); m_ptyPending.clear();
 }
 
+// Stop reading the PPP client while the modem holds the channel, instead of
+// buffering until the transmit limit tears down the whole link.
+void Cmux::updatePtyReader()
+{
+    if (m_read) m_read->setEnabled(m_flow && !m_paused.contains(m_ppp));
+}
+
 void Cmux::readPty()
 {
+    if (!m_flow || m_paused.contains(m_ppp)) { updatePtyReader(); return; }
     char data[4096];
     while (m_master >= 0) {
         const ssize_t n = ::read(m_master, data, sizeof data);

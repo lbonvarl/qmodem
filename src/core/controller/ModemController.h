@@ -205,6 +205,10 @@ private:
     void updateCapabilities();
     void maybeStartCmux();
     bool m_cmuxAttempted = false;
+    QString m_cmuxFailedPort; // CMUX failed here this session: stay on plain AT
+    int m_consecutiveTimeouts = 0;
+    void markUnresponsive(const QString &detail);
+    void onCmuxResult(bool ok, const QString &error);
 
     // Runs `commands` sequentially as one user action; stops on the first
     // error except for commands prefixed with '?'.

@@ -241,6 +241,25 @@ private slots:
         modem.shutdown(); settings.setCmuxEnabled(true);
     }
 
+    void edrxReadAndDynamic()
+    {
+        const NordicNrf91Driver driver(ModemProfiles::byId(QStringLiteral("nordic-nrf9151")));
+        ModemState s;
+        AtResult r; r.status = AtResult::Status::Ok;
+        r.lines = { QStringLiteral("+CEDRXS: 4,\"0010\""), QStringLiteral("+CEDRXS: 5,\"0101\"") };
+        for (const char *group : { "config", "slow", "medium" })
+            for (const DriverStep &step : driver.steps(QLatin1String(group)))
+                if (step.command == QLatin1String("AT+CEDRXS?")) step.apply(r, s);
+        const QVariantList rows = s.radioConfig.value("edrx").toList();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).toMap().value("act").toInt(), 4);
+        QCOMPARE(rows.at(0).toMap().value("bits").toString(), QStringLiteral("0010"));
+
+        QCOMPARE(N::edrxDynamicText({ QStringLiteral("+CEDRXRDP: 4,\"0010\",\"0010\",\"0000\"") }),
+                 QStringLiteral("LTE-M · requested 0010 · network 0010 · paging window 0000"));
+        QCOMPARE(N::edrxDynamicText({ QStringLiteral("+CEDRXRDP: 0") }), QStringLiteral("not in use"));
+    }
+
     void changingGnssSourceClearsSky()
     {
         GnssController gnss;

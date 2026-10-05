@@ -1,0 +1,159 @@
+# Cinterion ELS61-E R2 (Zoom 4625, firmware REVISION 02.000) answers, captured on
+# USB interface 02 (ttyACM1). Response lines and blank lines are verbatim;
+# identifiers (IMEI, IMSI, ICCID, SMSC), cell identity, PLMN, operator, APNs and
+# addresses are replaced by test values. AT+CPINR is not supported (+CME ERROR):
+# qmodem reads the counters with AT^SPIC. AT^SCTM? reports the temperature only
+# after AT^SCTM=0,1, which qmodem sends when it connects.
+#
+# "### <command>" starts an entry; the last line is the final result code. Used by
+# qmodem-sim --model els61 and by tests/tst_cinterion.
+
+### ATI
+Cinterion
+ELS61-E R2
+REVISION 02.000
+
+OK
+### AT+CGMR
+REVISION 02.000
+
+OK
+### AT+CGSN
+356938035643811
+
+OK
+### AT+CPIN?
++CPIN: READY
+
+OK
+### AT^SPIC="SC"
+^SPIC: 3
+
+OK
+### AT^SPIC="SC",1
+^SPIC: 10
+
+OK
+### AT^SPIC="P2"
+^SPIC: 3
+
+OK
+### AT^SPIC="P2",1
+^SPIC: 10
+
+OK
+### AT+CLCK="SC",2
++CLCK: 0
+
+OK
+### AT+CIMI
+001010123456789
+
+OK
+### AT+CCID
++CCID: 8988211000000000004
+
+OK
+### AT+CNUM
+OK
+### AT+CSCA?
++CSCA: "+10000000000",145
+
+OK
+### AT+CFUN?
++CFUN: 1,0
+
+OK
+### AT^SXRAT?
+^SXRAT: 6,3,2
+
+OK
+### AT^SXRAT=?
+^SXRAT: (0-6),(0,2,3),(0,2,3)
+
+OK
+### AT^SCFG="Radio/Band/2G"
+^SCFG: "Radio/Band/2G","0x00000014"
+
+OK
+### AT^SCFG="Radio/Band/3G"
+^SCFG: "Radio/Band/3G","0x00000081"
+
+OK
+### AT^SCFG="Radio/Band/4G"
+^SCFG: "Radio/Band/4G","0x08080085"
+
+OK
+### AT^SSRVSET="actSrvSet"
+^SSRVSET: 1
+
+OK
+### AT^SMONI
+^SMONI: 4G,1501,3,20,20,FDD,001,01,1A2B,1A2B304,114,28,-103,-8.5,NOCONN
+
+OK
+### AT^SMONP
+4G:
+1501,-15.5,-110,--,135,--
+78,-13.0,-112,--,349,--
+78,-13.5,-113,--,114,--
+78,-16.0,-116,18,135,-78
+6300,-12.5,-106,--,114,--
+6300,-14.5,-108,--,417,--
+
+OK
+### AT+CSQ
++CSQ: 5,99
+
+OK
+### AT+CEREG?
++CEREG: 0,5
+
+OK
+### AT+CGREG?
++CGREG: 0,4
+
+OK
+### AT+CREG?
++CREG: 0,5
+
+OK
+### AT+COPS?
++COPS: 0,0,"SimNet",7
+
+OK
+### AT+CGDCONT?
++CGDCONT: 1,"IP","internet.mnc001.mcc001.gprs","",0,0
+
++CGDCONT: 2,"IPV4V6","INTERNET","",0,0
+
+OK
+### AT+CGACT?
++CGACT: 1,1
+
++CGACT: 2,0
+
+OK
+### AT+CGPADDR
++CGPADDR: 1,"10.64.12.34"
+
++CGPADDR: 2,"0.0.0.0","0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+
+OK
+### AT+CGCONTRDP
++CGCONTRDP: 1,5,"internet.mnc001.mcc001.gprs","10.64.12.34.255.0.0.0","10.64.12.35","8.8.8.8","0.0.0.0"
+
+OK
+### AT^SICI?
+OK
+### AT+CCLK?
++CCLK: "26/10/05,19:32:59+08"
+
+OK
+### AT^SBV
+^SBV: 3673
+OK
+### AT^SCTM?
+^SCTM: 0,0
+
+OK

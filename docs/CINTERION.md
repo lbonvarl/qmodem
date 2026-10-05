@@ -18,12 +18,16 @@ The Radio page reads serving-cell details on GSM, UMTS and LTE from `AT^SMONI`, 
 `AT+CSQ`; it also polls `AT^SMONP` neighbor cells while registered. The modem's 2G/3G/4G
 serving-cell formats differ, so qmodem normalizes their identifiers and signal values. The
 driver also polls 3GPP registration/operator/PDP state, SIM lock and retry information,
-ICCID, IMSI, clock, supply voltage (`AT^SBV`) and critical-temperature state (`AT^SCTM?`).
-Board temperature is returned only when the modem's `tempCtrl` option is enabled; qmodem
-does not change that setting.
+ICCID, IMSI, clock, supply voltage (`AT^SBV`), thermal state and board temperature
+(`AT^SCTM?`). The temperature is only reported with `tempCtrl` enabled, so qmodem sends
+`AT^SCTM=0,1` when it connects (URC presentation stays off; the setting is not stored).
+`AT+CPINR` is not supported on firmware 02.000: PIN/PUK counters come from `AT^SPIC`.
 
 The SIM page can use the standard logical-channel APDU path (`AT+CCHO`, `AT+CGLA`,
 `AT+CCHC`) for read-only eUICC inspection. The card must itself contain the ISD-R applet.
+`AT+CCHO` returns an opaque session id (257), and STORE DATA answers a bare `9000` with the
+response kept for GET RESPONSE instead of `61xx`; qmodem fetches it. Validated on hardware:
+EID, profile list and EuiccInfo2.
 The module supplies APDU transport; it is not an eUICC. Profile changes remain outside
 qmodem and are delegated to lpac.
 

@@ -1,9 +1,12 @@
 #include "cinterion/CinterionParsers.h"
 
 #include "at/AtParse.h"
+#include "ec25/Ec25Tables.h"
 
 #include <QHash>
 #include <QRegularExpression>
+
+namespace T = Ec25Tables;
 
 namespace CinterionParsers {
 namespace {
@@ -78,9 +81,28 @@ void addCellIdentity(QVariantMap &serving, const QString &hex)
 QString ratLabel(const QString &act)
 {
     if (act == QLatin1String("4G")) return QStringLiteral("LTE");
-    if (act == QLatin1String("3G")) return QStringLiteral("UMTS");
+    if (act == QLatin1String("3G")) return QStringLiteral("WCDMA");
     if (act == QLatin1String("2G")) return QStringLiteral("GSM");
     return {};
+}
+
+// Downlink/uplink frequency (and band when missing) from the channel number,
+// as the Quectel and Sierra drivers do.
+void addLteFrequencies(QVariantMap &cell)
+{
+    if (!cell.contains(QStringLiteral("earfcn"))) return;
+    const int earfcn = cell.value(QStringLiteral("earfcn")).toInt();
+    const auto *b = T::lteBandForEarfcn(earfcn);
+    if (!b) return;
+    cell.insert(QStringLiteral("dlMHz"), T::lteDlFrequencyMHz(earfcn));
+    cell.insert(QStringLiteral("ulMHz"), T::lteUlFrequencyMHz(earfcn));
+    if (!cell.contains(QStringLiteral("band"))) cell.insert(QStringLiteral("band"), b->band);
+}
+
+void addUtraFrequency(QVariantMap &cell)
+{
+    if (cell.contains(QStringLiteral("uarfcn")))
+        cell.insert(QStringLiteral("dlMHz"), T::utraDlFrequencyMHz(cell.value(QStringLiteral("uarfcn")).toInt()));
 }
 
 QString registrationState(int value)
@@ -165,13 +187,15 @@ QVariantMap servingCell(const QStringList &lines)
             putNumber(serving, QStringLiteral("srxlev"), f.at(11));
         putNumber(serving, QStringLiteral("rsrp"), f.at(12));
         putNumber(serving, QStringLiteral("rsrq"), f.at(13));
+        addLteFrequencies(serving);
         if (serving.contains(QStringLiteral("rsrp"))) signal.insert(QStringLiteral("rsrp"), serving.value(QStringLiteral("rsrp")));
         if (serving.contains(QStringLiteral("rsrq"))) signal.insert(QStringLiteral("rsrq"), serving.value(QStringLiteral("rsrq")));
-    } else if (rat == QLatin1String("UMTS")) {
+    } else if (rat == QLatin1String("WCDMA")) {
         if (f.size() < 11) return { { QStringLiteral("serving"), serving }, { QStringLiteral("signal"), signal } };
         putNumber(serving, QStringLiteral("uarfcn"), f.at(1));
+        addUtraFrequency(serving);
         putNumber(serving, QStringLiteral("psc"), f.at(2));
-        putNumber(serving, QStringLiteral("ecNo"), f.at(3));
+        putNumber(serving, QStringLiteral("ecno"), f.at(3));
         putNumber(serving, QStringLiteral("rscp"), f.at(4));
         putNumber(serving, QStringLiteral("mcc"), f.at(5));
         putNumber(serving, QStringLiteral("mnc"), f.at(6));
@@ -192,7 +216,7 @@ QVariantMap servingCell(const QStringList &lines)
                     ? state : QStringLiteral("CONN"));
         }
         if (serving.contains(QStringLiteral("rscp"))) signal.insert(QStringLiteral("rscp"), serving.value(QStringLiteral("rscp")));
-        if (serving.contains(QStringLiteral("ecNo"))) signal.insert(QStringLiteral("ecNo"), serving.value(QStringLiteral("ecNo")));
+        if (serving.contains(QStringLiteral("ecno"))) signal.insert(QStringLiteral("ecno"), serving.value(QStringLiteral("ecno")));
     } else {
         if (f.size() < 7) return { { QStringLiteral("serving"), serving }, { QStringLiteral("signal"), signal } };
         putNumber(serving, QStringLiteral("arfcn"), f.at(1));
@@ -214,7 +238,7 @@ QVariantMap servingCell(const QStringList &lines)
     return { { QStringLiteral("serving"), serving }, { QStringLiteral("signal"), signal } };
 }
 
-QVariantList neighbourCells(const QStringList &lines)
+QVariantList neighbourCells(const QStringList &lines, int servingEarfcn)
 {
     QString rat;
     QVariantList out;
@@ -226,7 +250,8 @@ QVariantList neighbourCells(const QStringList &lines)
         }
         if (rat.isEmpty() || line.isEmpty() || line == QLatin1String("OK")) continue;
         const QStringList f = csv(line);
-        QVariantMap cell{ { QStringLiteral("rat"), rat }, { QStringLiteral("kind"), QStringLiteral("inter") } };
+        // Same kinds as the other drivers: LTE intra/inter-frequency, then per RAT.
+        QVariantMap cell{ { QStringLiteral("rat"), rat }, { QStringLiteral("kind"), rat.toLower() } };
         if (rat == QLatin1String("LTE") && f.size() >= 6) {
             putNumber(cell, QStringLiteral("earfcn"), f.at(0));
             putNumber(cell, QStringLiteral("rsrq"), f.at(1));
@@ -234,10 +259,14 @@ QVariantList neighbourCells(const QStringList &lines)
             putNumber(cell, QStringLiteral("srxlev"), f.at(3));
             putNumber(cell, QStringLiteral("pci"), f.at(4));
             putNumber(cell, QStringLiteral("rssi"), f.at(5));
-        } else if (rat == QLatin1String("UMTS") && f.size() >= 6) {
+            addLteFrequencies(cell);
+            cell.insert(QStringLiteral("kind"), servingEarfcn >= 0 && cell.value(QStringLiteral("earfcn")).toInt() == servingEarfcn
+                                                    ? QStringLiteral("intra") : QStringLiteral("inter"));
+        } else if (rat == QLatin1String("WCDMA") && f.size() >= 6) {
             putNumber(cell, QStringLiteral("uarfcn"), f.at(0));
+            addUtraFrequency(cell);
             putNumber(cell, QStringLiteral("psc"), f.at(1));
-            putNumber(cell, QStringLiteral("ecNo"), f.at(2));
+            putNumber(cell, QStringLiteral("ecno"), f.at(2));
             putNumber(cell, QStringLiteral("rscp"), f.at(3));
             putNumber(cell, QStringLiteral("squal"), f.at(4));
             putNumber(cell, QStringLiteral("srxlev"), f.at(5));
@@ -313,6 +342,14 @@ QVariantMap hostByName(const QStringList &lines)
     }
     addresses.removeDuplicates();
     return { { QStringLiteral("addresses"), addresses }, { QStringLiteral("error"), addresses.isEmpty() ? -1 : 0 } };
+}
+
+QVariant pinCounter(const QStringList &lines)
+{
+    const QStringList f = AtParse::firstFields(lines, QStringLiteral("^SPIC"));
+    bool ok = false;
+    const int n = f.value(0).trimmed().toInt(&ok);
+    return ok ? QVariant(n) : QVariant();
 }
 
 QVariantMap supplyVoltage(const QStringList &lines)

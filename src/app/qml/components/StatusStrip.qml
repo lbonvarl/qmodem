@@ -47,7 +47,7 @@ Rectangle {
         Item_ {
             glyph: Icons.radio
             text: {
-                const act = App.modem.capabilities.gnssInBand ? strip.srv.rat : strip.net.cops ? strip.net.cops.actText : undefined
+                const act = strip.srv.rat || (strip.net.cops ? strip.net.cops.actText : undefined)
                 const band = strip.srv.band !== undefined ? " B" + strip.srv.band : ""
                 return Fmt.dash(act) + band
             }
@@ -77,8 +77,9 @@ Rectangle {
             tone: App.nm.connected ? Theme.green : Theme.foreground
             muted: !App.nm.connected
         }
-        Sep {}
+        Sep { visible: Ui.hasGnss }
         Item_ {
+            visible: Ui.hasGnss
             glyph: Icons.gnss
             text: strip.fix.hasFix ? strip.fix.fixText + (strip.fix.satsUsed !== undefined ? " · " + strip.fix.satsUsed + " sats" : "")
                                    : App.modem.gnssEngine.on ? qsTr("GNSS acquiring")

@@ -9,6 +9,11 @@ QtObject {
     signal pageRequested(string name)
     signal terminalPrefill(string command)
 
+    // GNSS is shown when the modem declares a receiver, or when NMEA arrives
+    // anyway (replay, a port given by hand). Modems without one (Cinterion ELS61)
+    // get a short explanation instead of an empty map.
+    readonly property bool hasGnss: !!App.modem.capabilities.gnss || App.gnss.receiving || App.gnss.source === "replay"
+
     function confirm(title, message, risk, onAccept) { confirmRequested(title, message, risk || "W", onAccept) }
     function toast(text, kind) { toastRequested(text, kind || "info") }
     function go(name) { pageRequested(name) }

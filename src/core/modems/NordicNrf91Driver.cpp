@@ -104,9 +104,12 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
     const DriverStep edrx{ QStringLiteral("AT+CEDRXS?"), [](const AtResult &r, ModemState &s) {
         if (!r.ok()) return;
         QVariantList rows;
-        for (const auto &f : AtParse::allFields(r.lines, QStringLiteral("+CEDRXS")))
+        // Read form is +CEDRXS: <AcT>,<bits> (the mode only exists in the set form).
+        for (const auto &f : AtParse::allFields(r.lines, QStringLiteral("+CEDRXS"))) {
             if (f.size() >= 3) rows << QVariantMap{ { QStringLiteral("mode"), f[0].toInt() },
                 { QStringLiteral("act"), f[1].toInt() }, { QStringLiteral("bits"), f[2] } };
+            else if (f.size() == 2) rows << QVariantMap{ { QStringLiteral("act"), f[0].toInt() }, { QStringLiteral("bits"), f[1] } };
+        }
         s.radioConfig.insert(QStringLiteral("edrx"), rows);
     } };
     if (group == QLatin1String("identity")) {
@@ -167,7 +170,6 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             s.signal = m.take(QStringLiteral("signal")).toMap();
             s.network.insert(m);
             if (!m.value(QStringLiteral("registered")).toBool()) s.neighbours.clear();
-            s.signalSampled = true;
         } },
         { QStringLiteral("AT+CESQ"), [](const AtResult &r, ModemState &s) {
             if (!r.ok()) return;
@@ -176,9 +178,10 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             s.serving.remove(QStringLiteral("rsrq"));
             s.signal.insert(m);
             s.serving.insert(m);
-            s.signalSampled = true;
         } },
+        // Last step of the group: one chart point per poll, with every value in.
         { QStringLiteral("AT+CSQ"), [](const AtResult &r, ModemState &s) {
+            s.signalSampled = true;
             if (!r.ok()) return;
             s.signal.remove(QStringLiteral("rssi"));
             s.serving.remove(QStringLiteral("rssi"));
@@ -231,7 +234,7 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
         } }, Common3gpp::cclk(), functionality(), simState(), Common3gpp::cpin(), psm, edrx,
         gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")),
         { QStringLiteral("AT+CEDRXRDP"), [](const AtResult &r, ModemState &s) {
-            if (r.ok()) s.network.insert(QStringLiteral("edrxDynamic"), r.lines.join(u'\n'));
+            if (r.ok()) s.network.insert(QStringLiteral("edrxDynamic"), NordicParsers::edrxDynamicText(r.lines));
         } }
     };
     if (group == QLatin1String("gnss")) return { gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")), functionality(), mode };
@@ -252,6 +255,7 @@ QVariantMap NordicNrf91Driver::capabilities(const ModemState &s) const
     }
     return {
         { QStringLiteral("bandEditor"), QStringLiteral("binary") },
+        { QStringLiteral("bandChangeNote"), QStringLiteral("Changes briefly take LTE offline. Permanent board band limits are preserved; Revert restores the previous allowed bands.") },
         { QStringLiteral("lteBands"), bands },
         { QStringLiteral("signalRatioLabel"), QStringLiteral("SNR") },
         { QStringLiteral("connectivityStats"), true },

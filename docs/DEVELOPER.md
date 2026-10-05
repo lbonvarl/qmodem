@@ -39,7 +39,7 @@ qmodem/
 │   ├── shaders/maptint.frag  map tile recolouring (compiled with qt_add_shaders)
 │   └── qml/                  Main, Fmt/Icons/Ui singletons, components/, pages/
 ├── src/cli/                  qmodemctl
-├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|wp76), wp76.at (recorded WP7607 answers)
+├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|wp76|nrf9151*|els61), wp76.at and els61.at (recorded answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tests/                    QtTest suites
 ├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example
@@ -114,7 +114,7 @@ these keys, so a page works with every driver that fills them.
 | `neighbours` | `[{rat, kind: intra/inter/wcdma, earfcn/uarfcn, band, pci/psc, rsrp/rscp, rsrq/ecno, srxlev}]` |
 | `radioConfig` | `ratMode`, `ratModeText`, `band` (`lteMask`, `gwMask`, `lteBands`, `gwBands`, WP76 `presetIndex`, `presetName`, Cinterion 2G/3G/4G masks); WP76 `ratModes`, `bandPresets`, `supportedLteBands`; EC25 `nwscanseq`, `roamservice`, `servicedomain`, `lock`, `urcport`, `usbnet` |
 | `packet` | `_cgdcont`/`_cgact`/`_cgpaddr`/`_cgcontrdp` (raw), merged by the controller into `contexts`; EC25 `counters`, `qicsgp`, `rmnet` |
-| `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`; Cinterion `tempState` and optional `temperature` (only if already enabled in modem config). The controller adds `maxTemp`. |
+| `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`; Cinterion `tempState` and `temps` (after the `AT^SCTM=0,1` init command). The controller adds `maxTemp`. |
 | `gnssEngine` | `on`, `known`; EC25 `outport`, `nmeasrc`, `gnssconfig`, `autogps`; WP76 `sessionStatus`, `lastFix`, `autostart`, `nmeaEnabled`, `xtraEnabled` |
 | `uicc` | `euicc`, `eid`, `profiles`, `info2`, `channel`, `error` |
 

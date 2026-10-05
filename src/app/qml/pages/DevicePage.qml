@@ -17,6 +17,8 @@ Page {
     readonly property var cfg: App.modem.radioConfig
     readonly property var prof: App.modem.profile
     readonly property var caps: App.modem.capabilities
+    // Port rows for the interfaces this modem has (from its profile, or discovered).
+    function hasRole(role) { return (!!page.prof.ports && page.prof.ports[role] !== undefined) || !!page.ports[role] }
     function ifLabel(name, role) {
         const n = page.prof.ports ? page.prof.ports[role] : undefined
         return n !== undefined ? name + " (if" + String(n).padStart(2, "0") + ")" : name
@@ -107,7 +109,7 @@ Page {
         Field {
             label: qsTr("Thermal, power")
             visible: page.health.tempState !== undefined
-            value: Fmt.dash(page.health.tempState) + " · " + Fmt.dash(page.health.voltState)
+            value: [page.health.tempState, page.health.voltState].filter(v => !!v).join(" · ")
             valueColor: page.health.tempState && page.health.tempState !== "Normal" ? Theme.yellow : Theme.foreground
         }
         LineChart {
@@ -135,13 +137,13 @@ Page {
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("USB device"); value: page.ports.usbPath; wrap: true }
         Field { label: qsTr("IDs"); value: page.ports.vendorId ? page.ports.vendorId + ":" + page.ports.productId : undefined }
-        Field { label: page.ifLabel(qsTr("DM"), "dm"); value: page.ports.dm }
-        Field { label: page.ifLabel(qsTr("NMEA"), "nmea"); value: page.ports.nmea }
+        Field { label: page.ifLabel(qsTr("DM"), "dm"); value: page.ports.dm; visible: page.hasRole("dm") }
+        Field { label: page.ifLabel(qsTr("NMEA"), "nmea"); value: page.ports.nmea; visible: page.hasRole("nmea") }
         Field { label: page.ifLabel(qsTr("AT"), "at"); value: page.ports.at; valueColor: App.modem.ready ? Theme.green : Theme.foreground }
         Field { label: page.ifLabel(qsTr("AT / modem"), "modem"); value: page.ports.modem; visible: !!page.ports.modem }
-        Field { label: page.ifLabel(qsTr("QMI"), "qmi"); value: page.ports.qmi }
+        Field { label: page.ifLabel(qsTr("QMI"), "qmi"); value: page.ports.qmi; visible: page.hasRole("qmi") }
         Field { label: qsTr("Network device"); value: page.ports.netdev; unit: page.ports.netDriver || "" }
-        Field { label: page.ifLabel(qsTr("ECM (module Linux)"), "ecm"); value: page.ports.ecm ? page.ports.ecm + (page.caps.legatoHost ? " → " + page.caps.legatoHost : "") : undefined; visible: !!page.ports.ecm }
+        Field { label: page.ifLabel(page.caps.legatoHost ? qsTr("ECM (module Linux)") : qsTr("ECM"), "ecm"); value: page.ports.ecm ? page.ports.ecm + (page.caps.legatoHost ? " → " + page.caps.legatoHost : "") : undefined; visible: !!page.ports.ecm }
         Field { label: qsTr("Serial driver"); value: page.ports.serialDriver }
         Field { label: qsTr("USB network mode"); value: page.cfg.usbnetText; visible: !!page.caps.usbNet }
         Field { label: qsTr("USB composition"); value: page.cfg.usbComposition; visible: page.cfg.usbComposition !== undefined }

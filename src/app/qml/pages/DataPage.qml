@@ -48,6 +48,7 @@ Page {
 
     Card {
         title: qsTr("CMUX data port")
+        glyph: Icons.link
         visible: App.modem.transport.state === "cmux" && !!App.modem.transport.pppPort
         Layout.fillWidth: true
         Layout.columnSpan: Math.min(2, page.columns)
@@ -62,6 +63,7 @@ Page {
 
     Card {
         title: qsTr("Nordic module data")
+        glyph: Icons.info
         visible: !page.hostData
         Layout.fillWidth: true
         Layout.columnSpan: Math.min(2, page.columns)
@@ -323,6 +325,7 @@ Page {
 
     Card {
         title: qsTr("Connectivity statistics")
+        glyph: Icons.tachometer
         visible: !!App.modem.capabilities.connectivityStats
         Layout.fillWidth: true
         Field { label: qsTr("Module totals"); value: App.modem.packet.counters ? "↑ " + Fmt.bytes(App.modem.packet.counters.sent) + "   ↓ " + Fmt.bytes(App.modem.packet.counters.received) : undefined }
@@ -384,8 +387,14 @@ Page {
         }
         RowLayout {
             visible: !!App.modem.capabilities.contextActivation
-            QButton { text: qsTr("Activate CID 0"); enabled: App.modem.ready; onClicked: App.modem.activateContext(0, true) }
-            QButton { text: qsTr("Deactivate CID 0"); enabled: App.modem.ready; onClicked: App.modem.activateContext(0, false) }
+            QButton {
+                text: qsTr("Activate CID 0"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Activate context"), qsTr("Activate PDP context 0?"), "W", () => App.modem.activateContext(0, true))
+            }
+            QButton {
+                text: qsTr("Deactivate CID 0"); enabled: App.modem.ready
+                onClicked: Ui.guarded(qsTr("Deactivate context"), qsTr("Deactivate PDP context 0? The module's data connection drops."), "W", () => App.modem.activateContext(0, false))
+            }
         }
     }
 

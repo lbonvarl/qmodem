@@ -99,6 +99,7 @@ private:
     QTcpSocket *m_gpsd = nullptr;
     QString m_port;
     QString m_startCommand;
+    qint64 m_lastNmeaMs = 0;
     QString m_source = QStringLiteral("none");
     QString m_sourceDetail;
     bool m_receiving = false;

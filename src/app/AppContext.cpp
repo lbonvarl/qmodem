@@ -53,7 +53,10 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
             const bool nmeaHeld = !m_mm->conflicts().filter(QFileInfo(nmea).fileName()).isEmpty();
             m_gnss->setNmeaPort(nmeaHeld ? QString() : nmea);
         }
-        const QString netdev = ports.value(QStringLiteral("netdev")).toString();
+        // NetworkManager's interface wins while it is connected: modems with two
+        // network interfaces (Cinterion ECM) may carry data on either.
+        const QString netdev = !m_nm->ipInterface().isEmpty() ? m_nm->ipInterface()
+                                                              : ports.value(QStringLiteral("netdev")).toString();
         if (!netdev.isEmpty()) m_net->setInterfaceName(netdev);
     });
     connect(m_modem, &ModemController::gnssEngineStarted, m_gnss, &GnssController::engineStarted);

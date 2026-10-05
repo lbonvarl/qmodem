@@ -21,7 +21,8 @@ Page {
     readonly property bool hostData: App.modem.capabilities.hostData !== false
 
     Card {
-        title: qsTr("Thingy:91 X firmware")
+        title: qsTr("%1 notes").arg(App.modem.profile.name || qsTr("Modem"))
+        glyph: Icons.info
         visible: !!App.modem.capabilities.firmwareHint
         Layout.fillWidth: true
         Label { text: App.modem.capabilities.firmwareHint || ""; dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -108,7 +109,7 @@ Page {
         onFix: App.system.runHelper("enable-mm")
     }
     Check {
-        title: page.hostData ? qsTr("Port rule: ModemManager leaves qmodem's AT port available") : qsTr("Port rule: ModemManager ignores the Thingy UART bridge")
+        title: page.hostData ? qsTr("Port rule: ModemManager leaves qmodem's AT port available") : qsTr("Port rule: ModemManager leaves the modem's ports to qmodem")
         status: !page.ports.vendorId ? 3 : App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
         detail: !page.ports.vendorId ? qsTr("Using a port override; USB rule coverage cannot be checked.")
               : !App.system.portRuleInstalled ? (page.hostData

@@ -11,6 +11,7 @@ public:
     using ModemDriver::ModemDriver;
 
     QString name() const override { return QStringLiteral("cinterion-els61"); }
+    QStringList initCommands() const override;
     QList<DriverStep> steps(const QString &group) const override;
     QVariantMap capabilities(const ModemState &state) const override;
     QStringList actionCommands(const QString &action, const QVariantMap &args, const ModemState &state) const override;

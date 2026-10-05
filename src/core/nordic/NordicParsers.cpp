@@ -292,4 +292,18 @@ QVariantMap connectivityStats(const QStringList &lines)
     }
     return m;
 }
+
+QString edrxDynamicText(const QStringList &lines)
+{
+    bool found = false;
+    const QStringList f = AtParse::firstFields(lines, QStringLiteral("+CEDRXRDP"), &found);
+    if (!found) return {};
+    const QString act = f.value(0).trimmed();
+    if (act.isEmpty() || act == QLatin1String("0") || f.size() < 3) return QStringLiteral("not in use");
+    const QString rat = act == QLatin1String("4") ? QStringLiteral("LTE-M")
+                      : act == QLatin1String("5") ? QStringLiteral("NB-IoT") : QStringLiteral("AcT %1").arg(act);
+    QStringList parts = { rat, QStringLiteral("requested %1").arg(f.value(1)), QStringLiteral("network %1").arg(f.value(2)) };
+    if (f.size() > 3 && !f.value(3).isEmpty()) parts << QStringLiteral("paging window %1").arg(f.value(3));
+    return parts.join(QStringLiteral(" · "));
+}
 }

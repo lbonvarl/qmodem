@@ -53,9 +53,9 @@ AtEngine::AtEngine(QObject *parent)
     connect(&m_receiveHold, &QTimer::timeout, this, [this] { setActivity(m_current ? Sending : Idle); });
 
     connect(m_port, &SerialPort::dataReceived, this, [this](const QByteArray &bytes) {
-        if (m_cmux->state() == Cmux::Idle) onData(bytes); else m_cmux->receive(bytes);
+        if (m_cmux->state() == Cmux::Idle) onData(bytes, true); else m_cmux->receive(bytes);
     });
-    connect(m_cmux, &Cmux::atData, this, &AtEngine::onData);
+    connect(m_cmux, &Cmux::atData, this, [this](const QByteArray &bytes) { onData(bytes, false); });
     connect(m_cmux, &Cmux::changed, this, &AtEngine::transportChanged);
     connect(m_cmux, &Cmux::connected, this, [this] {
         m_needResync = false;
@@ -64,8 +64,11 @@ AtEngine::AtEngine(QObject *parent)
             m_cmuxStarting = false;
             const auto done = std::move(m_cmuxDone);
             emit transportChanged();
-            if (done) done(r.ok(), r.ok() ? QString() : QStringLiteral("No AT response on the CMUX channel"));
-            if (!r.ok()) { close(); emit portLost(QStringLiteral("CMUX AT verification failed")); }
+            // Closed by the user (reconnect, hold) while verifying: not a lost port.
+            const bool interrupted = r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted;
+            if (done) done(r.ok(), r.ok() ? QString() : interrupted ? QStringLiteral("CMUX setup interrupted")
+                                                                    : QStringLiteral("No AT response on the CMUX channel"));
+            if (!r.ok() && !interrupted) { close(); emit portLost(QStringLiteral("CMUX AT verification failed")); }
         }, 3000, QStringLiteral("internal:cmux"));
         m_gap.start(0);
     });
@@ -100,9 +103,12 @@ AtEngine::AtEngine(QObject *parent)
 
 AtEngine::~AtEngine()
 {
-    // Callbacks may reference objects already being destroyed; drop them.
+    // Callbacks may reference objects already being destroyed; drop them, and
+    // do not spin an event loop for the CMUX close handshake.
     m_queue.clear();
     m_current.reset();
+    m_cmuxDone = nullptr;
+    m_destroying = true;
     close();
 }
 
@@ -138,10 +144,12 @@ void AtEngine::stopCmux()
     if (m_port->isOpen() && m_cmux->state() != Cmux::Idle) {
         // Nordic sends the CLD response immediately, then returns to its UART
         // after the 330 ms CMUX timer. Keep ownership until that transition.
-        QEventLoop loop;
         m_cmux->stop();
-        QTimer::singleShot(450, &loop, &QEventLoop::quit);
-        loop.exec();
+        if (!m_destroying) {
+            QEventLoop loop;
+            QTimer::singleShot(450, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
     }
     m_cmux->reset();
     m_buffer.clear();
@@ -328,7 +336,7 @@ void AtEngine::setActivity(int activity)
     emit activityChanged();
 }
 
-void AtEngine::onData(const QByteArray &data)
+void AtEngine::onData(const QByteArray &data, bool fromPort)
 {
     setActivity(Receiving);
     m_receiveHold.start();
@@ -345,7 +353,7 @@ void AtEngine::onData(const QByteArray &data)
         emit lineReceived(line);
         handleLine(line);
         // The enable command can switch transport in the middle of one read.
-        if (m_cmux->state() != Cmux::Idle && m_cmux->state() != Cmux::Connected) {
+        if (fromPort && m_cmux->state() != Cmux::Idle && m_cmux->state() != Cmux::Connected) {
             const QByteArray rest = std::exchange(m_buffer, {});
             if (!rest.isEmpty()) m_cmux->receive(rest);
             break;

@@ -99,6 +99,10 @@ void GnssController::feedFix(const QVariantMap &fix)
 {
     if (!m_inBand || !fix.value(QStringLiteral("hasFix")).toBool()) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Firmware that also forwards NMEA: the sentences carry the full fix
+    // (sea-level altitude, DOP, satellites); position notifications would
+    // overwrite it every second with a reduced one.
+    if (m_lastNmeaMs && now - m_lastNmeaMs < 3000) return;
     m_lastSentenceMs = now;
     m_fix = fix;
     if (!m_receiving) { m_receiving = true; emit sourceChanged(); }
@@ -134,6 +138,7 @@ void GnssController::stop()
         m_gpsd->deleteLater();
         m_gpsd = nullptr;
     }
+    m_lastNmeaMs = 0; // the next source decides again which fix to trust
     setSource(QStringLiteral("none"), QString());
 }
 
@@ -235,6 +240,7 @@ void GnssController::onBytes(const QByteArray &bytes)
 void GnssController::feedLine(const QString &line)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_lastNmeaMs = now;
     const int change = m_decoder.feed(line, now);
     m_lastSentenceMs = now;
     ++m_sentenceCount;

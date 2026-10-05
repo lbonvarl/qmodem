@@ -10,6 +10,7 @@ Page {
     subtitle: qsTr("Fix, map, sky view and engine control")
     headerActions: [
         QButton {
+            visible: page.available
             text: App.gnss.recording ? qsTr("Stop recording") : qsTr("Record track")
             glyph: App.gnss.recording ? Icons.stop : Icons.record
             danger: App.gnss.recording
@@ -19,6 +20,7 @@ Page {
             }
         },
         QButton {
+            visible: page.available
             text: qsTr("Export GPX")
             glyph: Icons.download
             enabled: App.gnss.track.length > 0
@@ -32,6 +34,7 @@ Page {
     readonly property var fix: App.gnss.fix
     readonly property var engine: App.modem.gnssEngine
     readonly property string kind: App.modem.capabilities.gnss || ""
+    readonly property bool available: Ui.hasGnss
     readonly property var systemColors: ({
         "GPS": Theme.constellation("GPS"), "GLONASS": Theme.constellation("GLONASS"), "Galileo": Theme.constellation("Galileo"),
         "BeiDou": Theme.constellation("BeiDou"), "QZSS": Theme.constellation("QZSS"), "SBAS": Theme.constellation("SBAS"),
@@ -39,7 +42,22 @@ Page {
     })
 
     Card {
+        title: qsTr("No GNSS receiver")
+        glyph: Icons.gnss
+        visible: !page.available
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Label {
+            text: App.modem.profile.name
+                  ? qsTr("The %1 %2 has no GNSS receiver, so there is no position, sky view or NMEA to show. Replaying an NMEA log (qmodem --replay) still works.").arg(App.modem.profile.vendor || "").arg(App.modem.profile.name)
+                  : qsTr("No modem with a GNSS receiver is connected.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+    }
+
+    Card {
         title: qsTr("Nordic GNSS firmware")
+        glyph: Icons.info
         visible: !!App.modem.capabilities.gnssInBand
         Layout.fillWidth: true
         Layout.columnSpan: Math.min(2, page.columns)
@@ -53,6 +71,7 @@ Page {
     Card {
         title: qsTr("Map")
         glyph: Icons.map
+        visible: page.available
         Layout.fillWidth: true
         Layout.columnSpan: Math.min(2, page.columns)
         Layout.preferredHeight: Math.round(440 * Theme.scale)
@@ -80,6 +99,7 @@ Page {
     Card {
         title: qsTr("Fix")
         glyph: Icons.crosshairs
+        visible: page.available
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         RowLayout {
@@ -135,6 +155,7 @@ Page {
     Card {
         title: qsTr("Sky")
         glyph: Icons.globe
+        visible: page.available
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         SkyPlot {
@@ -170,6 +191,7 @@ Page {
     Card {
         title: qsTr("Signal strength (C/N0)")
         glyph: Icons.bars
+        visible: page.available
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Item {
@@ -230,7 +252,7 @@ Page {
         title: qsTr("Engine")
         glyph: Icons.power
         subtitle: page.kind === "sierra" ? Fmt.dash(page.engine.sessionStatus) : ""
-        visible: page.kind.length > 0
+        visible: page.available && page.kind.length > 0
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         RowLayout {
@@ -312,6 +334,7 @@ Page {
     Card {
         title: qsTr("NMEA")
         glyph: Icons.code
+        visible: page.available
         Layout.fillWidth: true
         Layout.columnSpan: Math.min(2, page.columns)
         Layout.preferredHeight: 300

@@ -2,6 +2,53 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.4.1] — 2026-10-05
+
+Maintenance release: review of the 1.2–1.4 modem additions, first live validation of the
+Cinterion ELS61-E R2 in qmodem, and a consistent UI across modems.
+
+### Cinterion ELS61-E R2 (validated on hardware, firmware 02.000)
+- **eUICC read-out returned nothing.** The module answers STORE DATA with a bare `9000` and
+  keeps the response for GET RESPONSE instead of reporting `61xx`; qmodem now fetches it. EID,
+  profiles and EuiccInfo2 read on the attached card. Left-over `AT+CCHO` sessions (ids such as
+  257) are closed after a crash; only MANAGE CHANNEL numbers are limited to 19.
+- **Not recognised behind a port override:** the profile expected `ELS61-E-R2`, the real `ATI`
+  answer is `ELS61-E R2`.
+- PIN/PUK counters from `AT^SPIC` (`AT+CPINR` is not supported); module temperature after
+  `AT^SCTM=0,1` at connection; USB service set read from the single-field `^SSRVSET` answer.
+- Serving and neighbour cells carry downlink/uplink frequency and band; LTE neighbours on the
+  serving EARFCN are "intra"; 3G uses the shared `WCDMA` / `ecno` keys.
+- `qmodem-sim --model els61` replays answers recorded on the module (identifiers replaced),
+  including the eUICC quirk; parser, driver and end-to-end session tests use it.
+
+### UI consistency
+- Modems without GNSS (ELS61): no GNSS status, footer entry or Overview card; the GNSS page
+  explains instead of showing an empty map. SINR is hidden where the modem reports none.
+- The Setup note card is titled for the connected modem (it read "Thingy:91 X firmware" for
+  every modem); port-rule wording is no longer Thingy-specific.
+- Cards added in 1.2–1.4 have icons like the others; PSM, eDRX and CID 0 activation ask for
+  confirmation and respect read-only mode like every other write.
+- Nordic eDRX shows a decoded line instead of the raw `+CEDRXRDP` answer; the footer no
+  longer reads "GNSS GNSS …"; Overview shows the firmware when there is no revision and the
+  band as "LTE B3" / "LTE-M B20" on every modem.
+- Device page lists only the ports the modem has; "ECM (module Linux)" only for the WP76.
+- Traffic follows NetworkManager's active interface while connected.
+
+### Fixed (Nordic, CMUX, AT engine)
+- An unresponsive modem (ATI and AT+CGMM time out) was reported "ready" and polled; it is
+  now "unresponsive" and discovery retries. A failed CMUX link recovery closes the port.
+- A modem that stops answering with its port open (reset into plain AT under CMUX, firmware
+  hang) is reconnected after five timeouts in a row.
+- After a CMUX failure the port stays on plain AT until an explicit Reconnect, instead of
+  cycling through failed handshakes.
+- Nordic: one chart point per signal poll (was three); `+CEDRXS?` read form parsed; ping
+  completes once every reply arrived even without an "average" line; GNSS position
+  notifications no longer overwrite the NMEA fix every second.
+- CMUX: "no PPP channel" no longer aliases the control channel; the PPP pseudo-terminal is
+  not read while the modem pauses the channel (the buffer limit tore the link down);
+  closing during CMUX verification is not reported as a lost port; the engine destructor no
+  longer calls back into its owner or spins an event loop.
+
 ## [1.4.0] — 2026-10-05
 
 ### Added
@@ -24,8 +71,6 @@ All notable changes to qmodem. Versions follow [semantic versioning](https://sem
 - GNSS is not offered: the ELS61-E R2 hardware/AT documentation does not specify a GNSS
   receiver. CMUX is documented but not activated by qmodem because separate USB AT and ECM
   interfaces are already available.
-
-## Unreleased
 
 ## [1.3.1] — 2026-10-05
 
@@ -250,6 +295,10 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.4.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.1
+[1.4.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.0
+[1.3.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.3.1
+[1.2.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.2.0
 [1.1.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.1.1
 [1.1.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.1.0
 [1.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.0.0

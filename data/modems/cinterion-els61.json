@@ -4,7 +4,7 @@
   "vendor": "Cinterion",
   "name": "ELS61-E R2 / Zoom 4625",
   "usb": [ { "vid": "1e2d", "pid": "005b" } ],
-  "modelPattern": "ELS61-E-R2",
+  "modelPattern": "^ELS61-E[ -]R2",
   "ports": { "modem": 0, "at": 2, "ecm": 10 },
   "library": [ "3gpp", "cinterion" ],
   "quickCommands": [ "ATI", "AT+CGMR", "AT+CSQ", "AT^SMONI", "AT+COPS?", "AT+CEREG?", "AT^SXRAT?",

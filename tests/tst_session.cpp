@@ -11,6 +11,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <csignal>
+
 class TstSession : public QObject
 {
     Q_OBJECT
@@ -230,6 +232,90 @@ private slots:
         modem.shutdown();
         wp.kill();
         wp.waitForFinished(2000);
+    }
+
+    // A modem that stops answering with its port still open (reset into another
+    // transport, firmware hang) is reconnected after consecutive timeouts.
+    void stalledModemReconnects()
+    {
+        QProcess frozen;
+        frozen.setProgram(QStringLiteral(QMODEM_SIM_PATH));
+        frozen.start();
+        QVERIFY(frozen.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(frozen.bytesAvailable() > 10, 3000);
+        QTest::qWait(100);
+        QString at;
+        for (const QString &line : QString::fromLatin1(frozen.readAll()).split(u'\n', Qt::SkipEmptyParts))
+            if (line.startsWith(QLatin1String("AT="))) at = line.mid(3);
+        QVERIFY(!at.isEmpty());
+
+        Settings settings;
+        settings.setPollFastMs(1000);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QTest::qWait(1500);
+
+        ::kill(pid_t(frozen.processId()), SIGSTOP); // keeps the pty open, answers nothing
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.ready(), 30000);
+        bool logged = false;
+        for (const QVariant &e : modem.events())
+            if (e.toMap().value("text").toString().contains(QLatin1String("reconnecting"))) logged = true;
+        QVERIFY(logged);
+
+        ::kill(pid_t(frozen.processId()), SIGCONT);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 20000);
+        modem.shutdown();
+        frozen.kill();
+        frozen.waitForFinished(2000);
+    }
+
+    void els61Session()
+    {
+        QProcess els;
+        els.setProgram(QStringLiteral(QMODEM_SIM_PATH));
+        els.setArguments({ QStringLiteral("--model"), QStringLiteral("els61") });
+        els.start();
+        QVERIFY(els.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(els.bytesAvailable() > 10, 3000);
+        QTest::qWait(100);
+        QString at;
+        for (const QString &line : QString::fromLatin1(els.readAll()).split(u'\n', Qt::SkipEmptyParts))
+            if (line.startsWith(QLatin1String("AT="))) at = line.mid(3);
+        QVERIFY(!at.isEmpty());
+
+        Settings settings;
+        settings.setReadOnly(true);
+        settings.setPollFastMs(1000);
+        settings.setPollSlowMs(2000);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        // Recognised from the real ATI answer ("ELS61-E R2", with a space).
+        QCOMPARE(modem.profile().value("id").toString(), QStringLiteral("cinterion-els61"));
+        QCOMPARE(modem.profile().value("resolvedBy").toString(), QStringLiteral("model"));
+        QVERIFY(modem.capabilities().value("gnss").toString().isEmpty());
+        QCOMPARE(modem.capabilities().value("signalRatio").toBool(), false);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("pin1").toInt(), 3, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.serving().value("dlMHz").toDouble(), 1835.1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.rsrpSeries()->count() >= 2, 6000);
+        // AT^SCTM=0,1 at connection makes the temperature readable.
+        QTRY_VERIFY_WITH_TIMEOUT(modem.health().value("maxTemp").toInt() > 20, 8000);
+
+        // eUICC over AT+CCHO session 257, with STORE DATA answered by a bare 9000.
+        modem.readEuicc();
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.busyActions().contains(QStringLiteral("euicc")), 8000);
+        QCOMPARE(modem.uicc().value("error").toString(), QString());
+        QCOMPARE(modem.uicc().value("eid").toString(), QStringLiteral("89049032123451234512345678901235"));
+        QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
+        QVERIFY(modem.openChannels().isEmpty());
+
+        modem.shutdown();
+        els.kill();
+        els.waitForFinished(2000);
     }
 
     void quickCommandsPerModem()

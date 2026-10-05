@@ -96,6 +96,19 @@ ModemController::ModemController(Settings *settings, QObject *parent)
     connect(m_engine, &AtEngine::portLost, this, &ModemController::onPortLost);
     connect(m_engine, &AtEngine::transportChanged, this, &ModemController::transportChanged);
     connect(m_engine, &AtEngine::commandFinished, this, &ModemController::trackChannels);
+    // A modem that stops answering (reset into plain AT under CMUX, firmware
+    // crash) leaves the port open: after several timeouts in a row, reconnect.
+    connect(m_engine, &AtEngine::commandFinished, this, [this](const AtResult &r) {
+        if (r.status != AtResult::Status::Timeout) { m_consecutiveTimeouts = 0; return; }
+        if (++m_consecutiveTimeouts < 5 || !ready()) return;
+        m_consecutiveTimeouts = 0;
+        logEvent(QStringLiteral("port"), tr("No answer to five commands in a row; reconnecting"));
+        QTimer::singleShot(0, this, [this] {
+            if (!m_engine->isOpen()) return;
+            m_engine->close();
+            onPortLost(tr("no answer from the modem"));
+        });
+    });
     connect(m_engine, &AtEngine::nmeaSentence, this, &ModemController::nmeaSentence);
     connect(m_engine, &AtEngine::urc, this, [this](const QString &line) {
         const QString prefix = AtParse::prefixOf(line);
@@ -225,6 +238,7 @@ void ModemController::start()
 
 void ModemController::reconnect()
 {
+    m_cmuxFailedPort.clear(); // an explicit reconnect retries CMUX
     stopPolling();
     m_engine->close();
     m_discoveryTimer.stop();
@@ -270,18 +284,16 @@ void ModemController::initSession()
             const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride : m_settings ? m_settings->modemProfile() : QString();
             const bool nordic = (m_driver && m_driver->name() == QLatin1String("nordic-nrf91"))
                 || ModemProfiles::byId(forced).driver == QLatin1String("nordic-nrf91");
-            if (r.status == AtResult::Status::Timeout && nordic && (!m_settings || m_settings->cmuxEnabled())) {
+            if (r.status == AtResult::Status::Timeout && nordic && (!m_settings || m_settings->cmuxEnabled())
+                && m_cmuxFailedPort != m_ports.at) {
                 m_cmuxAttempted = true;
                 m_engine->attachCmux(1, 2, [this](bool ok, const QString &error) {
-                    logEvent(QStringLiteral("port"), ok ? tr("Recovered the modem's existing CMUX link") : error);
+                    if (ok) logEvent(QStringLiteral("port"), tr("Recovered the modem's existing CMUX link"));
+                    else onCmuxResult(false, error);
                 });
                 return;
             }
-            const QString hint = m_caps.value(QStringLiteral("firmwareHint")).toString();
-            setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, r.finalLine())
-                     + (hint.isEmpty() ? QString() : QStringLiteral(". ") + hint));
-            m_engine->close();
-            m_discoveryTimer.start(5000);
+            markUnresponsive(r.finalLine());
         }
     }, 3000, QStringLiteral("init"));
     // Echo is a terminal-adapter feature; a native Nordic AT Client can reject it.
@@ -290,6 +302,8 @@ void ModemController::initSession()
     // ATI picks the profile when USB ids alone do not (port overrides, shared ids).
     auto identify = [this](const AtResult &r) {
         if (r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted || !m_engine->isOpen()) return;
+        // Neither ATI nor AT+CGMM answered: the port is dead, not "ready".
+        if (r.status == AtResult::Status::Timeout) { markUnresponsive(r.finalLine()); return; }
         QString reason;
         const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
                              : m_settings ? m_settings->modemProfile() : QString();
@@ -355,17 +369,39 @@ void ModemController::updateCapabilities()
     emit capabilitiesChanged();
 }
 
+void ModemController::markUnresponsive(const QString &detail)
+{
+    if (!m_engine->isOpen()) return;
+    const QString hint = m_caps.value(QStringLiteral("firmwareHint")).toString();
+    stopPolling();
+    setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, detail)
+             + (hint.isEmpty() ? QString() : QStringLiteral(". ") + hint));
+    m_engine->close();
+    m_discoveryTimer.start(5000);
+}
+
+void ModemController::onCmuxResult(bool ok, const QString &error)
+{
+    if (ok) {
+        logEvent(QStringLiteral("port"), tr("CMUX connected; AT and GNSS use their multiplexed channel"));
+        return;
+    }
+    // Keep using plain AT on this port until an explicit reconnect, instead of
+    // cycling through failed handshakes.
+    m_cmuxFailedPort = m_ports.at;
+    logEvent(QStringLiteral("port"), tr("%1; staying on plain AT for this port (Reconnect retries CMUX)").arg(error));
+    if (m_engine->isOpen() && !ready()) markUnresponsive(error);
+}
+
 void ModemController::maybeStartCmux()
 {
-    if (m_cmuxAttempted || !ready() || (m_settings && !m_settings->cmuxEnabled())) return;
+    if (m_cmuxAttempted || !ready() || (m_settings && !m_settings->cmuxEnabled()) || m_cmuxFailedPort == m_ports.at) return;
     const auto layout = m_s.radioConfig.value(QStringLiteral("cmux")).toMap();
     if (layout.isEmpty()) return;
     m_cmuxAttempted = true;
     const int at = layout.value(QStringLiteral("atChannel")).toInt();
     m_engine->startCmux(QStringLiteral("AT#XCMUX=%1").arg(at), at, layout.value(QStringLiteral("channels")).toInt(),
-                        [this](bool ok, const QString &error) {
-        logEvent(QStringLiteral("port"), ok ? tr("CMUX connected; AT and GNSS use their multiplexed channel") : error);
-    });
+                        [this](bool ok, const QString &error) { onCmuxResult(ok, error); });
 }
 
 void ModemController::startPolling()
@@ -945,9 +981,15 @@ void ModemController::ping(const QString &host, int count)
     req.timeoutMs = count * 6000 + 15000;
     req.tag = QStringLiteral("action:ping");
     req.urcPrefix = cinterion ? QString() : nordic ? QStringLiteral("#XPING") : QStringLiteral("+QPING");
-    if (nordic) req.urcDone = [](const QStringList &lines) {
-        for (const auto &l : lines) if (l.contains(QLatin1String("average"), Qt::CaseInsensitive)) return true;
-        return false;
+    // Done on the average line, or once every requested reply (or its timeout)
+    // is in: the firmware may skip the average when fewer than two replies came.
+    if (nordic) req.urcDone = [count](const QStringList &lines) {
+        int replies = 0;
+        for (const auto &l : lines) {
+            if (l.contains(QLatin1String("average"), Qt::CaseInsensitive)) return true;
+            ++replies;
+        }
+        return replies >= count;
     };
     else if (!cinterion) req.urcDone = &P::qpingComplete;
     req.callback = [this, host, count, nordic, cinterion](const AtResult &r) {
@@ -1185,7 +1227,9 @@ void ModemController::sweepStaleChannels()
     for (const QString &id : std::as_const(ids)) {
         bool ok = false;
         const int ch = id.toInt(&ok);
-        if (!ok || ch <= 0 || ch > 19) continue;
+        // MANAGE CHANNEL numbers stop at 19; +CCHO session ids are opaque
+        // (the Cinterion ELS61 hands out 257).
+        if (!ok || ch <= 0 || ch > (usesCsim() ? 19 : 65535)) continue;
         closeChannel(ch);
         logEvent(QStringLiteral("sim"), tr("Closed logical channel %1 left open by a previous session").arg(ch));
     }
@@ -1259,7 +1303,7 @@ void ModemController::euiccTransmit(int channel, const QString &apdu, QByteArray
         return;
     }
     const QString cmd = csim ? csimCommand(body) : QStringLiteral("AT+CGLA=%1,%2,\"%3\"").arg(channel).arg(body.size()).arg(body);
-    m_engine->send(cmd, AtRequest::Action, [this, channel, accumulated, done, depth, csim](const AtResult &r) {
+    m_engine->send(cmd, AtRequest::Action, [this, channel, apdu, accumulated, done, depth, csim](const AtResult &r) {
         if (!r.ok()) {
             done(false, accumulated, 0);
             return;
@@ -1274,6 +1318,12 @@ void ModemController::euiccTransmit(int channel, const QString &apdu, QByteArray
         const quint8 sw1 = resp.sw >> 8;
         if (sw1 == 0x61 || sw1 == 0x6C) {
             euiccTransmit(channel, Euicc::getResponseApdu(resp.sw & 0xff), data, done, depth + 1);
+            return;
+        }
+        // Some modems (Cinterion ELS61) answer a STORE DATA with a bare 9000 and
+        // keep the response pending instead of reporting 61xx: fetch it once.
+        if (resp.sw == 0x9000 && data.isEmpty() && depth == 0 && apdu.mid(2, 2).compare(QLatin1String("E2"), Qt::CaseInsensitive) == 0) {
+            euiccTransmit(channel, Euicc::getResponseApdu(0), data, done, depth + 1);
             return;
         }
         done(resp.sw == 0x9000 || sw1 == 0x91, data, resp.sw);

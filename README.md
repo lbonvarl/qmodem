@@ -68,7 +68,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.4.0-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.4.1-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -114,7 +114,7 @@ qmodemctl eid                         # eUICC EID and profiles
 qmodemctl profiles                    # known modem profiles
 qmodemctl --cmux status               # Nordic AT/GNSS through CMUX
 qmodemctl connect "My profile"        # through NetworkManager
-qmodem-sim --model wp76               # simulated EC25 (default) or WP7607 on two PTYs
+qmodem-sim --model els61              # simulated ec25 (default), wp76, nrf9151*, els61
 qmodem-sim --model nrf9151-sm          # Nordic Serial Modem on the AT PTY
 qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 ```

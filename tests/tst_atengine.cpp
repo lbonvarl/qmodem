@@ -1,6 +1,7 @@
 // AtEngine against a pseudo terminal: the test plays the modem on the master side.
 
 #include "at/AtEngine.h"
+#include "controller/ModemController.h"
 #include "ec25/Ec25Parsers.h"
 
 #include <QSocketNotifier>
@@ -316,10 +317,36 @@ private slots:
         QVERIFY(modem->received.contains(QStringLiteral("AT+CPIN=\"1234\"")));
     }
 
+    // A modem that answers the first AT, then stays silent (ATI and AT+CGMM time
+    // out) must end "unresponsive", never "ready" with polling on a dead port.
+    void silentModemIsNotReady()
+    {
+        FakeModem silent; // the fixture's engine holds `modem` exclusively
+        QVERIFY(!silent.path.isEmpty());
+        // Answer the engine's resync AT and the session's first AT, nothing else.
+        int answered = 0;
+        silent.onCommand = [&](const QString &cmd) {
+            if (answered < 2 && cmd.compare(QLatin1String("AT"), Qt::CaseInsensitive) == 0) {
+                ++answered;
+                silent.write("\r\nOK\r\n");
+            }
+        };
+        ModemController controller(nullptr);
+        controller.setPortOverrides(silent.path, QString());
+        bool wasReady = false;
+        connect(&controller, &ModemController::sessionChanged, this, [&] { if (controller.ready()) wasReady = true; });
+        controller.start();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.state(), QStringLiteral("unresponsive"), 20000);
+        QVERIFY(!wasReady);
+        QVERIFY(silent.received.contains(QStringLiteral("ATI")));
+        controller.shutdown();
+    }
+
 private:
     std::unique_ptr<FakeModem> modem;
     std::unique_ptr<AtEngine> engine;
     std::function<void(const QString &)> handler;
+
 };
 
 QTEST_GUILESS_MAIN(TstAtEngine)

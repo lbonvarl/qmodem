@@ -60,6 +60,13 @@ QList<DriverStep> packetSteps()
 
 } // namespace
 
+QStringList CinterionEls61Driver::initCommands() const
+{
+    // AT^SCTM? reports the temperature only with <tempCtrl>=1. URC presentation
+    // (first parameter) stays off; the setting is not stored across restarts.
+    return { QStringLiteral("AT^SCTM=0,1") };
+}
+
 QList<DriverStep> CinterionEls61Driver::steps(const QString &group) const
 {
     if (group == QLatin1String("identity")) {
@@ -89,11 +96,19 @@ QList<DriverStep> CinterionEls61Driver::steps(const QString &group) const
         };
     }
     if (group == QLatin1String("sim")) {
+        // AT+CPINR is not supported (+CME ERROR); AT^SPIC gives each counter.
+        auto counter = [](const char *command, const char *key) {
+            return DriverStep{ QString::fromLatin1(command), [key = QString::fromLatin1(key)](const AtResult &r, ModemState &s) {
+                const QVariant n = r.ok() ? C::pinCounter(r.lines) : QVariant();
+                if (n.isValid()) s.sim.insert(key, n);
+            } };
+        };
         return {
             Common3gpp::cpin(),
-            { QStringLiteral("AT+CPINR"), [](const AtResult &r, ModemState &s) {
-                  if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines));
-              } },
+            counter("AT^SPIC=\"SC\"", "pin1"),
+            counter("AT^SPIC=\"SC\",1", "puk1"),
+            counter("AT^SPIC=\"P2\"", "pin2"),
+            counter("AT^SPIC=\"P2\",1", "puk2"),
             Common3gpp::clck(),
             Common3gpp::cimi(),
             { QStringLiteral("AT+CCID"), [](const AtResult &r, ModemState &s) {
@@ -119,8 +134,9 @@ QList<DriverStep> CinterionEls61Driver::steps(const QString &group) const
             bandStep(QStringLiteral("3G")),
             bandStep(QStringLiteral("4G")),
             { QStringLiteral("AT^SSRVSET=\"actSrvSet\""), [](const AtResult &r, ModemState &s) {
+                  // Answers "^SSRVSET: 1" (some firmware echoes the parameter name first).
                   const QStringList f = AtParse::firstFields(r.lines, QStringLiteral("^SSRVSET"));
-                  if (r.ok() && f.size() >= 2) s.radioConfig.insert(QStringLiteral("usbServiceSet"), f.at(1));
+                  if (r.ok() && !f.isEmpty() && !f.last().isEmpty()) s.radioConfig.insert(QStringLiteral("usbServiceSet"), f.last());
               } },
         };
     }
@@ -152,7 +168,7 @@ QList<DriverStep> CinterionEls61Driver::steps(const QString &group) const
         st << Common3gpp::cops();
         st += packetSteps();
         DriverStep neighbours{ QStringLiteral("AT^SMONP"), [](const AtResult &r, ModemState &s) {
-            if (r.ok()) s.neighbours = C::neighbourCells(r.lines);
+            if (r.ok()) s.neighbours = C::neighbourCells(r.lines, s.serving.value(QStringLiteral("earfcn"), -1).toInt());
         }, 5000 };
         neighbours.shouldRun = [](const ModemState &s) {
             if (!s.network.value(QStringLiteral("registered")).toBool()) return false;
@@ -203,6 +219,7 @@ QVariantMap CinterionEls61Driver::capabilities(const ModemState &) const
                               { QStringLiteral("label"), QString::fromLatin1(mode.second) } };
     return {
         { QStringLiteral("bandEditor"), QStringLiteral("binary") },
+        { QStringLiteral("signalRatio"), false }, // ^SMONI reports no SINR/SNR
         { QStringLiteral("bandChangeNote"), QStringLiteral("The modem applies band changes immediately. Selecting a set that excludes the serving band forces reselection.") },
         { QStringLiteral("lteBands"), bands },
         { QStringLiteral("gsmBands"), profile().settings.value(QStringLiteral("gsmBands")).toList() },

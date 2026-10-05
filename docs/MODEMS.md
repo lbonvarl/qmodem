@@ -20,11 +20,11 @@ show only what that modem supports.
 |---|---|---|---|---|
 | Serving cell | `AT+QENG` | `AT!GSTATUS?` + `AT!LTEINFO?` (RSRP per antenna, Tx power, EMM/RRC state) | `AT^SMONI` (2G/3G/4G) | Registration only |
 | Signal | `AT+QCSQ` (RSRP/RSRQ/SINR/RSSI) | `AT!GSTATUS?` | `AT^SMONI` + `AT+CSQ` | `AT+CSQ` (RSSI) |
-| Neighbour cells | LTE intra/inter, WCDMA | LTE intra/inter, WCDMA | `AT^SMONP` while registered | – |
+| Neighbour cells | LTE intra/inter, WCDMA | LTE intra/inter, WCDMA | `AT^SMONP` while registered (LTE intra/inter, WCDMA, GSM) | – |
 | Bands | Mask editor (`AT+QCFG="band"`) | Module presets (`AT!BAND`) | 2G/3G/4G masks via `AT^SCFG` | – |
 | Access technology | `AT+QCFG="nwscanmode"` | `AT!SELRAT` (modes listed by the module) | GSM/UMTS/LTE modes via `AT^SXRAT` | – |
 | Scan order, roaming, service domain, cell lock | ✓ | – | – | – |
-| Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | Thermal state `AT^SCTM?`, voltage `AT^SBV` | – |
+| Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | `AT^SCTM?` (temperature after `AT^SCTM=0,1`), voltage `AT^SBV` | – |
 | GNSS engine | `AT+QGPS`, `AT+QGPSCFG` | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | No documented GNSS | – |
 | eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` |
 | EID without reading the eUICC | – | `AT+CCID` | – | – |
