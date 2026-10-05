@@ -2,7 +2,7 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## [1.4.2] — 2026-10-05
 
 ### Cinterion ELS61-E R2
 - **Macros** on the Terminal page, missing in 1.4.1 (the macro card was empty): Full status,
@@ -310,6 +310,7 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.4.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.2
 [1.4.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.1
 [1.4.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.0
 [1.3.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.3.1
