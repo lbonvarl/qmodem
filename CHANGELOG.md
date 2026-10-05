@@ -2,6 +2,21 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+### Cinterion ELS61-E R2
+- **Macros** on the Terminal page, missing in 1.4.1 (the macro card was empty): Full status,
+  Serving and neighbour cells, Radio configuration, SIM status and Data contexts. Every
+  command in them was run on the module; there is no GNSS macro (no receiver) and no
+  `AT+CPINR` (the firmware rejects it).
+- Library: `AT^SPIC` entry (PIN/PUK attempts), `AT+CPINR` marked unsupported on the ELS61,
+  the commands used by the macros marked verified, and `AT+CGCONTRDP` without a CID is
+  recognised (it was treated as an unknown command).
+
+### Tests
+- Every modem profile must have macros; macros may only contain known read-only commands;
+  the ELS61 macros are checked for GNSS/`AT+CPINR` and run end to end against the simulator.
+
 ## [1.4.1] — 2026-10-05
 
 Maintenance release: review of the 1.2–1.4 modem additions, first live validation of the

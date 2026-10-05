@@ -1,4 +1,5 @@
 #include "library/CommandLibrary.h"
+#include "modems/ModemProfile.h"
 
 #include <QtTest>
 
@@ -13,6 +14,48 @@ private slots:
         QVERIFY(lib.commands().size() > 100);
         QVERIFY(!lib.areas().isEmpty());
         QVERIFY(!lib.macros().isEmpty());
+    }
+
+    // Every modem profile has macros (the Terminal page would show an empty card
+    // otherwise), and macros only read: they are skipped in read-only mode.
+    void macrosPerModem()
+    {
+        for (const ModemProfile &p : ModemProfiles::all()) {
+            int count = 0;
+            for (const QVariant &v : lib.macros())
+                if (v.toMap().value("modems").toStringList().contains(p.id)) ++count;
+            QVERIFY2(count > 0, qPrintable(p.id));
+        }
+        for (const QVariant &v : lib.macros()) {
+            const QVariantMap m = v.toMap();
+            for (const QString &c : m.value("commands").toStringList()) {
+                const QVariantMap cls = lib.classify(c);
+                QVERIFY2(cls.value("risk").toString() == QLatin1String("R"), qPrintable(m.value("id").toString() + ": " + c));
+                // Library entries carry the risk and status; an unknown command would be guessed.
+                QVERIFY2(cls.value("known").toBool(), qPrintable(m.value("id").toString() + ": " + c));
+            }
+        }
+    }
+
+    void cinterionMacros()
+    {
+        QStringList ids;
+        for (const QVariant &v : lib.macros()) {
+            const QVariantMap m = v.toMap();
+            if (!m.value("modems").toStringList().contains(QStringLiteral("cinterion-els61"))) continue;
+            ids << m.value("id").toString();
+            for (const QString &c : m.value("commands").toStringList()) {
+                // No Quectel/Sierra commands, no GNSS (the module has no receiver), and
+                // no AT+CPINR (firmware 02.000 answers +CME ERROR).
+                QVERIFY2(!c.contains(QLatin1String("GPS")) && !c.contains(QLatin1String("GNSS")) && c != QLatin1String("AT+CPINR"), qPrintable(c));
+                const QString support = lib.entry(lib.classify(c).value("id").toString())
+                                            .value("support").toMap().value("cinterion-els61").toString();
+                QVERIFY2(support != QLatin1String("unsupported"), qPrintable(c));
+            }
+        }
+        QCOMPARE(ids, QStringList({ "cinterion-status", "cinterion-cells", "cinterion-radio-config", "cinterion-sim", "cinterion-data" }));
+        QCOMPARE(lib.entry(QStringLiteral("cpinr")).value("support").toMap().value("cinterion-els61").toString(), QStringLiteral("unsupported"));
+        QCOMPARE(lib.classify(QStringLiteral("AT^SPIC=\"P2\",1")).value("id").toString(), QStringLiteral("cinterion.spic"));
     }
 
     void riskClassification_data()

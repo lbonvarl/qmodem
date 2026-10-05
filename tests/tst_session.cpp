@@ -313,6 +313,29 @@ private slots:
         QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
         QVERIFY(modem.openChannels().isEmpty());
 
+        // The ELS61 macros run to the end without an error line (read-only mode on).
+        CommandLibrary lib;
+        lib.loadDefaults();
+        TerminalModel term(&modem, &lib, &settings);
+        int macros = 0;
+        for (const QVariant &v : lib.macros()) {
+            const QVariantMap m = v.toMap();
+            if (!m.value("modems").toStringList().contains(QStringLiteral("cinterion-els61"))) continue;
+            ++macros;
+            const int before = term.rowCount();
+            term.runMacro(m.value("id").toString());
+            QTRY_COMPARE_WITH_TIMEOUT(term.pending(), 0, 8000);
+            int ok = 0;
+            for (int i = before; i < term.rowCount(); ++i) {
+                const QString kind = term.data(term.index(i), TerminalModel::KindRole).toString();
+                QVERIFY2(kind != QLatin1String("error") && kind != QLatin1String("warn"),
+                         qPrintable(m.value("id").toString() + ": " + term.data(term.index(i), TerminalModel::TextRole).toString()));
+                if (kind == QLatin1String("ok")) ++ok;
+            }
+            QCOMPARE(ok, int(m.value("commands").toStringList().size()));
+        }
+        QCOMPARE(macros, 5);
+
         modem.shutdown();
         els.kill();
         els.waitForFinished(2000);

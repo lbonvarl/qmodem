@@ -280,8 +280,9 @@ stream instead of fighting it for the port.
 ### Terminal (`Ctrl+6`)
 
 See [section 5](#5-terminal-and-quick-commands). The side panel holds the connected modem's
-**Macros** (Full status, Serving and neighbour cells, Radio configuration, SIM status, GNSS
-status) and **Restore defaults** for the quick commands.
+**Macros** (Full status, Serving and neighbour cells, Radio configuration, SIM status, and GNSS
+status or Data contexts, depending on the modem) and **Restore defaults** for the quick
+commands. Macros only read, so they also run in read-only mode.
 
 ### Commands (`Ctrl+7`)
 
