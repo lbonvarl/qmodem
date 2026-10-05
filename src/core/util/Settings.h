@@ -11,6 +11,7 @@ class Settings : public QObject
     Q_PROPERTY(bool redact READ redact WRITE setRedact NOTIFY changed)
     Q_PROPERTY(bool confirmWrites READ confirmWrites WRITE setConfirmWrites NOTIFY changed)
     Q_PROPERTY(bool exclusivePort READ exclusivePort WRITE setExclusivePort NOTIFY changed)
+    Q_PROPERTY(bool cmuxEnabled READ cmuxEnabled WRITE setCmuxEnabled NOTIFY changed)
     Q_PROPERTY(int pollFastMs READ pollFastMs WRITE setPollFastMs NOTIFY changed)
     Q_PROPERTY(int pollMediumMs READ pollMediumMs WRITE setPollMediumMs NOTIFY changed)
     Q_PROPERTY(int pollSlowMs READ pollSlowMs WRITE setPollSlowMs NOTIFY changed)
@@ -42,6 +43,8 @@ public:
     void setConfirmWrites(bool v);
     bool exclusivePort() const;
     void setExclusivePort(bool v);
+    bool cmuxEnabled() const;
+    void setCmuxEnabled(bool v);
     int pollFastMs() const;
     void setPollFastMs(int v);
     int pollMediumMs() const;

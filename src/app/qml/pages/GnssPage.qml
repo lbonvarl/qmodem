@@ -85,12 +85,15 @@ Page {
         RowLayout {
             spacing: 10
             Badge {
-                text: page.fix.hasFix ? page.fix.fixText + " FIX" : App.gnss.receiving ? qsTr("NO FIX") : qsTr("NO DATA")
-                tone: page.fix.hasFix ? Theme.green : App.gnss.receiving ? Theme.yellow : Theme.red
+                text: page.fix.hasFix ? page.fix.fixText + " FIX" : page.engine.on ? qsTr("ACQUIRING")
+                      : App.gnss.receiving ? qsTr("NO FIX") : page.engine.known ? qsTr("OFF") : qsTr("NO DATA")
+                tone: page.fix.hasFix ? Theme.green : page.engine.on || App.gnss.receiving ? Theme.yellow : Theme.red
                 solid: true
             }
             Label {
-                text: App.gnss.waitingForFix ? qsTr("waiting for first fix…") : App.gnss.ttffSeconds >= 0 ? qsTr("TTFF %1").arg(Fmt.duration(App.gnss.ttffSeconds)) : ""
+                text: page.engine.on && !page.fix.hasFix ? qsTr("receiver running; waiting for a position fix…")
+                      : App.gnss.waitingForFix && !page.engine.known ? qsTr("waiting for first fix…")
+                      : App.gnss.ttffSeconds >= 0 ? qsTr("TTFF %1").arg(Fmt.duration(App.gnss.ttffSeconds)) : ""
                 dim: true
             }
         }
@@ -108,7 +111,7 @@ Page {
         Field { label: qsTr("Accuracy (est.)"); value: page.fix.accuracyM !== undefined ? "±" + Fmt.num(page.fix.accuracyM, 1) : undefined; unit: "m" }
         Field { label: qsTr("Satellites"); value: App.modem.capabilities.gnssInBand && !App.gnss.sentences ? undefined : App.gnss.satellitesUsed + " used · " + App.gnss.satellitesInView + " in view" }
         Field { label: qsTr("UTC"); value: page.fix.utc }
-        Field { label: qsTr("Source"); value: App.gnss.sourceDetail + (App.gnss.receiving ? "" : qsTr(" (no data)")) }
+        Field { label: qsTr("Source"); value: App.gnss.sourceDetail + (App.gnss.receiving ? "" : page.engine.on ? qsTr(" (acquiring)") : qsTr(" (no data)")) }
         Field { label: qsTr("Sentences"); value: App.gnss.sentences }
         RowLayout {
             spacing: 6

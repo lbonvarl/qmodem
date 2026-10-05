@@ -1,3 +1,3 @@
 qt_add_executable(qmodem-sim main.cpp)
-target_link_libraries(qmodem-sim PRIVATE Qt6::Core util)
+target_link_libraries(qmodem-sim PRIVATE qmodemcore util)
 qt_add_resources(qmodem-sim "sim_data" PREFIX "/sim" FILES wp76.at)

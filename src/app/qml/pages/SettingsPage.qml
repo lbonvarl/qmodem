@@ -34,6 +34,12 @@ Page {
             checked: App.settings.exclusivePort
             onToggled: (on) => App.settings.exclusivePort = on
         }
+        QToggle {
+            text: qsTr("Nordic CMUX transport")
+            hint: qsTr("Automatically multiplex supported Nordic firmware. AT and GNSS share one channel; PPP has a separate serial port. Applies on reconnect.")
+            checked: App.settings.cmuxEnabled
+            onToggled: (on) => App.settings.cmuxEnabled = on
+        }
     }
 
     Card {

@@ -158,6 +158,7 @@ Page {
         title: qsTr("GNSS data")
         status: App.gnss.receiving ? 0 : 1
         detail: App.gnss.receiving ? qsTr("Receiving GNSS data from %1.").arg(App.gnss.sourceDetail)
+              : App.modem.gnssEngine.on ? qsTr("The GNSS receiver is running and waiting for a position fix. Give its antenna a clear view of the sky.")
               : App.modem.capabilities.gnssInBand ? qsTr("GNSS uses the main AT port with SLM or Serial Modem firmware. The other CDC port is a binary trace stream.")
               : qsTr("No NMEA yet (%1). Start the engine on the GNSS page.").arg(App.gnss.sourceDetail || qsTr("no source"))
         fixText: App.gnss.receiving ? "" : qsTr("Open GNSS")

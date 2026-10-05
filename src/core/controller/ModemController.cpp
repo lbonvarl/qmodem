@@ -92,6 +92,7 @@ ModemController::ModemController(Settings *settings, QObject *parent)
     connect(&m_slowTimer, &QTimer::timeout, this, [this] { pollGroup(QStringLiteral("slow")); });
 
     connect(m_engine, &AtEngine::portLost, this, &ModemController::onPortLost);
+    connect(m_engine, &AtEngine::transportChanged, this, &ModemController::transportChanged);
     connect(m_engine, &AtEngine::commandFinished, this, &ModemController::trackChannels);
     connect(m_engine, &AtEngine::nmeaSentence, this, &ModemController::nmeaSentence);
     connect(m_engine, &AtEngine::urc, this, [this](const QString &line) {
@@ -261,8 +262,19 @@ void ModemController::onPortLost(const QString &reason)
 
 void ModemController::initSession()
 {
+    m_cmuxAttempted = false;
     m_engine->send(QStringLiteral("AT"), AtRequest::Action, [this](const AtResult &r) {
         if (!r.ok()) {
+            const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride : m_settings ? m_settings->modemProfile() : QString();
+            const bool nordic = (m_driver && m_driver->name() == QLatin1String("nordic-nrf91"))
+                || ModemProfiles::byId(forced).driver == QLatin1String("nordic-nrf91");
+            if (r.status == AtResult::Status::Timeout && nordic && (!m_settings || m_settings->cmuxEnabled())) {
+                m_cmuxAttempted = true;
+                m_engine->attachCmux(1, 2, [this](bool ok, const QString &error) {
+                    logEvent(QStringLiteral("port"), ok ? tr("Recovered the modem's existing CMUX link") : error);
+                });
+                return;
+            }
             const QString hint = m_caps.value(QStringLiteral("firmwareHint")).toString();
             setState(QStringLiteral("unresponsive"), tr("No answer on %1 (%2)").arg(m_ports.at, r.finalLine())
                      + (hint.isEmpty() ? QString() : QStringLiteral(". ") + hint));
@@ -339,6 +351,19 @@ void ModemController::updateCapabilities()
     if (caps == m_caps) return;
     m_caps = caps;
     emit capabilitiesChanged();
+}
+
+void ModemController::maybeStartCmux()
+{
+    if (m_cmuxAttempted || !ready() || (m_settings && !m_settings->cmuxEnabled())) return;
+    const auto layout = m_s.radioConfig.value(QStringLiteral("cmux")).toMap();
+    if (layout.isEmpty()) return;
+    m_cmuxAttempted = true;
+    const int at = layout.value(QStringLiteral("atChannel")).toInt();
+    m_engine->startCmux(QStringLiteral("AT#XCMUX=%1").arg(at), at, layout.value(QStringLiteral("channels")).toInt(),
+                        [this](bool ok, const QString &error) {
+        logEvent(QStringLiteral("port"), ok ? tr("CMUX connected; AT and GNSS use their multiplexed channel") : error);
+    });
 }
 
 void ModemController::startPolling()
@@ -458,7 +483,7 @@ void ModemController::commit(const ModemState &b)
         if (!actBefore.isEmpty() && actBefore != actAfter) logEvent(QStringLiteral("network"), tr("Access technology: %1").arg(actAfter));
         const int cfunBefore = b.network.value(QStringLiteral("cfun"), -1).toInt();
         const int cfunAfter = s.network.value(QStringLiteral("cfun"), -1).toInt();
-        if (cfunBefore >= 0 && cfunBefore != cfunAfter) logEvent(QStringLiteral("radio"), tr("Functionality: %1").arg(T::cfunText(cfunAfter)));
+        if (cfunBefore >= 0 && cfunBefore != cfunAfter) logEvent(QStringLiteral("radio"), tr("Functionality: %1").arg(s.network.value(QStringLiteral("cfunText")).toString()));
         emit networkChanged();
     }
 
@@ -532,6 +557,7 @@ void ModemController::commit(const ModemState &b)
         emit gnssEngineChanged();
     }
     updateCapabilities(); // Firmware probes can change GNSS/diagnostic availability.
+    maybeStartCmux();
 }
 
 // ---------------------------------------------------------------- events
@@ -654,7 +680,13 @@ void ModemController::setFunctionality(int cfun)
 {
     if (cfun != 0 && cfun != 1 && cfun != 4) return;
     driverAction(QStringLiteral("cfun"), QStringLiteral("cfun"), { { QStringLiteral("value"), cfun } },
-                 { QStringLiteral("config"), QStringLiteral("network") }, 30000);
+                 { QStringLiteral("config"), QStringLiteral("network"), QStringLiteral("sim"), QStringLiteral("gnss") }, 30000);
+}
+
+void ModemController::initializeSim()
+{
+    driverAction(QStringLiteral("siminit"), QStringLiteral("simOn"), {},
+                 { QStringLiteral("sim"), QStringLiteral("config") }, 15000);
 }
 
 void ModemController::rebootModule()
@@ -1000,7 +1032,7 @@ void ModemController::ntpSync(const QString &server)
 void ModemController::setGnssEnabled(bool enabled)
 {
     driverAction(QStringLiteral("gnss"), enabled ? QStringLiteral("gnssOn") : QStringLiteral("gnssOff"), {},
-                 { QStringLiteral("gnss") }, 10000, [this, enabled](bool ok, const QList<AtResult> &results) {
+                 { QStringLiteral("gnss"), QStringLiteral("sim") }, 10000, [this, enabled](bool ok, const QList<AtResult> &results) {
         // A tolerated failure means "already running": no new session started.
         if (ok && enabled && !results.isEmpty() && results.last().ok()) emit gnssEngineStarted();
     });
@@ -1018,7 +1050,7 @@ void ModemController::setGnssConfig(const QString &key, const QString &value)
 
 void ModemController::gnssColdStart()
 {
-    driverAction(QStringLiteral("coldstart"), QStringLiteral("gnssColdStart"), {}, { QStringLiteral("gnss") }, 10000,
+    driverAction(QStringLiteral("coldstart"), QStringLiteral("gnssColdStart"), {}, { QStringLiteral("gnss"), QStringLiteral("sim") }, 10000,
                  [this](bool ok, const QList<AtResult> &results) {
         if (!ok) return;
         // The first command stops the session (may fail when none runs); the
@@ -1289,7 +1321,7 @@ void ModemController::shutdown()
     m_discoveryTimer.stop();
     if (!m_engine->isOpen()) return;
     for (const char *g : kGroups) m_engine->cancelTag(QStringLiteral("poll:") + QLatin1String(g));
-    if (m_openChannels.isEmpty()) return;
+    if (m_openChannels.isEmpty()) { m_engine->close(); return; }
     QEventLoop loop;
     auto remaining = std::make_shared<int>(int(m_openChannels.size()));
     const QList<int> channels = openChannels();
@@ -1300,4 +1332,5 @@ void ModemController::shutdown()
     }
     QTimer::singleShot(2500, &loop, &QEventLoop::quit);
     loop.exec();
+    m_engine->close();
 }

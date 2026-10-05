@@ -185,6 +185,8 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Functionality"); value: App.modem.network.cfunText }
+        Field { label: qsTr("Serial transport"); value: App.modem.transport.state === "cmux" ? qsTr("CMUX (AT channel %1)").arg(App.modem.transport.atChannel) : App.modem.transport.state }
+        Field { label: qsTr("Transport error"); value: App.modem.transport.error; visible: !!App.modem.transport.error }
         Label {
             visible: App.mmManagesModem
             text: qsTr("ModemManager manages this modem: use Enable/Disable so it keeps track of the radio state.")

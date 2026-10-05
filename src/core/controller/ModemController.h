@@ -43,6 +43,7 @@ class ModemController : public QObject
     Q_PROPERTY(QVariantMap packet READ packet NOTIFY packetChanged)
     Q_PROPERTY(QVariantMap health READ health NOTIFY healthChanged)
     Q_PROPERTY(QVariantMap gnssEngine READ gnssEngine NOTIFY gnssEngineChanged)
+    Q_PROPERTY(QVariantMap transport READ transport NOTIFY transportChanged)
     Q_PROPERTY(QVariantMap uicc READ uicc NOTIFY uiccChanged)
     Q_PROPERTY(QVariantList operators READ operators NOTIFY operatorsChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY operatorsChanged)
@@ -98,6 +99,7 @@ public:
     QVariantMap packet() const { return m_s.packet; }
     QVariantMap health() const { return m_s.health; }
     QVariantMap gnssEngine() const { return m_s.gnssEngine; }
+    QVariantMap transport() const { return m_engine->transport(); }
     QVariantMap uicc() const { return m_s.uicc; }
     QVariantList operators() const { return m_operators; }
     bool scanning() const { return m_scanning; }
@@ -114,6 +116,7 @@ public:
 
     // ---- actions (all respect read-only mode; QML confirms before calling)
     Q_INVOKABLE void setFunctionality(int cfun);
+    Q_INVOKABLE void initializeSim();
     Q_INVOKABLE void rebootModule();
     Q_INVOKABLE void setBands(const QString &gwMask, const QString &lteMask);
     Q_INVOKABLE void setLteBands(const QVariantList &bands);
@@ -169,6 +172,7 @@ signals:
     void packetChanged();
     void healthChanged();
     void gnssEngineChanged();
+    void transportChanged();
     void uiccChanged();
     void operatorsChanged();
     void diagnosticsChanged();
@@ -199,6 +203,8 @@ private:
     void commit(const ModemState &before);
     void decorateSignal();
     void updateCapabilities();
+    void maybeStartCmux();
+    bool m_cmuxAttempted = false;
 
     // Runs `commands` sequentially as one user action; stops on the first
     // error except for commands prefixed with '?'.

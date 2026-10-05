@@ -52,6 +52,44 @@ DriverStep gps(const QString &command)
         }
     } };
 }
+
+DriverStep functionality()
+{
+    auto step = Common3gpp::cfun();
+    step.apply = [apply = step.apply](const AtResult &r, ModemState &s) {
+        apply(r, s);
+        if (!r.ok()) return;
+        const int fun = s.network.value(QStringLiteral("cfun")).toInt();
+        const QString text = fun == 21 ? QStringLiteral("LTE enabled")
+            : fun == 31 ? QStringLiteral("GNSS enabled")
+            : fun == 41 ? QStringLiteral("SIM enabled") : QString();
+        if (!text.isEmpty()) s.network.insert(QStringLiteral("cfunText"), text);
+    };
+    return step;
+}
+
+void applySim(const QStringList &lines, ModemState &s)
+{
+    auto init = N::simStatus(lines);
+    if (init.isEmpty()) return;
+    if (!init.value(QStringLiteral("initialized")).toBool()) {
+        // Failed reads must not retain a previous card's identity or READY state.
+        s.sim.clear();
+        if (s.network.value(QStringLiteral("cfun"), -1).toInt() == 0
+            && init.value(QStringLiteral("cause")).toInt() == 0)
+            init.insert(QStringLiteral("text"), QStringLiteral("SIM powered off"));
+        s.sim.insert(QStringLiteral("state"), init.value(QStringLiteral("text")));
+        s.sim.insert(QStringLiteral("ready"), false);
+    }
+    s.sim.insert(QStringLiteral("init"), init);
+}
+
+DriverStep simState()
+{
+    return { QStringLiteral("AT%XSIM?"), [](const AtResult &r, ModemState &s) {
+        if (r.ok()) applySim(r.lines, s);
+    } };
+}
 }
 
 QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
@@ -92,6 +130,7 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
         return st;
     }
     if (group == QLatin1String("sim")) return {
+        functionality(), simState(),
         Common3gpp::cpin(), Common3gpp::clck(), Common3gpp::cimi(), Common3gpp::cnum(),
         { QStringLiteral("AT+CPINR"), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
         { QStringLiteral("AT%XICCID"), [](const AtResult &r, ModemState &s) {
@@ -102,7 +141,16 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
         } }
     };
     if (group == QLatin1String("config")) return {
-        Common3gpp::cfun(), mode,
+        functionality(), mode,
+        { QStringLiteral("AT#XCMUX?"), [](const AtResult &r, ModemState &s) {
+            if (!r.ok()) return;
+            const auto f = AtParse::firstFields(r.lines, QStringLiteral("#XCMUX"));
+            if (f.size() != 2) return;
+            bool ok1 = false, ok2 = false;
+            const int at = f[0].toInt(&ok1), count = f[1].toInt(&ok2);
+            if (ok1 && ok2 && at >= 1 && at <= count && count <= 63)
+                s.radioConfig.insert(QStringLiteral("cmux"), QVariantMap{{"atChannel", at}, {"channels", count}});
+        } },
         { QStringLiteral("AT%XBANDLOCK?"), [supported](const AtResult &r, ModemState &s) {
             if (r.ok()) s.radioConfig.insert(QStringLiteral("band"), N::bandLock(r.lines, supported));
         } }, psm, edrx,
@@ -180,13 +228,13 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             bool ok;
             const int v = AtParse::firstFields(r.lines, QStringLiteral("%XVBAT")).value(0).toInt(&ok);
             if (ok) s.health.insert(QStringLiteral("millivolts"), v);
-        } }, Common3gpp::cclk(), Common3gpp::cpin(), Common3gpp::cfun(), psm, edrx,
+        } }, Common3gpp::cclk(), functionality(), simState(), Common3gpp::cpin(), psm, edrx,
         gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")),
         { QStringLiteral("AT+CEDRXRDP"), [](const AtResult &r, ModemState &s) {
             if (r.ok()) s.network.insert(QStringLiteral("edrxDynamic"), r.lines.join(u'\n'));
         } }
     };
-    if (group == QLatin1String("gnss")) return { gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")), mode };
+    if (group == QLatin1String("gnss")) return { gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")), functionality(), mode };
     return {};
 }
 
@@ -216,6 +264,9 @@ QVariantMap NordicNrf91Driver::capabilities(const ModemState &s) const
             QVariantMap{ { "value", "prefer-3" }, { "label", "Network priority, prefer LTE-M" } },
             QVariantMap{ { "value", "prefer-4" }, { "label", "Network priority, prefer NB-IoT" } } } },
         { QStringLiteral("operatorScan"), true }, { QStringLiteral("euicc"), true },
+        { QStringLiteral("cmux"), s.radioConfig.contains(QStringLiteral("cmux")) },
+        { QStringLiteral("simActivation"), s.radioConfig.value(QStringLiteral("lteM")).toBool()
+            || s.radioConfig.value(QStringLiteral("nbIot")).toBool() },
         { QStringLiteral("gnss"), gnss ? QStringLiteral("nordic-slm") : QString() },
         { QStringLiteral("gnssColdStart"), commands.contains(s.gnssEngine.value(QStringLiteral("command")).toString() + QStringLiteral("DEL")) },
         { QStringLiteral("serialDialect"), s.identity.contains(QStringLiteral("serialModemVersion")) ? QStringLiteral("sm")
@@ -240,6 +291,8 @@ QString NordicNrf91Driver::actionRecoveryCommand(const QString &action, const Mo
 
 QStringList NordicNrf91Driver::actionCommands(const QString &action, const QVariantMap &a, const ModemState &s) const
 {
+    if (action == QLatin1String("simOn")) return capabilities(s).value(QStringLiteral("simActivation")).toBool()
+        ? QStringList{ QStringLiteral("AT+CFUN=41") } : QStringList();
     if (action == QLatin1String("reboot")) {
         const QString c = capabilities(s).value(QStringLiteral("rebootCommand")).toString();
         return c.isEmpty() ? QStringList() : QStringList{ c };
@@ -292,9 +345,11 @@ QStringList NordicNrf91Driver::actionCommands(const QString &action, const QVari
         commands << QStringLiteral("AT+CFUN=31");
         if (action == QLatin1String("gnssColdStart")) {
             if (!capabilities(s).value(QStringLiteral("gnssColdStart")).toBool()) return {};
-            if (s.gnssEngine.value(QStringLiteral("on")).toBool()) commands << gnssCommand + QStringLiteral("=0");
+            if (s.gnssEngine.value(QStringLiteral("sessionActive"), s.gnssEngine.value(QStringLiteral("on"))).toBool())
+                commands << gnssCommand + QStringLiteral("=0");
             commands << gnssCommand + QStringLiteral("DEL=383");
-        } else if (s.gnssEngine.value(QStringLiteral("on")).toBool()) return { QStringLiteral("AT+CFUN=31") };
+        } else if (s.gnssEngine.value(QStringLiteral("sessionActive"), s.gnssEngine.value(QStringLiteral("on"))).toBool())
+            return commands; // CFUN resumes a session retained while the GNSS service was disabled.
         commands << gnssCommand + QStringLiteral("=1,0,1");
         return commands;
     }
@@ -305,6 +360,7 @@ void NordicNrf91Driver::applyUrc(const QString &line, ModemState &s) const
 {
     const auto prefix = AtParse::prefixOf(line);
     if (prefix == QLatin1String("%NCELLMEAS")) applyCells({ line }, s);
+    else if (prefix == QLatin1String("%XSIM")) applySim({ line }, s);
     else if (prefix == QLatin1String("#XGPS") || prefix == QLatin1String("#XGNSS")) s.gnssEngine.insert(N::gpsStatus({ line }));
     else if (prefix == QLatin1String("+CSCON")) {
         const auto f = AtParse::fields(line);

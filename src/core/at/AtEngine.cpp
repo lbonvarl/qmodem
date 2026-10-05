@@ -3,7 +3,10 @@
 #include "at/AtParse.h"
 #include "at/ErrorCodes.h"
 #include "serial/SerialPort.h"
+#include "serial/Cmux.h"
+#include <QEventLoop>
 #include <QRegularExpression>
+#include <utility>
 
 QString AtResult::statusText() const
 {
@@ -38,6 +41,7 @@ QString AtResult::finalLine() const
 AtEngine::AtEngine(QObject *parent)
     : QObject(parent)
     , m_port(new SerialPort(this))
+    , m_cmux(new Cmux(this))
 {
     m_timeout.setSingleShot(true);
     connect(&m_timeout, &QTimer::timeout, this, &AtEngine::onTimeout);
@@ -48,8 +52,46 @@ AtEngine::AtEngine(QObject *parent)
     m_receiveHold.setInterval(150);
     connect(&m_receiveHold, &QTimer::timeout, this, [this] { setActivity(m_current ? Sending : Idle); });
 
-    connect(m_port, &SerialPort::dataReceived, this, &AtEngine::onData);
+    connect(m_port, &SerialPort::dataReceived, this, [this](const QByteArray &bytes) {
+        if (m_cmux->state() == Cmux::Idle) onData(bytes); else m_cmux->receive(bytes);
+    });
+    connect(m_cmux, &Cmux::atData, this, &AtEngine::onData);
+    connect(m_cmux, &Cmux::changed, this, &AtEngine::transportChanged);
+    connect(m_cmux, &Cmux::connected, this, [this] {
+        m_needResync = false;
+        send(QStringLiteral("AT"), AtRequest::Action, [this](const AtResult &r) {
+            m_cmuxRecover = false;
+            m_cmuxStarting = false;
+            const auto done = std::move(m_cmuxDone);
+            emit transportChanged();
+            if (done) done(r.ok(), r.ok() ? QString() : QStringLiteral("No AT response on the CMUX channel"));
+            if (!r.ok()) { close(); emit portLost(QStringLiteral("CMUX AT verification failed")); }
+        }, 3000, QStringLiteral("internal:cmux"));
+        m_gap.start(0);
+    });
+    connect(m_cmux, &Cmux::failed, this, [this](const QString &reason) {
+        // Do not close/reenter the frame decoder from its receive callback.
+        QTimer::singleShot(0, this, [this, reason] {
+            if (m_closing) return;
+            if (m_cmuxRecover && m_port->isOpen()) {
+                // Zephyr ignores SABM on an already connected control channel.
+                // CLD resets that retained link; enable CMUX again on plain AT.
+                m_cmuxRecover = false;
+                const auto done = std::move(m_cmuxDone);
+                m_closing = true; stopCmux(); m_closing = false;
+                m_cmuxStarting = false; m_needResync = false;
+                startCmux(QStringLiteral("AT#XCMUX=%1").arg(m_cmuxAt), m_cmuxAt, m_cmuxChannels, done);
+                return;
+            }
+            m_transportError = reason;
+            close(); emit portLost(reason);
+        });
+    });
     connect(m_port, &SerialPort::lost, this, [this](const QString &reason) {
+        m_cmux->reset();
+        m_cmuxStarting = false;
+        const auto done = std::move(m_cmuxDone);
+        if (done) done(false, reason);
         failAll(AtResult::Status::PortClosed);
         emit openChanged();
         emit portLost(reason);
@@ -61,10 +103,13 @@ AtEngine::~AtEngine()
     // Callbacks may reference objects already being destroyed; drop them.
     m_queue.clear();
     m_current.reset();
+    close();
 }
 
 bool AtEngine::open(const QString &path, bool exclusive, QString *error)
 {
+    close();
+    m_transportError.clear();
     failAll(AtResult::Status::Aborted);
     m_buffer.clear();
     const bool ok = m_port->open(path, exclusive, error);
@@ -75,9 +120,68 @@ bool AtEngine::open(const QString &path, bool exclusive, QString *error)
 
 void AtEngine::close()
 {
+    if (m_closing) return;
+    m_closing = true;
     failAll(AtResult::Status::PortClosed);
+    stopCmux();
+    m_cmuxRecover = false;
+    m_cmuxStarting = false;
+    const auto done = std::move(m_cmuxDone);
+    if (done) done(false, m_transportError.isEmpty() ? QStringLiteral("CMUX connection closed") : m_transportError);
     m_port->close();
+    m_closing = false;
     emit openChanged();
+}
+
+void AtEngine::stopCmux()
+{
+    if (m_port->isOpen() && m_cmux->state() != Cmux::Idle) {
+        // Nordic sends the CLD response immediately, then returns to its UART
+        // after the 330 ms CMUX timer. Keep ownership until that transition.
+        QEventLoop loop;
+        m_cmux->stop();
+        QTimer::singleShot(450, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    m_cmux->reset();
+    m_buffer.clear();
+}
+
+QVariantMap AtEngine::transport() const
+{
+    auto info = m_cmux->status();
+    if (m_cmuxStarting) info.insert(QStringLiteral("state"), QStringLiteral("connecting"));
+    if (!m_transportError.isEmpty()) info.insert(QStringLiteral("error"), m_transportError);
+    return info;
+}
+
+void AtEngine::startCmux(const QString &command, int atDlci, int channels,
+                         std::function<void(bool, const QString &)> done)
+{
+    if (m_cmuxStarting || m_cmux->state() != Cmux::Idle) { if (done) done(false, QStringLiteral("CMUX already active")); return; }
+    m_cmuxStarting = true; emit transportChanged();
+    send(command, AtRequest::Action, [this, atDlci, channels, done](const AtResult &r) {
+        if (!r.ok()) {
+            m_cmuxStarting = false;
+            m_transportError = QStringLiteral("The modem rejected CMUX: ") + r.finalLine();
+            emit transportChanged();
+            if (done) done(false, m_transportError);
+            return;
+        }
+        beginCmux(atDlci, channels, done, false);
+    }, 3000, QStringLiteral("internal:cmux"));
+}
+
+void AtEngine::attachCmux(int atDlci, int channels, std::function<void(bool, const QString &)> done)
+{
+    beginCmux(atDlci, channels, std::move(done), true);
+}
+
+void AtEngine::beginCmux(int atDlci, int channels, std::function<void(bool, const QString &)> done, bool recover)
+{
+    m_cmuxRecover = recover; m_cmuxAt = atDlci; m_cmuxChannels = channels;
+    m_cmuxStarting = true; m_cmuxDone = std::move(done); m_buffer.clear();
+    m_cmux->start(atDlci, channels, [this](const QByteArray &bytes) { return m_port->write(bytes); });
 }
 
 bool AtEngine::isOpen() const
@@ -100,9 +204,19 @@ quint64 AtEngine::send(AtRequest request)
     p.result.command = p.request.sensitive ? maskSecrets(p.request.command) : p.request.command;
     p.result.tag = p.request.tag;
 
-    if (!m_port->isOpen()) {
+    if (!m_port->isOpen() || m_closing) {
         p.result.status = AtResult::Status::PortClosed;
         if (p.request.callback) p.request.callback(p.result);
+        return p.id;
+    }
+    const QString cmd = p.request.command.toUpper();
+    if (p.request.tag != QLatin1String("internal:cmux") &&
+        (cmd == QLatin1String("AT#XCMUX") || cmd.startsWith(QLatin1String("AT#XCMUX="))
+         || cmd == QLatin1String("AT#XCMUXCLD") || cmd.startsWith(QLatin1String("AT+CMUX=")))) {
+        p.result.status = AtResult::Status::Error;
+        p.result.errorText = QStringLiteral("Use qmodem's CMUX transport setting or --cmux instead of changing the link in the terminal");
+        if (p.request.callback) p.request.callback(p.result);
+        emit commandFinished(p.result);
         return p.id;
     }
 
@@ -229,6 +343,12 @@ void AtEngine::onData(const QByteArray &data)
         if (line.trimmed().isEmpty()) continue;
         emit lineReceived(line);
         handleLine(line);
+        // The enable command can switch transport in the middle of one read.
+        if (m_cmux->state() != Cmux::Idle && m_cmux->state() != Cmux::Connected) {
+            const QByteArray rest = std::exchange(m_buffer, {});
+            if (!rest.isEmpty()) m_cmux->receive(rest);
+            break;
+        }
     }
     // Guard against a runaway line without terminator.
     if (m_buffer.size() > 64 * 1024) m_buffer.clear();
@@ -326,7 +446,8 @@ void AtEngine::handleLine(const QString &line)
 
 void AtEngine::startNext()
 {
-    if (m_current || !m_port->isOpen()) return;
+    if (m_current || !m_port->isOpen() || m_closing
+        || (m_cmux->state() != Cmux::Idle && m_cmux->state() != Cmux::Connected)) return;
 
     if (m_needResync) {
         m_needResync = false;
@@ -349,7 +470,8 @@ void AtEngine::startNext()
     // Legacy Nordic SLM requires CRLF; V.250 modems also accept CRLF.
     const QByteArray bytes = m_current->request.command.toUtf8() + "\r\n";
     m_elapsed.start();
-    if (!m_port->write(bytes, &err)) {
+    const bool written = m_cmux->state() == Cmux::Connected ? m_cmux->writeAt(bytes) : m_port->write(bytes, &err);
+    if (!written) {
         m_current->result.errorText = err;
         finish(AtResult::Status::PortClosed);
         return;
@@ -366,7 +488,7 @@ void AtEngine::finish(AtResult::Status status)
     std::unique_ptr<Pending> done = std::move(m_current);
     done->result.status = status;
     done->result.elapsedMs = m_elapsed.isValid() ? m_elapsed.elapsed() : 0;
-    if (status == AtResult::Status::Timeout) m_needResync = true;
+    if (status == AtResult::Status::Timeout) m_needResync = !done->resync;
     if (!m_receiveHold.isActive()) setActivity(Idle);
 
     if (!done->resync) {
@@ -380,6 +502,8 @@ void AtEngine::finish(AtResult::Status status)
 void AtEngine::onTimeout()
 {
     if (!m_current) return;
+    // A flow-controlled command that timed out must never execute later.
+    m_cmux->discardAt();
     if (m_current->awaitingUrc) {
         // Results arrived only partially; report what we have as a timeout.
         finish(AtResult::Status::Timeout);

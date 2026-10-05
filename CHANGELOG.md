@@ -2,6 +2,54 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+## [1.3.1] — 2026-10-05
+
+### Fixed
+- Nordic eUICC reading now opens a logical channel with `AT+CSIM` MANAGE CHANNEL.
+  The Thingy:91 X Serial Modem interface returns `ERROR` for `AT+CCHO`, even though
+  the same card's ISD-R and EID are accessible through `AT+CSIM`.
+
+### Added
+- Supply a Serial Modem 1.0.1 patch and configuration to forward genuine NMEA
+  sentences, including satellite messages, through the existing AT/CMUX channel.
+  The upstream GNSS build only exposed position notifications after a fix.
+- Forward genuine pre-fix NMEA and satellite data over CMUX while AT commands remain
+  active. qmodem routes the firmware's NMEA output on the existing channel.
+
+### Verified
+- The Nordic eUICC fix reads the EID and two profiles from the same card through the
+  Thingy:91 X Serial Modem interface.
+- The NMEA firmware patch delivered 80 checksum-valid sentences in a 16-second
+  hardware capture while AT commands remained active.
+
+## [1.3.0] — 2026-10-04
+
+### Added
+- Native Nordic CMUX host transport: automatic firmware probing and channel setup,
+  127-byte AT/GNSS framing, control and flow-control handling, retries, CRC checks,
+  crash recovery, and return to plain AT on shutdown/reconnect.
+- Separate PPP virtual serial port on CMUX data channel, exposed on the Data page;
+  live transport status, a settings opt-out, and `qmodemctl --cmux`.
+
+### Fixed
+- Nordic cold boot now reports the SIM as powered off, offers SIM activation without
+  LTE attachment, follows UICC initialization notifications and refreshes SIM identity
+  after radio changes. Failed initialization clears stale card data.
+- GNSS reports ACQUIRING while the receiver runs without a position fix, including
+  Nordic firmware that sends PVT only after acquisition. Nordic functionality labels
+  now describe GNSS and SIM activation modes. Suspended Nordic GNSS sessions are
+  reported as off and resumed without issuing a duplicate start command.
+
+### Tests
+- Nordic cold boot, read-only SIM activation, GNSS acquisition without PVT, UICC
+  activation without LTE attachment, GNSS resume/cold start after disabling the service,
+  and SIM refresh after power-off/full functionality.
+- CMUX wire vectors, fragmentation, corrupted frames, binary PPP routing, flow control,
+  opening retries, rejected channels, retained-link recovery and graceful shutdown.
+  Nordic Serial Modem simulator sessions now exercise automatic CMUX transport.
+
 ## [1.2.0] — 2026-10-04
 
 ### Added

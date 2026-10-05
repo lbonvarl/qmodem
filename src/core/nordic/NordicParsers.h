@@ -9,6 +9,7 @@ QVariantMap monitor(const QStringList &lines);
 QVariantMap cesq(const QStringList &lines);
 QVariantMap cells(const QStringList &lines);
 QVariantMap systemMode(const QStringList &lines);
+QVariantMap simStatus(const QStringList &lines);
 QVariantMap bandLock(const QStringList &lines, const QVariantList &supported);
 QString bandMask(const QVariantList &bands); // binary, B1 is the rightmost bit, up to B88
 QVariantList bandsFromMask(const QString &mask);

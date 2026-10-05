@@ -47,6 +47,20 @@ Page {
     }
 
     Card {
+        title: qsTr("CMUX data port")
+        visible: App.modem.transport.state === "cmux" && !!App.modem.transport.pppPort
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Field { label: qsTr("AT / GNSS channel"); value: App.modem.transport.atChannel }
+        Field { label: qsTr("PPP channel"); value: App.modem.transport.pppChannel || undefined }
+        Field { label: qsTr("PPP serial port"); value: App.modem.transport.pppPort || undefined }
+        Label {
+            text: qsTr("A PPP client can use this serial port while qmodem continues AT and GNSS communication. Enable PPP on the modem with #XPPP and configure a working cellular context first. This port exists while qmodem is connected.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+    }
+
+    Card {
         title: qsTr("Nordic module data")
         visible: !page.hostData
         Layout.fillWidth: true

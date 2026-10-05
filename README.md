@@ -63,7 +63,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.2.0-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.3.1-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -106,6 +106,7 @@ qmodemctl status                      # identity, registration, signal, serving 
 qmodemctl at 'AT+QENG="servingcell"'
 qmodemctl eid                         # eUICC EID and profiles
 qmodemctl profiles                    # known modem profiles
+qmodemctl --cmux status               # Nordic AT/GNSS through CMUX
 qmodemctl connect "My profile"        # through NetworkManager
 qmodem-sim --model wp76               # simulated EC25 (default) or WP7607 on two PTYs
 qmodem-sim --model nrf9151-sm          # Nordic Serial Modem on the AT PTY
@@ -116,9 +117,13 @@ qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 
 Supported: Quectel EC25, Sierra Wireless WP76xx and Nordic nRF9151. Nordic USB discovery
 and native read-only telemetry were checked on a connected Thingy:91 X. It now runs
-modem firmware 2.0.4 and Serial Modem 1.0.1 with GNSS/CMUX/PPP enabled; AT commands and
-GNSS start/status/stop were checked through CMUX. No position fix was acquired in the
-brief test. Radio writes and network application features have simulator coverage;
-PPP connectivity remains unverified (see [Nordic guide](docs/NORDIC.md)).
+modem firmware 2.0.4 and Serial Modem 1.0.1 with GNSS/CMUX/PPP enabled. Since 1.3.0,
+qmodem automatically opens CMUX for supported Nordic firmware and exposes a separate
+PPP serial port on the Data page. AT commands, SIM status and GNSS start/status/stop
+were checked through the native transport. The patched Serial Modem application
+also streams real NMEA and satellite data over CMUX; 80 sentences passed checksum
+checks in a 16-second hardware measurement. No position fix was acquired in that
+test. Radio writes and network application features have simulator coverage;
+cellular PPP connectivity remains unverified (see [Nordic guide](docs/NORDIC.md)).
 Other modems get generic 3GPP support through a profile. SMS/USSD screens and eSIM profile management (left to lpac) are
 not included; the commands are in the library and work from the terminal.

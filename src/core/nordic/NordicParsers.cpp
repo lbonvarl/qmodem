@@ -55,6 +55,26 @@ void location(QVariantMap &m, const QString &ci, const QString &plmn, const QStr
 }
 }
 
+QVariantMap simStatus(const QStringList &lines)
+{
+    const auto f = AtParse::firstFields(lines, QStringLiteral("%XSIM"));
+    if (f.isEmpty() || f.size() > 2) return {};
+    bool stateOk = false, causeOk = true;
+    const int state = f[0].toInt(&stateOk);
+    const int cause = f.size() == 2 ? f[1].toInt(&causeOk) : 0;
+    if (!stateOk || !causeOk || state < 0 || state > 1 || cause < 0 || cause > 12) return {};
+    static const QStringList causes = {
+        QString(), QStringLiteral("SIM PIN"), QStringLiteral("SIM PIN2"),
+        QStringLiteral("SIM PUK"), QStringLiteral("SIM PUK2"),
+        QStringLiteral("SIM PUK blocked"), QStringLiteral("SIM PUK2 blocked"),
+        QStringLiteral("Personalization blocked"), QStringLiteral("IMEI lock blocked"),
+        QStringLiteral("SIM card failure"), QStringLiteral("SIM card changed"),
+        QStringLiteral("SIM profile changed"), QStringLiteral("GNSS enabled; SIM not initialized")
+    };
+    return { { QStringLiteral("initialized"), state == 1 }, { QStringLiteral("cause"), cause },
+        { QStringLiteral("text"), cause ? causes[cause] : state ? QStringLiteral("Initialized") : QStringLiteral("Not initialized") } };
+}
+
 QVariantMap monitor(const QStringList &lines)
 {
     const auto f = AtParse::firstFields(lines, QStringLiteral("%XMONITOR"));
@@ -201,7 +221,8 @@ QVariantMap gpsStatus(const QStringList &lines)
         bool ok1, ok2;
         const int service = f[0].toInt(&ok1), status = f[1].toInt(&ok2);
         if (!ok1 || !ok2 || service < 0 || service > 1 || status < 0 || status > 4) continue;
-        return { { QStringLiteral("known"), true }, { QStringLiteral("on"), status != 0 },
+        return { { QStringLiteral("known"), true }, { QStringLiteral("on"), service == 1 && status != 0 },
+                 { QStringLiteral("sessionActive"), status != 0 },
                  { QStringLiteral("service"), service }, { QStringLiteral("status"), status } };
     }
     return {};

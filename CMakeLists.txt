@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 1.2.0
+    VERSION 1.3.1
     DESCRIPTION "Cellular modem workbench for Linux"
     LANGUAGES CXX)
 
@@ -36,4 +36,5 @@ install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev
 install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/NORDIC.md docs/AT-COMMANDS.md docs/DESIGN.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
-install(FILES tools/nordic/qmodem.conf DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)
+install(FILES tools/nordic/qmodem.conf tools/nordic/serial-modem-1.0.1-nmea.patch
+        DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)

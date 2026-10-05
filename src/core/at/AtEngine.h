@@ -5,12 +5,14 @@
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 
 #include <deque>
 #include <functional>
 #include <memory>
 
 class SerialPort;
+class Cmux;
 
 struct AtResult
 {
@@ -72,6 +74,12 @@ public:
     void close();
     bool isOpen() const;
     QString portPath() const;
+    // Negotiates CMUX after the modem's plain-AT enable command. attachCmux
+    // recovers a link left multiplexed after a host process exited unexpectedly.
+    void startCmux(const QString &command, int atDlci, int channels,
+                   std::function<void(bool, const QString &)> done = {});
+    void attachCmux(int atDlci, int channels, std::function<void(bool, const QString &)> done = {});
+    QVariantMap transport() const;
 
     // Enqueue a command. Returns an id usable with cancel().
     quint64 send(AtRequest request);
@@ -100,6 +108,7 @@ signals:
     void lineReceived(const QString &line);
     void commandFinished(const AtResult &result);
     void portLost(const QString &reason);
+    void transportChanged();
 
 private:
     struct Pending
@@ -119,8 +128,16 @@ private:
     void onTimeout();
     void failAll(AtResult::Status status);
     void setActivity(int activity);
+    void beginCmux(int atDlci, int channels, std::function<void(bool, const QString &)> done, bool recover);
+    void stopCmux();
 
     SerialPort *m_port = nullptr;
+    Cmux *m_cmux = nullptr;
+    bool m_closing = false, m_cmuxStarting = false;
+    bool m_cmuxRecover = false;
+    int m_cmuxAt = 1, m_cmuxChannels = 2;
+    QString m_transportError;
+    std::function<void(bool, const QString &)> m_cmuxDone;
     QByteArray m_buffer;
     std::deque<Pending> m_queue;
     std::unique_ptr<Pending> m_current;

@@ -1,0 +1,145 @@
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -302,13 +302,21 @@
+ 
+ if SM_GNSS
+ 
++config SM_GNSS_OUTPUT_NMEA_HOST
++	bool "Forward GNSS NMEA sentences on the AT host channel"
++	help
++	  Enable NMEA generation and forward the unmodified sentences through
++	  the host's AT transport, including the selected CMUX AT channel.
++	  A bounded queue moves output out of the GNSS interrupt handler.
++
+ config SM_GNSS_OUTPUT_NMEA_SATELLITES
+ 	bool "Output NMEA satellite messages (GSV, GSA)"
+-	default y if SM_LOG_LEVEL_DBG
+-	depends on SM_LOG_LEVEL_DBG
++	default y if SM_LOG_LEVEL_DBG || SM_GNSS_OUTPUT_NMEA_HOST
++	depends on SM_LOG_LEVEL_DBG || SM_GNSS_OUTPUT_NMEA_HOST
+ 	help
+ 	  If enabled, NMEA messages that pertain to the satellites will be output
+-	  along with the other NMEA messages. Those are output in debug logs.
++	  along with the other NMEA messages, in debug logs or on the AT host
++	  channel when SM_GNSS_OUTPUT_NMEA_HOST is enabled.
+ 
+ config SM_PGPS_INJECT_FIX_DATA
+ 	bool "Inject the data obtained when acquiring a fix"
+--- a/app/src/sm_at_gnss.c
++++ b/app/src/sm_at_gnss.c
+@@ -66,6 +66,28 @@
+ 
+ static struct k_work gnss_fix_send_work;
+ 
++#if defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
++static struct k_work gnss_nmea_send_work;
++K_MSGQ_DEFINE(gnss_nmea_queue, sizeof(struct nrf_modem_gnss_nmea_data_frame), 24, 4);
++
++static void gnss_nmea_sender(struct k_work *work)
++{
++	struct nrf_modem_gnss_nmea_data_frame nmea;
++
++	while (!k_msgq_get(&gnss_nmea_queue, &nmea, K_NO_WAIT)) {
++		size_t len = strnlen(nmea.nmea_str, sizeof(nmea.nmea_str));
++
++		while (len && (nmea.nmea_str[len - 1] == '\r' ||
++			       nmea.nmea_str[len - 1] == '\n')) {
++			--len;
++		}
++		if (len && nmea.nmea_str[0] == '$') {
++			urc_send("\r\n%.*s\r\n", (int)len, nmea.nmea_str);
++		}
++	}
++}
++#endif
++
+ static int64_t gnss_ttff_start;
+ 
+ static bool gnss_running;
+@@ -239,7 +261,7 @@
+ 
+ #endif /* CONFIG_SM_NRF_CLOUD */
+ 
+-#if defined(CONFIG_SM_LOG_LEVEL_DBG)
++#if defined(CONFIG_SM_LOG_LEVEL_DBG) || defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
+ 	uint16_t nmea_mask = NRF_MODEM_GNSS_NMEA_GGA_MASK
+ 			     | NRF_MODEM_GNSS_NMEA_GLL_MASK
+ 			     | NRF_MODEM_GNSS_NMEA_RMC_MASK;
+@@ -257,7 +279,7 @@
+ 		LOG_ERR("Failed to set NMEA mask. (%d)", ret);
+ 		return ret;
+ 	}
+-#endif /* CONFIG_SM_LOG_LEVEL_DBG */
++#endif /* CONFIG_SM_LOG_LEVEL_DBG || CONFIG_SM_GNSS_OUTPUT_NMEA_HOST */
+ 
+ 	ret = nrf_modem_gnss_start();
+ 	if (ret) {
+@@ -408,27 +430,29 @@
+ 
+ #endif /* CONFIG_SM_NRF_CLOUD */
+ 
++#if defined(CONFIG_SM_LOG_LEVEL_DBG) || defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
++static void on_gnss_evt_nmea(void)
++{
++	struct nrf_modem_gnss_nmea_data_frame nmea;
++	int err = nrf_modem_gnss_read(&nmea, sizeof(nmea), NRF_MODEM_GNSS_DATA_NMEA);
++	if (err) {
++		LOG_ERR("Failed to read GNSS NMEA data. (%d)", err);
++		return;
++	}
++
++#if defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
++	/* Capture every sentence before the next event overwrites modem data.
++	 * Only the worker may use the blocking host transmit API.
++	 */
++	if (!k_msgq_put(&gnss_nmea_queue, &nmea, K_NO_WAIT)) {
++		k_work_submit_to_queue(&sm_work_q, &gnss_nmea_send_work);
++	}
++#endif
++	LOG_DBG("%.*s", (int)strnlen(nmea.nmea_str, sizeof(nmea.nmea_str)), nmea.nmea_str);
++}
++#endif
++
+ #if defined(CONFIG_SM_LOG_LEVEL_DBG)
+-static void on_gnss_evt_nmea(void)
+-{
+-	int err;
+-	size_t len;
+-	char *nmea_str;
+-	struct nrf_modem_gnss_nmea_data_frame nmea;
+-
+-	err = nrf_modem_gnss_read(&nmea, sizeof(nmea), NRF_MODEM_GNSS_DATA_NMEA);
+-	if (err) {
+-		LOG_ERR("Failed to read GNSS NMEA data. (%d)", err);
+-	}
+-	nmea_str = nmea.nmea_str;
+-	len = strlen(nmea_str);
+-
+-	assert(len >= 2);
+-	len -= 2;
+-	assert(!strcmp(nmea_str + len, "\r\n"));
+-	LOG_DBG("%.*s", len, nmea_str);
+-}
+-
+ static void on_gnss_evt_pvt(void)
+ {
+ 	struct nrf_modem_gnss_pvt_data_frame pvt;
+@@ -594,6 +618,8 @@
+ 	case NRF_MODEM_GNSS_EVT_PVT:
+ 		on_gnss_evt_pvt();
+ 		break;
++#endif
++#if defined(CONFIG_SM_LOG_LEVEL_DBG) || defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
+ 	case NRF_MODEM_GNSS_EVT_NMEA:
+ 		on_gnss_evt_nmea();
+ 		break;
+@@ -805,6 +831,9 @@
+ static int sm_at_gnss_init(void)
+ {
+ 	k_work_init(&gnss_status_notify_work, gnss_status_notifier);
++#if defined(CONFIG_SM_GNSS_OUTPUT_NMEA_HOST)
++	k_work_init(&gnss_nmea_send_work, gnss_nmea_sender);
++#endif
+ 
+ #if defined(CONFIG_SM_NRF_CLOUD)
+ #if defined(CONFIG_NRF_CLOUD_AGNSS)

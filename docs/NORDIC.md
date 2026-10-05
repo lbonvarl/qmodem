@@ -18,8 +18,11 @@ were unavailable. The original application's exact name was not established.
 The connected board was subsequently flashed over USB with Nordic modem firmware
 **2.0.4** and **Serial Modem 1.0.1**, built against **nRF Connect SDK 3.2.4** for
 `thingy91x/nrf9151/ns`. The application enables GNSS, CMUX, PPP and SMS, uses the
-board's onboard GNSS antenna configuration, and accepts CRLF. `AT#XSMVER` reports
-`"v1.0.1","3.2.4","qmodem-cmux-gnss"`. The nRF5340 USB bridge was preserved.
+board's onboard GNSS antenna configuration, and accepts CRLF. The NMEA application
+update flashed on 2026-10-05 additionally forwards real NMEA sentences through the
+AT channel. `AT#XSMVER` reports
+`"v1.0.1-dirty","3.2.4","qmodem-cmux-gnss-nmea"`; the `dirty` suffix identifies
+the patched Nordic source. The nRF5340 USB bridge was preserved.
 
 | Application firmware | qmodem support |
 |---|---|
@@ -64,11 +67,19 @@ qmodem's GNSS controller.
 
 Use the [Serial Modem v1.0.1 source](https://github.com/nrfconnect/ncs-serial-modem/tree/v1.0.1)
 and its west manifest, which pins NCS v3.2.4. Install the matching Nordic toolchain
-and fetch the manifest dependencies. Copy [qmodem.conf](../tools/nordic/qmodem.conf)
-into the Serial Modem `app` directory, then build from that west workspace:
+and fetch the manifest dependencies. Apply
+[serial-modem-1.0.1-nmea.patch](../tools/nordic/serial-modem-1.0.1-nmea.patch)
+from the Serial Modem repository root, then copy
+[qmodem.conf](../tools/nordic/qmodem.conf) into its `app` directory and build from
+the west workspace:
+
+```sh
+patch -p1 < /path/to/qmodem/tools/nordic/serial-modem-1.0.1-nmea.patch
+```
 
 Installed packages also provide the configuration at
-`/usr/share/doc/qmodem/firmware/nordic/qmodem.conf`.
+`/usr/share/doc/qmodem/firmware/nordic/`. The 1.3.1 package includes the configuration
+and patch for forwarding NMEA through the existing AT/CMUX channel.
 
 ```sh
 west build --sysbuild -b thingy91x/nrf9151/ns -d build-gnss-cmux \
@@ -80,7 +91,7 @@ Adjust the application directory if the checkout has a different name. This uses
 the upstream Thingy UART/RF-switch configuration and the default 127-byte CMUX MTU.
 The application-only USB update is `build-gnss-cmux/dfu_application.zip`.
 Its SHA-256 for the build installed on this board is
-`9bd81b81976a63401da864526f86a461edb1cc8e93d58de7bf93452872cacca8`;
+`cc4f8047e2c2799019cabe839e481a71651bd0d27452b643faeafa29b97d8aa6`;
 rebuilds can differ because the image and ZIP include build timestamps.
 
 Download `mfw_nrf91x1_2.0.4.zip` from the
@@ -103,24 +114,92 @@ nRF Util's udev instructions or grant temporary access to that device node. The
 USB update uses the existing bootloader; do not substitute `merged.hex`, the
 bootloader update ZIP or the nRF5340 bridge image for the application ZIP.
 
-Serial Modem starts with `+CFUN: 0` (LTE off). Enable LTE from qmodem's Radio page
-when needed. qmodem's GNSS start action enables GNSS functionality with `+CFUN=31`.
+Serial Modem starts with `+CFUN: 0` (LTE, SIM and GNSS off). qmodem displays this
+as **SIM powered off**. Use **SIM / eSIM → Enable SIM** to initialize and read the
+card with `+CFUN=41` without attaching to LTE. To connect to the mobile network,
+use **Device → Radio on** (`+CFUN=1`). SIM state and identifiers refresh after
+functionality changes and `%XSIM` notifications; stale identifiers are cleared
+when initialization fails or the SIM is powered off.
+
+qmodem's GNSS start action enables GNSS functionality with `+CFUN=31`, which
+does not initialize the SIM. The **ACQUIRING** badge means the receiver is running
+and has not yet reported a position fix. The original application sent only PVT
+coordinates after a fix. The NMEA update also sends satellite and acquisition
+messages on the shared AT channel, populating the NMEA view and sky plot before
+a position fix. Give the board's GNSS antenna a clear view of the sky for acquisition.
 The installed build does not automatically attach, configure an APN or connect
 to nRF Cloud. Assisted GNSS needs a separately configured cloud connection.
 
 ### GNSS over CMUX
 
 The installed build reports `#XCMUX: 1,2`. After `AT#XCMUX=1` and the host's GSM
-07.10 basic-mode handshake, DLCI 1 carries AT commands, responses and GNSS PVT
-notifications; DLCI 2 is available for PPP. There is no dedicated NMEA channel.
+07.10 basic-mode handshake, DLCI 1 carries AT commands, responses, GNSS PVT and
+NMEA notifications; DLCI 2 is available for PPP. There is no dedicated NMEA channel.
 `AT#XGNSS=1,0,1` starts continuous unassisted GNSS and `AT#XGNSS=0` stops it.
 Use `AT#XCMUXCLD` on the AT channel to return to plain AT mode.
 
-qmodem currently opens a plain AT serial port. A CMUX host must expose DLCI 1 as
-a virtual serial port before qmodem can use it; qmodem does not create this host
-multiplexer itself. Starting CMUX directly in qmodem's terminal without a host
-multiplexer interrupts its AT connection. Hardware validation returned the board
-to plain AT mode so it remains usable by qmodem directly.
+qmodem 1.3 includes the CMUX host. It probes `AT#XCMUX?` and enables supported
+Nordic firmware automatically, including in read-only mode: this changes the
+serial transport, not SIM, LTE, or GNSS functionality. The footer and Device page
+show CMUX status. **Settings → Nordic CMUX transport** disables automatic use on
+the next reconnect. Unsupported firmware continues to use plain AT.
+
+AT replies, asynchronous notifications, GNSS PVT and NMEA remain on the selected AT
+channel. The Data page shows a temporary PPP serial port (such as `/dev/pts/N`)
+for the other channel. A PPP client can open it while AT/GNSS remain available.
+PPP still requires LTE registration, an active context and the firmware's `#XPPP`
+setup; opening CMUX alone does not attach LTE or start a data connection. The
+virtual port disappears when qmodem disconnects. Network PPP is not hardware
+validated; channel transport is validated independently.
+
+`qmodemctl --cmux status`, `qmodemctl --cmux gnss`, and
+`qmodemctl --cmux at 'AT+CPIN?'` use CMUX and return the board to plain AT on exit.
+Normal GUI shutdown and reconnect send protocol CLD and release the UART after
+Nordic's return-to-AT delay. Nordic recovery also reopens a retained CMUX link
+after a host crash; it assumes the default AT channel 1/data channel 2 layout.
+Raw commands that change CMUX mode are blocked in the terminal: use the transport
+setting or CLI flag so qmodem can perform the handshake and own the channels.
+
+### NMEA forwarding application update
+
+Upstream Serial Modem 1.0.1 sends position notifications after a fix but only
+generates NMEA for debug logging. Its NMEA mask is otherwise zero. Turning on
+debug logging does not route those sentences through the host AT/CMUX transport;
+Nordic removed the former dedicated NMEA channel option in Serial Modem.
+
+The source configuration now enables `CONFIG_SM_GNSS_OUTPUT_NMEA_HOST` through
+the supplied patch. It forwards the modem's actual GGA, GLL, RMC, GSA and GSV
+sentences on the existing AT channel, including over CMUX. The interrupt handler
+reads each sentence immediately and enqueues it; a worker sends it through the
+normal host notification API. The queue holds 24 sentences and drops excess
+messages rather than blocking an interrupt. Debug logging remains at its usual
+level. The application version suffix is `qmodem-cmux-gnss-nmea`.
+
+qmodem 1.3.1 routes these sentences to the GNSS page, sky view and NMEA
+recording. No host binary change is needed for this firmware update. Satellite
+messages can show acquisition progress; a position still requires a valid GNSS
+fix. This does not create synthetic NMEA from PVT.
+
+The update was flashed over USB and checked on the board on 2026-10-05. In a
+16-second measurement, qmodem received 80 sentences (16 each of GGA, GLL, RMC,
+GSA and GSV), all with valid NMEA checksums and no CMUX frame errors. The host
+reported active reception, one satellite in view, zero used and no position fix.
+SIM readiness and identifiers remained available. GNSS was left running after
+the measurement; modem firmware remained 2.0.4.
+
+The implementation follows the basic UIH framing and control behavior in
+[Nordic's Zephyr CMUX](https://github.com/nrfconnect/sdk-zephyr/blob/main/subsys/modem/modem_cmux.c)
+and [Serial Modem 1.0.1 CMUX documentation](https://github.com/nrfconnect/ncs-serial-modem/blob/v1.0.1/doc/app/at_cmux.rst).
+It supports the installed `#XCMUX` dialect; newer firmware using standard
+`AT+CMUX` requires a separate capability mapping.
+
+The native C++ transport was checked on the connected nRF9151: automatic channel
+setup, SIM READY and card identifier reads, GNSS stop/start/status, retained-link
+recovery after interrupted host ownership, and return to plain AT on shutdown.
+No CMUX frame errors were reported during these checks. GNSS was left running;
+no position fix was observed. The modem remains accessible through plain AT
+after the validation process exits. Binary PPP routing is covered by transport
+tests; a cellular PPP connection has not been tested on this board.
 
 ## Implemented features
 
@@ -153,8 +232,8 @@ empty unless firmware also supplies valid NMEA sentences. NMEA recording records
 only actual sentences, not synthetic conversions of PVT.
 
 Socket/HTTP/MQTT entries provide text command forms in the existing terminal, not
-a binary transfer engine. Transparent data mode, multipart uploads, PPP/CMUX host
-sessions, automatic cloud assistance/FOTA, Wi-Fi/Bluetooth and factory sensor
+a binary transfer engine. Transparent data mode, multipart uploads, automatic PPP
+dial-up, automatic cloud assistance/FOTA, Wi-Fi/Bluetooth and factory sensor
 telemetry are outside this driver. Serial Modem HTTP templates use manual body
 reception. Check compiled features with `#XCLAC` and use the matching firmware's
 manual for payloads. Legacy SLM and newer Serial Modem socket/HTTP forms differ;

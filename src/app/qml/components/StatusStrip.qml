@@ -81,9 +81,10 @@ Rectangle {
         Item_ {
             glyph: Icons.gnss
             text: strip.fix.hasFix ? strip.fix.fixText + (strip.fix.satsUsed !== undefined ? " · " + strip.fix.satsUsed + " sats" : "")
+                                   : App.modem.gnssEngine.on ? qsTr("GNSS acquiring")
                                    : App.gnss.receiving ? qsTr("no fix · %1 in view").arg(App.gnss.satellitesInView) : qsTr("GNSS idle")
-            tone: strip.fix.hasFix ? Theme.green : Theme.foreground
-            muted: !App.gnss.receiving
+            tone: strip.fix.hasFix ? Theme.green : App.modem.gnssEngine.on ? Theme.yellow : Theme.foreground
+            muted: !App.gnss.receiving && !App.modem.gnssEngine.on
         }
         Sep {}
         Item_ {

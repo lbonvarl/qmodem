@@ -13,6 +13,7 @@
 // fails with "busy" rather than interleaving with the GUI's session.
 
 #include "at/AtEngine.h"
+#include "at/AtParse.h"
 #include "controller/ModemController.h"
 #include "device/Discovery.h"
 #include "ec25/Ec25Parsers.h"
@@ -22,6 +23,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QJsonDocument>
 #include <QTimer>
 
@@ -138,7 +140,8 @@ int main(int argc, char *argv[])
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
     const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
-    cli.addOptions({ portOpt, timeoutOpt, profileOpt });
+    const QCommandLineOption cmuxOpt(QStringLiteral("cmux"), QStringLiteral("Use Nordic basic CMUX for AT/GNSS, returning to plain AT on exit."));
+    cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt });
     cli.process(app);
 
     const QStringList args = cli.positionalArguments();
@@ -263,6 +266,24 @@ int main(int argc, char *argv[])
     AtEngine engine;
     QString err;
     if (!engine.open(atPort, true, &err)) return fail(QStringLiteral("%1: %2").arg(atPort, err));
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &engine, &AtEngine::close);
+    if (cli.isSet(cmuxOpt)) {
+        QEventLoop setup;
+        bool connected = false;
+        QString problem;
+        auto complete = [&](bool ok, const QString &why) { connected = ok; problem = why; setup.quit(); };
+        engine.send(QStringLiteral("AT#XCMUX?"), AtRequest::Interactive, [&](const AtResult &r) {
+            const auto f = AtParse::firstFields(r.lines, QStringLiteral("#XCMUX"));
+            if (r.ok() && f.size() == 2) {
+                engine.startCmux(QStringLiteral("AT#XCMUX=%1").arg(f[0]), f[0].toInt(), f[1].toInt(), complete);
+            } else if (r.status == AtResult::Status::Timeout) {
+                engine.attachCmux(1, 2, complete);
+            } else complete(false, QStringLiteral("This firmware does not support Nordic #XCMUX"));
+        }, 3000, QStringLiteral("cli"));
+        QTimer::singleShot(10000, &setup, &QEventLoop::quit);
+        setup.exec();
+        if (!connected) { engine.close(); return fail(problem.isEmpty() ? QStringLiteral("CMUX connection timed out") : problem); }
+    }
 
     if (command == QLatin1String("at")) {
         if (args.size() < 2) return fail(QStringLiteral("usage: qmodemctl at <command>"));
@@ -285,6 +306,7 @@ int main(int argc, char *argv[])
                 QVariantMap out = stateMap(s);
                 out.insert(QStringLiteral("port"), atPort);
                 out.insert(QStringLiteral("profile"), driver->profile().id);
+                out.insert(QStringLiteral("transport"), engine.transport());
                 printJson(out);
                 QCoreApplication::exit(0);
             });
@@ -296,7 +318,7 @@ int main(int argc, char *argv[])
         withDriver(&engine, ports, forcedProfile, [&](std::shared_ptr<ModemDriver> driver) {
             collect(&engine, driver, { QStringLiteral("gnss") }, [&, driver](const ModemState &s) {
                 if (driver->name() != QLatin1String("quectel-ec25")) {
-                    printJson(QVariantMap{ { QStringLiteral("engine"), s.gnssEngine } });
+                    printJson(QVariantMap{ { QStringLiteral("engine"), s.gnssEngine }, { QStringLiteral("transport"), engine.transport() } });
                     QCoreApplication::exit(0);
                     return;
                 }

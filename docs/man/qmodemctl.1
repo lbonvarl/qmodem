@@ -1,4 +1,4 @@
-.TH QMODEMCTL 1 "2026-10-04" "qmodem 1.2.0" "User Commands"
+.TH QMODEMCTL 1 "2026-10-05" "qmodem 1.3.1" "User Commands"
 .SH NAME
 qmodemctl \- command-line access to the modem (JSON output)
 .SH SYNOPSIS
@@ -9,6 +9,7 @@ qmodemctl \- command-line access to the modem (JSON output)
 .IR ms ]
 .RB [ \-\-profile
 .IR id ]
+.RB [ \-\-cmux ]
 .I command
 .RI [ arguments ]
 .SH DESCRIPTION
@@ -72,10 +73,17 @@ Modem profile to use instead of recognising the modem.
 Timeout for
 .B at
 (default 10000).
+.TP
+.B \-\-cmux
+Use Nordic Serial Modem's basic CMUX transport for AT and GNSS. Performs the
+channel handshake and returns the modem to plain AT on exit. Requires firmware
+supporting #XCMUX. The GUI negotiates this transport automatically; disable it
+in Settings to use plain AT.
 .SH EXAMPLES
 .nf
 qmodemctl status | jq .signal
 qmodemctl at 'AT+QENG="servingcell"'
+qmodemctl --cmux status | jq .transport
 qmodemctl connect "Omarchy Cellular"
 .fi
 .SH SEE ALSO

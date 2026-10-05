@@ -120,6 +120,93 @@ private slots:
         QVERIFY(N::gpsFix(QString(pvt).replace("82.0", "nan")).isEmpty());
         QCOMPARE(N::gpsFix(QString(pvt).replace("#XGPS:", "#XGNSSPOS:")), m);
         QVERIFY(N::gpsStatus({ "#XGNSS: 0,0" }).value("known").toBool());
+        const auto suspended = N::gpsStatus({ "#XGNSS: 0,1" });
+        QVERIFY(!suspended.value("on").toBool());
+        QVERIFY(suspended.value("sessionActive").toBool());
+    }
+
+    void simInitialization()
+    {
+        QVERIFY(N::simStatus({ "%XSIM: 1" }).value("initialized").toBool());
+        QCOMPARE(N::simStatus({ "%XSIM: 0,1" }).value("text").toString(), QStringLiteral("SIM PIN"));
+        QVERIFY(!N::simStatus({ "%XSIM: 0,12" }).value("initialized").toBool());
+        for (const QString bad : { "%XSIM: bad", "%XSIM: 2", "%XSIM: 0,99", "%XSIM: 0,bad" })
+            QVERIFY(N::simStatus({ bad }).isEmpty());
+        NordicNrf91Driver driver(ModemProfiles::byId("nordic-nrf9151"));
+        ModemState s;
+        s.sim = { { "state", "READY" }, { "ready", true }, { "iccid", "old card" }, { "pin1", 3 } };
+        driver.applyUrc("%XSIM: 0,9", s);
+        QCOMPARE(s.sim.value("state").toString(), QStringLiteral("SIM card failure"));
+        QVERIFY(!s.sim.value("ready").toBool());
+        QVERIFY(!s.sim.contains("iccid"));
+        QVERIFY(!s.sim.contains("pin1"));
+    }
+
+    void coldBootSimAndGnss()
+    {
+        startSim({ "--model", "nrf9151-sm", "--cold-boot", "--fix-delay", "30" });
+        Settings settings;
+        settings.setReadOnly(true);
+        ModemController modem(&settings);
+        GnssController gnss;
+        gnss.setInBand(true);
+        connect(&modem, &ModemController::gnssEngineStarted, &gnss, &GnssController::engineStarted);
+        modem.setPortOverrides(at, {});
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.sim().contains("init"), 5000);
+        QCOMPARE(modem.sim().value("state").toString(), QStringLiteral("SIM powered off"));
+        QVERIFY(!modem.sim().value("ready").toBool());
+        QVERIFY(!modem.sim().contains("iccid"));
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().value("supported").toBool(), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.transport().value("state").toString(), QStringLiteral("cmux"), 5000);
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        modem.initializeSim();
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(!finished[0][1].toBool());
+        QCOMPARE(modem.network().value("cfun").toInt(), 0);
+
+        settings.setReadOnly(false);
+        modem.setGnssEnabled(true);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().value("on").toBool(), 5000);
+        QVERIFY(gnss.waitingForFix());
+        QVERIFY(!gnss.receiving()); // PVT-only firmware emits nothing until a fix.
+        QTRY_COMPARE_WITH_TIMEOUT(modem.network().value("cfun").toInt(), 31, 5000);
+        QVERIFY(!modem.sim().value("ready").toBool()); // GNSS activation does not power the SIM.
+
+        modem.initializeSim();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.sim().value("ready").toBool(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.sim().value("iccid").toString().isEmpty(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.sim().value("imsi").toString().isEmpty(), 5000);
+        QVERIFY(modem.gnssEngine().value("on").toBool());
+        QVERIFY(!modem.network().value("registered").toBool()); // UICC activation does not attach LTE.
+
+        modem.setFunctionality(0);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("state").toString(), QStringLiteral("SIM powered off"), 5000);
+        QVERIFY(!modem.sim().contains("iccid"));
+        QVERIFY(!modem.sim().contains("imsi"));
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.gnssEngine().value("on").toBool(), 5000);
+        QVERIFY(modem.gnssEngine().value("sessionActive").toBool());
+        // Nordic keeps the application's session after CFUN=0. Starting it again
+        // would fail as already running; re-enable the service to resume it.
+        finished.clear();
+        modem.setGnssEnabled(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 5000);
+        QVERIFY2(finished.last()[1].toBool(), qPrintable(finished.last()[2].toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().value("on").toBool(), 5000);
+        modem.setFunctionality(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.gnssEngine().value("on").toBool(), 5000);
+        finished.clear();
+        modem.gnssColdStart();
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 5000);
+        QVERIFY2(finished.last()[1].toBool(), qPrintable(finished.last()[2].toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().value("on").toBool(), 5000);
+        modem.setGnssEnabled(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.gnssEngine().value("sessionActive").toBool(), 5000);
+        modem.setFunctionality(1);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.sim().value("ready").toBool(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.sim().value("iccid").toString().isEmpty(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.sim().value("imsi").toString().isEmpty(), 5000);
+        modem.shutdown();
     }
 
     void driverActions()
@@ -142,6 +229,16 @@ private slots:
         QCOMPARE(driver.actionRecoveryCommand("lteBands", s), QStringLiteral("AT+CFUN=1"));
         s.radioConfig.insert("band", N::bandLock({ "%XBANDLOCK: \"101\",\"\",\"\"" }, { 1, 3, 85 }));
         QVERIFY(driver.actionCommands("lteBands", { { "bands", QVariantList{ 85 } } }, s).isEmpty());
+    }
+
+    void plainTransportOptOut()
+    {
+        startSim({ "--model", "nrf9151-sm" });
+        Settings settings; settings.setCmuxEnabled(false);
+        ModemController modem(&settings); modem.setPortOverrides(at, {}); modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.capabilities().value("cmux").toBool(), 5000);
+        QCOMPARE(modem.transport().value("state").toString(), QStringLiteral("plain"));
+        modem.shutdown(); settings.setCmuxEnabled(true);
     }
 
     void changingGnssSourceClearsSky()
@@ -193,6 +290,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().contains("band"), 5000);
         QTRY_COMPARE_WITH_TIMEOUT(modem.neighbours().size(), 2, 5000);
         QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().contains("supported"), 5000);
+        if (model == "nrf9151-sm") {
+            QTRY_COMPARE_WITH_TIMEOUT(modem.transport().value("state").toString(), QStringLiteral("cmux"), 5000);
+            QVERIFY(!modem.transport().value("pppPort").toString().isEmpty());
+        }
         QTRY_COMPARE_WITH_TIMEOUT(modem.capabilities().value("gnss").toString(), slm ? QStringLiteral("nordic-slm") : QString(), 5000);
         if (slm) QCOMPARE(modem.gnssEngine().value("command").toString(), model == "nrf9151-sm" ? QStringLiteral("AT#XGNSS") : QStringLiteral("AT#XGPS"));
         QCOMPARE(modem.capabilities().value("modulePing").toBool(), slm);
@@ -277,6 +378,22 @@ private slots:
         const auto json = QJsonDocument::fromJson(cli.readAllStandardOutput()).object();
         QCOMPARE(json.value("profile").toString(), QStringLiteral("nordic-nrf9151"));
         QCOMPARE(json.value("neighbours").toArray().size(), 2);
+    }
+
+    void cliCmux()
+    {
+        startSim({ "--model", "nrf9151-sm" });
+        QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--cmux", "status" });
+        QVERIFY(cli.waitForFinished(15000));
+        QCOMPARE(cli.exitCode(), 0);
+        const auto json = QJsonDocument::fromJson(cli.readAllStandardOutput()).object();
+        QCOMPARE(json.value("transport").toObject().value("state").toString(), QStringLiteral("cmux"));
+        QVERIFY(json.value("transport").toObject().value("rxFrames").toInt() > 10);
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CPIN?" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 0);
+        QVERIFY(cli.readAllStandardOutput().contains("READY"));
     }
 
 private:

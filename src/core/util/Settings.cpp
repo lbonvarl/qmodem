@@ -48,6 +48,8 @@ bool Settings::confirmWrites() const { return get("safety/confirmWrites", true).
 void Settings::setConfirmWrites(bool v) { set("safety/confirmWrites", v); }
 bool Settings::exclusivePort() const { return get("ports/exclusive", true).toBool(); }
 void Settings::setExclusivePort(bool v) { set("ports/exclusive", v); }
+bool Settings::cmuxEnabled() const { return get("ports/cmux", true).toBool(); }
+void Settings::setCmuxEnabled(bool v) { set("ports/cmux", v); }
 int Settings::pollFastMs() const { return qBound(1000, get("poll/fastMs", 3000).toInt(), 60000); }
 void Settings::setPollFastMs(int v) { set("poll/fastMs", qBound(1000, v, 60000)); }
 int Settings::pollMediumMs() const { return qBound(2000, get("poll/mediumMs", 10000).toInt(), 300000); }

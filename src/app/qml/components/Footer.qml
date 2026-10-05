@@ -19,13 +19,15 @@ Rectangle {
         Label {
             font.pixelSize: Theme.caption
             dim: true
-            text: qsTr("AT %1 · %2").arg(App.modem.atPort || "—").arg(App.modem.state)
+            text: qsTr("AT %1 · %2%3").arg(App.modem.atPort || "—").arg(App.modem.state)
+                  .arg(App.modem.transport.state === "cmux" ? qsTr(" · CMUX") : "")
         }
         Label {
             font.pixelSize: Theme.caption
             dim: true
             text: (App.modem.capabilities.gnssInBand ? qsTr("GNSS %1 · %2") : qsTr("NMEA %1 · %2"))
-                  .arg(App.gnss.sourceDetail || "—").arg(App.gnss.receiving ? qsTr("receiving") : qsTr("idle"))
+                  .arg(App.gnss.sourceDetail || "—").arg(App.gnss.receiving ? qsTr("receiving")
+                                                         : App.modem.gnssEngine.on ? qsTr("acquiring") : qsTr("idle"))
         }
         Label {
             visible: App.systemIntegration

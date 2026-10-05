@@ -27,6 +27,20 @@ Page {
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("State"); value: page.sim.state; valueColor: page.sim.ready ? Theme.green : Theme.red }
         Field { label: qsTr("Initialisation"); value: page.sim.init ? page.sim.init.text : undefined; visible: page.sim.init !== undefined }
+        Label {
+            visible: !!App.modem.capabilities.simActivation && page.sim.init !== undefined
+                     && !page.sim.init.initialized && (page.sim.init.cause === 0 || page.sim.init.cause === 12)
+            text: qsTr("The SIM has not been activated. Enable it here to read the card without connecting to the mobile network.")
+            dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+        }
+        QButton {
+            text: qsTr("Enable SIM")
+            visible: !!App.modem.capabilities.simActivation && page.sim.init !== undefined
+                     && !page.sim.init.initialized && (page.sim.init.cause === 0 || page.sim.init.cause === 12)
+            enabled: App.modem.ready && App.modem.busyActions.indexOf("siminit") < 0
+            onClicked: Ui.guarded(qsTr("Enable SIM"), qsTr("Power on and initialize the SIM without connecting to the mobile network?"),
+                                 "W", () => App.modem.initializeSim())
+        }
         Field { label: qsTr("Inserted"); value: page.sim.inserted === undefined ? undefined : page.sim.inserted ? qsTr("yes") : qsTr("no"); visible: page.sim.inserted !== undefined }
         Field { label: qsTr("Hot-plug detect"); value: page.sim.hotplug === undefined ? undefined : page.sim.hotplug ? qsTr("enabled") : qsTr("disabled"); visible: page.sim.hotplug !== undefined }
         Field {
