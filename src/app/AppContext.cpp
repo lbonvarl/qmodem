@@ -199,7 +199,7 @@ void AppContext::updateIntegration()
 }
 
 // The NMEA port feeds GNSS unless ModemManager holds it, or the modem variant has no
-// receiver (the EG91-E still streams empty sentences on it).
+// receiver (profile setting noGnssRevision), which still streams empty sentences on it.
 void AppContext::applyNmeaPort()
 {
     if (!m_options.replayNmea.isEmpty()) return;

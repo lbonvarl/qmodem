@@ -2,6 +2,16 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.5.1] — 2026-10-06
+
+### Fixed
+- **EG91-E: GNSS is available again.** 1.5.0 hid the GNSS page and kept the NMEA port closed
+  on the -E, following the datasheet table, which lists no GNSS for that variant; the module
+  in use has it. The bundled profile no longer sets `noGnssRevision` (the setting stays, for a
+  variant without a receiver), and the quick commands include `AT+QGPS?` and `AT+QGPSLOC=2`
+  again. A position fix on the EG91 has not been verified yet.
+- `qmodem-sim --model eg91` runs the GNSS engine and the NMEA port like the EC25.
+
 ## [1.5.0] — 2026-10-06
 
 Quectel EG91 support. Validated on an EG91-E, firmware `EG91EFBR06A06M4G`; the module was on

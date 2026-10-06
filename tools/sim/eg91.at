@@ -4,7 +4,7 @@
 # identity, PLMN, operator, neighbour PSCs and addresses are replaced by test values.
 # Quirks kept on purpose: AT+QCSQ reports the WCDMA RSSI without its sign, the
 # WCDMA neighbour lines use the layout of a module camped on WCDMA, AT+QCAINFO and
-# AT+CPOL? are refused, and AT+QGPS answers although the EG91-E has no GNSS receiver.
+# AT+CPOL? are refused, and the GNSS engine was off during the capture.
 #
 # "### <command>" starts an entry; the last line is the final result code. Used by
 # qmodem-sim --model eg91 and by tests/tst_eg91.

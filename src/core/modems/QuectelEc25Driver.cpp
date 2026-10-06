@@ -217,9 +217,8 @@ QVariantMap QuectelEc25Driver::capabilities(const ModemState &state) const
         { QStringLiteral("euicc"), true },
         { QStringLiteral("rebootCommand"), QStringLiteral("AT+CFUN=1,1") },
     };
-    // Some variants of a family share the firmware, so they answer AT+QGPS without
-    // having a receiver (EG91-E: no GNSS in its datasheet). The profile names the
-    // revisions without one.
+    // Variants of a family share the firmware, so one without a receiver still answers
+    // AT+QGPS. A profile can name the revisions that have none (setting noGnssRevision).
     const QString noGnss = profile().settings.value(QStringLiteral("noGnssRevision")).toString();
     const QString revision = state.identity.value(QStringLiteral("revision")).toString();
     if (!noGnss.isEmpty() && !revision.isEmpty()
