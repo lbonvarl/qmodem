@@ -2,7 +2,7 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## [1.4.4] — 2026-10-06
 
 ### Fixed
 - **Data connection failed after swapping modems** ("No suitable device found for this
@@ -351,6 +351,7 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[1.4.4]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.4
 [1.4.3]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.3
 [1.4.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.2
 [1.4.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.1
