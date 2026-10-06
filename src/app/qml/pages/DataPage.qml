@@ -130,6 +130,27 @@ Page {
                 onClicked: App.nm.connected ? App.nm.disconnectDevice() : App.nm.connectProfile(connectProfile.currentValue)
             }
         }
+        // A profile bound to another modem's device name cannot be activated.
+        ColumnLayout {
+            readonly property var profile: App.nm.profiles.find(p => p.uuid === connectProfile.currentValue)
+            visible: !!profile && App.nm.interfaceMismatch(profile.interfaceName, App.nm.device)
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: qsTr("This profile is bound to interface %1, but the modem's device is %2, so NetworkManager will refuse to connect. It was probably created with another modem attached.")
+                      .arg(parent.profile ? parent.profile.interfaceName : "").arg(App.nm.device)
+                color: Theme.yellow
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                font.pixelSize: Theme.bodySmall
+            }
+            QButton {
+                text: qsTr("Use with any modem")
+                enabled: App.nm.available
+                onClicked: Ui.guarded(qsTr("Profile binding"), qsTr("Remove the interface binding of this profile so it works with any modem?"), "W",
+                                      () => App.nm.unpinProfile(parent.profile.uuid))
+            }
+        }
         Label {
             visible: (App.nm.lastError || "").length > 0
             text: App.nm.lastError

@@ -2,6 +2,17 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+- **Data connection failed after swapping modems** ("No suitable device found for this
+  connection … mismatching interface name"). qmodem created profiles bound to the NetworkManager
+  device name of the modem attached at that moment (`cdc-wdm0` on the EC25, `ttyACM0` on the
+  ELS61), so a profile made with one modem was refused with another. New profiles now match any
+  modem (`ifname "*"`). The connect row shows a warning when the selected profile is bound to
+  another device, with **Use with any modem** to clear the binding. Connect itself is unchanged
+  since 1.1.1; this was the profile, not a regression.
+
 ## [1.4.3] — 2026-10-05
 
 Cinterion ELS61-E R2: module-side ping and DNS did not work, and the Diagnostics card did not

@@ -46,6 +46,19 @@ private slots:
         QCOMPARE(update, QStringList({ "connection.id", "renamed" }));
     }
 
+    // Profiles are not tied to the modem attached when they are created, and one tied
+    // to another modem's device name is detected (NetworkManager refuses it).
+    void nmProfileBinding()
+    {
+        const QStringList args = NetworkManagerClient::createArgs({ { "name", "qmodem" }, { "apn", "JTM2M" } });
+        QCOMPARE(args.at(args.indexOf(QStringLiteral("ifname")) + 1), QStringLiteral("*"));
+        QCOMPARE(args.at(args.indexOf(QStringLiteral("con-name")) + 1), QStringLiteral("qmodem"));
+        QVERIFY(NetworkManagerClient::interfaceMismatch(QStringLiteral("ttyACM0"), QStringLiteral("cdc-wdm0")));
+        QVERIFY(!NetworkManagerClient::interfaceMismatch(QStringLiteral("cdc-wdm0"), QStringLiteral("cdc-wdm0")));
+        QVERIFY(!NetworkManagerClient::interfaceMismatch(QString(), QStringLiteral("cdc-wdm0"))); // unpinned
+        QVERIFY(!NetworkManagerClient::interfaceMismatch(QStringLiteral("ttyACM0"), QString()));  // no modem now
+    }
+
     void mmJson()
     {
         // Trimmed `mmcli -m any -J` from the reference machine.

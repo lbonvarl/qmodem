@@ -52,6 +52,12 @@ public:
     Q_INVOKABLE void createProfile(const QVariantMap &profile);
     Q_INVOKABLE void updateProfile(const QString &uuid, const QVariantMap &profile);
     Q_INVOKABLE void deleteProfile(const QString &uuid);
+    // Clears connection.interface-name so the profile works with any modem.
+    Q_INVOKABLE void unpinProfile(const QString &uuid);
+    // True when the profile is bound to an interface name other than the modem's
+    // NetworkManager device (cdc-wdm0 on the EC25, ttyACM0 on the ELS61, …):
+    // NetworkManager then refuses to activate it.
+    Q_INVOKABLE static bool interfaceMismatch(const QString &profileInterface, const QString &device);
     Q_INVOKABLE void connectProfile(const QString &uuid);
     Q_INVOKABLE void disconnectDevice();
     Q_INVOKABLE void setWwanEnabled(bool enabled);
@@ -60,6 +66,10 @@ public:
     static QStringList splitTerse(const QString &line);
     static QVariantMap parseKeyValues(const QByteArray &out);
     static QStringList profileArgs(const QVariantMap &profile, bool creating);
+    // `nmcli connection add …` arguments. The profile is not bound to the modem
+    // present now (ifname "*"): device names differ per modem and a profile is
+    // typically reused after swapping modems.
+    static QStringList createArgs(const QVariantMap &profile);
 
 signals:
     void changed();

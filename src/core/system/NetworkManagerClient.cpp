@@ -238,15 +238,31 @@ void NetworkManagerClient::runAction(const QString &action, const QStringList &a
     }, timeoutMs);
 }
 
-void NetworkManagerClient::createProfile(const QVariantMap &profile)
+QStringList NetworkManagerClient::createArgs(const QVariantMap &profile)
 {
     QStringList args = { QStringLiteral("connection"), QStringLiteral("add"), QStringLiteral("type"), QStringLiteral("gsm"),
-                         QStringLiteral("ifname"), m_device.isEmpty() ? QStringLiteral("*") : m_device,
+                         QStringLiteral("ifname"), QStringLiteral("*"),
                          QStringLiteral("con-name"), profile.value(QStringLiteral("name"), QStringLiteral("qmodem")).toString() };
     QVariantMap p = profile;
     if (!p.contains(QStringLiteral("apn"))) p.insert(QStringLiteral("apn"), QStringLiteral("internet"));
     args << profileArgs(p, true);
-    runAction(QStringLiteral("create"), args);
+    return args;
+}
+
+void NetworkManagerClient::createProfile(const QVariantMap &profile)
+{
+    runAction(QStringLiteral("create"), createArgs(profile));
+}
+
+bool NetworkManagerClient::interfaceMismatch(const QString &profileInterface, const QString &device)
+{
+    return !profileInterface.isEmpty() && !device.isEmpty() && profileInterface != device;
+}
+
+void NetworkManagerClient::unpinProfile(const QString &uuid)
+{
+    runAction(QStringLiteral("unpin"), { QStringLiteral("connection"), QStringLiteral("modify"), QStringLiteral("uuid"), uuid,
+                                         QStringLiteral("connection.interface-name"), QString() });
 }
 
 void NetworkManagerClient::updateProfile(const QString &uuid, const QVariantMap &profile)

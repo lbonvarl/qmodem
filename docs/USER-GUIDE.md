@@ -235,7 +235,9 @@ mode · `Ctrl+Q` quit.
     DNS and IPv6
   - **Connect / Disconnect** for the chosen profile
   - ModemManager state and port conflicts, plus **Enable / Disable modem**
-- **Profiles:** create, edit and delete NetworkManager gsm profiles: name, APN, user, password,
+- **Profiles:** create, edit and delete NetworkManager gsm profiles (not tied to one modem, so a
+  profile keeps working after you swap modems; one bound to another modem's device name shows a
+  warning with **Use with any modem**): name, APN, user, password,
   IP type, route metric, connect automatically, home network only. A metric above Wi-Fi's 600
   (the default is 700) keeps cellular as a fallback; lower it to prefer cellular.
 - **Traffic:** host download and upload rates with a 10-minute chart, plus the module's own
