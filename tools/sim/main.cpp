@@ -100,7 +100,7 @@ public:
     {
         if (m_wp76) m_transcript = loadTranscript(QStringLiteral(":/sim/wp76.at"));
         if (m_els61) { m_transcript = loadTranscript(QStringLiteral(":/sim/els61.at")); m_band = 3; m_earfcn = 1501; m_gpsOn = false; }
-        if (m_eg91) { m_transcript = loadTranscript(QStringLiteral(":/sim/eg91.at")); m_gpsOn = false; } // as recorded: engine off
+        if (m_eg91) { m_transcript = loadTranscript(QStringLiteral(":/sim/eg91.at")); m_gpsOn = false; } // as recorded: engine off; the EG91-E has no receiver
         if (m_nordic) { m_band = 3; m_earfcn = 1501; m_gpsOn = false; m_echo = false; }
         if (m_nordic && coldBoot) { m_cfun = 0; m_simInitialized = false; m_lteActive = false; m_gnssActive = false; }
         m_at = openPty();
@@ -110,7 +110,7 @@ public:
         auto *nn = new QSocketNotifier(m_nmea.master, QSocketNotifier::Read, this);
         connect(nn, &QSocketNotifier::activated, this, &Simulator::onNmeaReadable);
         // The WP7607's USB NMEA port streams only after "$GPS_START" is written to it.
-        m_nmeaStreaming = !m_wp76 && !m_els61; // the ELS61 has no GNSS receiver
+        m_nmeaStreaming = !m_wp76 && !m_els61 && !m_eg91; // the ELS61 and EG91-E have no GNSS receiver
         connect(&m_nmeaTimer, &QTimer::timeout, this, &Simulator::emitNmea);
         m_nmeaTimer.start(1000);
         connect(&m_walk, &QTimer::timeout, this, &Simulator::walkRadio);
@@ -119,7 +119,7 @@ public:
 
     QString atPath() const { return m_at.slave; }
     bool transcriptLoaded() const { return (!m_wp76 && !m_els61 && !m_eg91) || !m_transcript.isEmpty(); }
-    QString nmeaPath() const { return m_nordic || m_els61 ? QString() : m_nmea.slave; }
+    QString nmeaPath() const { return m_nordic || m_els61 || m_eg91 ? QString() : m_nmea.slave; }
     bool ok() const { return m_at.master >= 0 && m_nmea.master >= 0; }
 
 private:
@@ -641,7 +641,7 @@ private:
             reply({});
             return true;
         }
-        // The GNSS engine is live (start, stop, fix), not the recording.
+        // The engine switch is live, as on the module (which answers AT+QGPS without a receiver).
         if (up.startsWith(QLatin1String("AT+QGPS"))) return false;
         // Live answers from handleCommon() take precedence over the recording.
         static const QStringList live = { QStringLiteral("AT+CCLK?"), QStringLiteral("AT+CFUN?"), QStringLiteral("AT+CSQ") };

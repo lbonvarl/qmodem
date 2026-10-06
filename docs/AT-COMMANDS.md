@@ -12,7 +12,7 @@ Command Library page, terminal autocomplete and the risk guard. Add your own ent
   Quectel EC2x AT Commands Manual for the firmware in use.
 - **EG91:** the same entries carry a `quectel-eg91` mark: ✓ answered on an EG91-E
   `EG91EFBR06A06M4G` (2026-10-06), `documented` = the module lists the syntax (`AT+QPING=?`,
-  `AT+QGPS=?`) but it was not exercised (GNSS: no position fix obtained yet), `unsupported` =
+  `AT+QGPS=?`) but it was not exercised (GNSS: the -E has no receiver), `unsupported` =
   refused (`AT+QCAINFO`, `AT+CPOL?`). See [EG91.md](EG91.md).
 - **WP76:** the Sierra Wireless WP7607 (`SWI9X07Y_02.37.06.05`) has its own section,
   [§12](#12-sierra-wireless-wp76xx). In the library the marks are per modem profile

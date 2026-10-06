@@ -33,37 +33,37 @@ private slots:
         QVERIFY(!p.matchesModel(QStringLiteral("Quectel\nEG95\nRevision: EG95EXGAR08A07M2G")));
     }
 
-    void gnssOnEveryVariant()
+    // The EG91-E has no GNSS receiver (datasheet V2.8, and no satellites on the bench with
+    // the engine running); the other variants do.
+    void gnssDependsOnTheVariant()
     {
         const ModemProfile profile = ModemProfiles::byId(QStringLiteral("quectel-eg91"));
-        QVERIFY(!profile.settings.contains(QStringLiteral("noGnssRevision"))); // the EG91-E has GNSS (1.5.1)
         const QuectelEc25Driver driver(profile);
         QCOMPARE(driver.capabilities({}).value(QStringLiteral("lteBands")).toList(), QVariantList({ 1, 3, 7, 8, 20, 28 }));
+        // Before the identity is read, GNSS is still offered.
         QVERIFY(driver.capabilities({}).value(QStringLiteral("gnss")).toBool());
 
-        for (const char *revision : { "EG91EFBR06A06M4G", "EG91EXGAR06A06M4G", "EG91NAXDAR06A06M4G" }) {
+        ModemState e;
+        e.identity.insert(QStringLiteral("revision"), QStringLiteral("EG91EFBR06A06M4G"));
+        QVERIFY(!driver.capabilities(e).value(QStringLiteral("gnss")).toBool());
+        QVERIFY(driver.capabilities(e).value(QStringLiteral("noGnssReceiver")).toBool()); // its NMEA port stays closed
+
+        for (const char *revision : { "EG91EXGAR06A06M4G", "EG91NAXDAR06A06M4G", "EG91JPFAR06A06M4G" }) {
             ModemState s;
             s.identity.insert(QStringLiteral("revision"), QString::fromLatin1(revision));
             const QVariantMap caps = driver.capabilities(s);
             QVERIFY2(caps.value(QStringLiteral("gnss")).toBool(), revision);
             QVERIFY2(!caps.value(QStringLiteral("noGnssReceiver")).toBool(), revision);
         }
-    }
 
-    // The profile setting still lets a user switch GNSS off for a variant without a receiver.
-    void noGnssRevisionOverride()
-    {
-        ModemProfile profile = ModemProfiles::byId(QStringLiteral("quectel-eg91"));
-        profile.settings.insert(QStringLiteral("noGnssRevision"), QStringLiteral("^EG91E(?!X)"));
-        const QuectelEc25Driver driver(profile);
-        ModemState e;
-        e.identity.insert(QStringLiteral("revision"), QStringLiteral("EG91EFBR06A06M4G"));
-        QVERIFY(!driver.capabilities(e).value(QStringLiteral("gnss")).toBool());
-        QVERIFY(driver.capabilities(e).value(QStringLiteral("noGnssReceiver")).toBool()); // its NMEA port stays closed
-        QVERIFY(driver.capabilities({}).value(QStringLiteral("gnss")).toBool()); // identity not read yet
-        ModemState ex;
-        ex.identity.insert(QStringLiteral("revision"), QStringLiteral("EG91EXGAR06A06M4G"));
-        QVERIFY(driver.capabilities(ex).value(QStringLiteral("gnss")).toBool());
+        // The EC25 profile has no such setting.
+        const QuectelEc25Driver ec25(ModemProfiles::byId(QStringLiteral("quectel-ec25")));
+        QVERIFY(ec25.capabilities(e).value(QStringLiteral("gnss")).toBool());
+
+        // A user override can switch the rule off for a unit that does have a receiver.
+        ModemProfile open = profile;
+        open.settings.insert(QStringLiteral("noGnssRevision"), QString()); // what a profile override with "" gives
+        QVERIFY(QuectelEc25Driver(open).capabilities(e).value(QStringLiteral("gnss")).toBool());
     }
 
     void libraryKnowsTheEg91()
@@ -104,7 +104,7 @@ private slots:
         QCOMPARE(s.identity.value("model").toString(), QStringLiteral("EG91"));
         QCOMPARE(s.identity.value("revision").toString(), QStringLiteral("EG91EFBR06A06M4G"));
         QCOMPARE(s.identity.value("firmware").toString(), QStringLiteral("EG91EFBR06A06M4G_01.006.01.006"));
-        QVERIFY(driver.capabilities(s).value(QStringLiteral("gnss")).toBool());
+        QVERIFY(!driver.capabilities(s).value(QStringLiteral("gnss")).toBool());
 
         // WCDMA: RSSI sign restored, RSCP/EcIo present, no LTE-only values.
         QCOMPARE(s.signal.value("sysmode").toString(), QStringLiteral("WCDMA"));

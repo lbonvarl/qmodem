@@ -522,6 +522,7 @@ hardware; the modem is recognised from its `ATI` answer.
 | WP76xx: proprietary commands answer `ERROR` | The `AT!ENTERCND` password differs from the factory `A710`. Set `cndPassword` in a profile override |
 | Cinterion: AT session is on hold | ModemManager may still own interface 02. Install/update the qmodem udev rule from Setup, then let ModemManager release the port; qmodem uses `/dev/ttyACM1` in the observed composition |
 | Cinterion: no GPS/NMEA fix | The ELS61-E R2 manuals do not document a GNSS receiver. Its auxiliary interface label in ModemManager is not proof of GNSS support; see [CINTERION.md](CINTERION.md) |
+| EG91-E: no GNSS page | The EG91-E has no GNSS receiver (datasheet, and no satellites seen with an antenna), although its firmware answers `AT+QGPS`. Other EG91 variants keep GNSS; see [EG91.md](EG91.md) |
 | EG91: ModemManager shows the modem as `failed` (`sim-missing`) | Its QMI probe got "Illegal SIM/USIM application state" while the SIM answers on AT. `mmcli -m <n> --reset` re-probes the modem; qmodem is not affected |
 | `qmodemctl` says busy | The GUI holds the port exclusively. Close it, or turn off "Exclusive AT port" |
 | No GNSS data | The engine is off: start it on the GNSS page. Check that the NMEA port is `usbnmea` (**NMEA to USB port**). If gpsd is running, qmodem uses it |

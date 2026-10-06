@@ -2,6 +2,19 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.5.2] — 2026-10-06
+
+### Fixed
+- **EG91-E: GNSS hidden again.** 1.5.1 turned GNSS back on, but an EG91-E with a GNSS antenna
+  connected and the engine running for 90 seconds, and outdoors in the GUI, reported no
+  satellites: its NMEA port streams only empty `$GPVTG`/`$GPRMC`/`$GPGSA`/`$GPGGA` sentences,
+  never `$GPGSV`. The datasheet (V2.8) lists no GNSS, GNSS antenna or GNSS driver for the -E
+  (the -EX, -AUX and -JP have them), and the shared firmware answers `AT+QGPS` regardless. The
+  profile setting `noGnssRevision` (`^EG91E(?!X)`) is bundled again, so the GNSS page, the
+  Overview card and the NMEA port are off on the -E and stay on for the other variants. Set
+  `"noGnssRevision": ""` in a profile override to turn the rule off for a unit that has a
+  receiver. See [docs/EG91.md](docs/EG91.md).
+
 ## [1.5.1] — 2026-10-06
 
 ### Fixed

@@ -8,8 +8,9 @@
   "ports": { "dm": 0, "nmea": 1, "at": 2, "modem": 3, "qmi": 4 },
   "library": [ "3gpp", "qualcomm", "quectel" ],
   "quickCommands": [ "ATI", "AT+CSQ", "AT+QCSQ", "AT+COPS?", "AT+CEREG?", "AT+QNWINFO", "AT+QENG=\"servingcell\"",
-                     "AT+QSPN", "AT+CPIN?", "AT+QCCID", "AT+CGDCONT?", "AT+CGPADDR", "AT+QGPS?", "AT+QGPSLOC=2", "AT+QTEMP", "AT+CCLK?" ],
+                     "AT+QSPN", "AT+CPIN?", "AT+QCCID", "AT+CGDCONT?", "AT+CGPADDR", "AT+QCFG=\"band\"", "AT+QTEMP", "AT+CCLK?" ],
   "settings": {
-    "lteBands": [ 1, 3, 7, 8, 20, 28 ]
+    "lteBands": [ 1, 3, 7, 8, 20, 28 ],
+    "noGnssRevision": "^EG91E(?!X)"
   }
 }

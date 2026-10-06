@@ -49,8 +49,8 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
 
 - A supported modem:
   - Quectel EC25 (USB `2c7c:0125`, tested on EC25-E firmware `EC25EFAR08A07M4G`)
-  - Quectel EG91 (USB `2c7c:0191`, tested on EG91-E firmware `EG91EFBR06A06M4G`;
-    [details](docs/EG91.md))
+  - Quectel EG91 (USB `2c7c:0191`, tested on EG91-E firmware `EG91EFBR06A06M4G`; no GNSS on
+    the -E; [details](docs/EG91.md))
   - Sierra Wireless WP76xx (USB `1199:68c0`, tested on a WP7607 `SWI9X07Y_02.37.06.05` on a
     mangOH board)
   - Nordic nRF9151 / Thingy:91 X (USB `1915:910a`, requires an application exposing AT commands;
@@ -70,7 +70,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.5.1-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.5.2-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -100,7 +100,7 @@ Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 | [User guide](docs/USER-GUIDE.md) | Every page, the terminal and quick commands, safety, privacy, theming, CLI, files, troubleshooting |
 | [Modems](docs/MODEMS.md) | Supported modems and their features, recognition, profile files, adding a modem |
 | [Nordic / Thingy:91 X](docs/NORDIC.md) | Firmware choice, supported features, limitations, review findings and tests |
-| [Quectel EG91](docs/EG91.md) | EG91-E validation, bands, GNSS, 3G readings, differences from the EC25 |
+| [Quectel EG91](docs/EG91.md) | EG91-E validation, bands, no GNSS on the -E, 3G readings, differences from the EC25 |
 | [Cinterion ELS61-E R2](docs/CINTERION.md) | USB interfaces, radio/SIM/data support, CMUX decision, limitations and validation status |
 | [Developer guide](docs/DEVELOPER.md) | Architecture, drivers and the state model, extending the library and parsers, simulator, tests, CI, releasing |
 | [AT command catalogue](docs/AT-COMMANDS.md) | Commands by area, with risk and verification status (EC25, WP7607, nRF9151, Cinterion) |
