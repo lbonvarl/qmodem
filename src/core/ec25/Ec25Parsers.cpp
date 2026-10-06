@@ -34,6 +34,13 @@ QVariant numOrNull(const QString &s, double scale = 1.0)
     return ok ? QVariant(v * scale) : QVariant();
 }
 
+// A dBm level that can only be negative; some firmware drops the sign.
+QVariant negativeDbm(const QString &s)
+{
+    const QVariant v = intOrNull(s);
+    return v.isValid() && v.toInt() > 0 ? QVariant(-v.toInt()) : v;
+}
+
 void putIf(QVariantMap &m, const QString &key, const QVariant &v)
 {
     if (v.isValid()) m.insert(key, v);
@@ -294,7 +301,7 @@ QVariantMap qcsq(const QStringList &lines)
     const QString mode = f.value(0).toUpper();
     m.insert(QStringLiteral("sysmode"), mode);
     if (mode == QLatin1String("LTE")) {
-        putIf(m, QStringLiteral("rssi"), intOrNull(f.value(1)));
+        putIf(m, QStringLiteral("rssi"), negativeDbm(f.value(1))); // the EG91 drops the sign here too
         putIf(m, QStringLiteral("rsrp"), intOrNull(f.value(2)));
         // EC25 reports SINR as 0..250 in 1/5 dB steps from -20 dB.
         const QVariant raw = intOrNull(f.value(3));
@@ -304,10 +311,13 @@ QVariantMap qcsq(const QStringList &lines)
         }
         putIf(m, QStringLiteral("rsrq"), intOrNull(f.value(4)));
     } else if (mode == QLatin1String("WCDMA")) {
-        putIf(m, QStringLiteral("rssi"), intOrNull(f.value(1)));
-        putIf(m, QStringLiteral("ecio"), numOrNull(f.value(2)));
+        // <rssi>,<rscp>,<ecio>. The EG91 (EG91EFBR06A06M4G) reports the RSSI of every
+        // technology without its sign ("WCDMA",92,-91,-6 with RSCP -91 dBm).
+        putIf(m, QStringLiteral("rssi"), negativeDbm(f.value(1)));
+        putIf(m, QStringLiteral("rscp"), intOrNull(f.value(2)));
+        putIf(m, QStringLiteral("ecio"), numOrNull(f.value(3)));
     } else if (mode == QLatin1String("GSM")) {
-        putIf(m, QStringLiteral("rssi"), intOrNull(f.value(1)));
+        putIf(m, QStringLiteral("rssi"), negativeDbm(f.value(1)));
     }
     return m;
 }
@@ -469,12 +479,27 @@ QVariantList qengNeighbours(const QStringList &lines)
                 n.insert(QStringLiteral("uarfcn"), uarfcn);
                 n.insert(QStringLiteral("dlMHz"), Ec25Tables::utraDlFrequencyMHz(uarfcn.toInt()));
             }
-            putIf(n, QStringLiteral("priority"), intOrNull(f.value(3)));
-            putIf(n, QStringLiteral("psc"), intOrNull(f.value(6)));
-            // EC25 neighbour RSCP/EcNo are reported in tenths (-860 = -86.0 dBm).
-            putIf(n, QStringLiteral("rscp"), numOrNull(f.value(7), 0.1));
-            putIf(n, QStringLiteral("ecno"), numOrNull(f.value(8), 0.1));
-            putIf(n, QStringLiteral("srxlev"), intOrNull(f.value(9)));
+            // RSCP/EcNo are reported in tenths (-860 = -86.0 dBm). The line has two
+            // layouts. Camped on LTE: <uarfcn>,<priority>,<threshHigh>,<threshLow>,
+            // <psc>,<rscp>,<ecno>,<srxlev>. Camped on WCDMA (EG91): <uarfcn>,<rssi>,
+            // <psc>,<rscp>,<ecno>,<set>,<srxlev>,..., where <rssi> is the carrier's
+            // level in tenths of dBm, far below any priority (0..7).
+            const QVariant second = intOrNull(f.value(3));
+            if (second.isValid() && second.toInt() <= -200) {
+                putIf(n, QStringLiteral("rssi"), numOrNull(f.value(3), 0.1));
+                putIf(n, QStringLiteral("psc"), intOrNull(f.value(4)));
+                putIf(n, QStringLiteral("rscp"), numOrNull(f.value(5), 0.1));
+                putIf(n, QStringLiteral("ecno"), numOrNull(f.value(6), 0.1));
+                putIf(n, QStringLiteral("set"), intOrNull(f.value(7)));
+                const QVariant srxlev = intOrNull(f.value(8));
+                if (srxlev.isValid() && srxlev.toInt() > -32768) n.insert(QStringLiteral("srxlev"), srxlev);
+            } else {
+                putIf(n, QStringLiteral("priority"), intOrNull(f.value(3)));
+                putIf(n, QStringLiteral("psc"), intOrNull(f.value(6)));
+                putIf(n, QStringLiteral("rscp"), numOrNull(f.value(7), 0.1));
+                putIf(n, QStringLiteral("ecno"), numOrNull(f.value(8), 0.1));
+                putIf(n, QStringLiteral("srxlev"), intOrNull(f.value(9)));
+            }
         } else if (rat == QLatin1String("GSM")) {
             n.insert(QStringLiteral("kind"), QStringLiteral("gsm"));
             putIf(n, QStringLiteral("mcc"), intOrNull(f.value(2)));

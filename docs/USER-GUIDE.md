@@ -1,8 +1,8 @@
 # qmodem user guide
 
-qmodem 1.4 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`),
+qmodem 1.5 · Quectel EC25 (USB `2c7c:0125`), Sierra Wireless WP76xx (USB `1199:68c0`),
 Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), Cinterion ELS61-E R2 / Zoom 4625
-(USB `1e2d:005b`), generic
+(USB `1e2d:005b`), Quectel EG91 (USB `2c7c:0191`, same layout as the EC25), generic
 3GPP modems · Linux, Qt 6. Modem support and profiles: [MODEMS.md](MODEMS.md).
 
 - [1. Installation](#1-installation)
@@ -517,11 +517,13 @@ hardware; the modem is recognised from its `ATI` answer.
 | Nothing happens from the menu | Run `qmodem` in a terminal to see the error. After an update, rebuild with `makepkg -sfiC` |
 | Banner: "No permission to open /dev/ttyUSB2" | Not in `uucp`, or the session predates it. Use Setup → **Add me to uucp**, then log out and back in |
 | Banner: "ModemManager is using ttyUSB2" | The port rule isn't installed, doesn't list this modem (rules from qmodem 1.0 only know the EC25), or ModemManager wasn't restarted. Use Setup → **Install rule** / **Update rule** |
-| "Looking for a supported modem…" | The USB device isn't present, or its USB id has no profile. Check `lsusb` for `2c7c:0125`, `1199:68c0`, `1915:910a` or `1e2d:005b`, or add a profile ([MODEMS.md](MODEMS.md)) |
+| "Looking for a supported modem…" | The USB device isn't present, or its USB id has no profile. Check `lsusb` for `2c7c:0125`, `2c7c:0191`, `1199:68c0`, `1915:910a` or `1e2d:005b`, or add a profile ([MODEMS.md](MODEMS.md)) |
 | Setup: "no profile matches, using generic 3GPP commands" | The modem answered `ATI` with a model no profile knows. Force a profile in Device → Modem profile, or add one |
 | WP76xx: proprietary commands answer `ERROR` | The `AT!ENTERCND` password differs from the factory `A710`. Set `cndPassword` in a profile override |
 | Cinterion: AT session is on hold | ModemManager may still own interface 02. Install/update the qmodem udev rule from Setup, then let ModemManager release the port; qmodem uses `/dev/ttyACM1` in the observed composition |
 | Cinterion: no GPS/NMEA fix | The ELS61-E R2 manuals do not document a GNSS receiver. Its auxiliary interface label in ModemManager is not proof of GNSS support; see [CINTERION.md](CINTERION.md) |
+| EG91-E: no GNSS page | The EG91-E has no GNSS receiver (datasheet), although its firmware answers `AT+QGPS`. Other EG91 variants keep GNSS; see [EG91.md](EG91.md) |
+| EG91: ModemManager shows the modem as `failed` (`sim-missing`) | Its QMI probe got "Illegal SIM/USIM application state" while the SIM answers on AT. `mmcli -m <n> --reset` re-probes the modem; qmodem is not affected |
 | `qmodemctl` says busy | The GUI holds the port exclusively. Close it, or turn off "Exclusive AT port" |
 | No GNSS data | The engine is off: start it on the GNSS page. Check that the NMEA port is `usbnmea` (**NMEA to USB port**). If gpsd is running, qmodem uses it |
 | WP76xx: no NMEA data | The NMEA port needs `$GPS_START` (sent by qmodem 1.1.1 and later). Use **Reconnect NMEA source** on the GNSS page, and check that no other program (gpsd, ModemManager location) holds `ttyUSB1` |

@@ -49,10 +49,7 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
         const QString at = ports.value(QStringLiteral("at")).toString();
         const QString nmea = m_modem->nmeaPort();
         m_mm->setOwnPorts({ at, nmea });
-        if (m_options.replayNmea.isEmpty()) {
-            const bool nmeaHeld = !m_mm->conflicts().filter(QFileInfo(nmea).fileName()).isEmpty();
-            m_gnss->setNmeaPort(nmeaHeld ? QString() : nmea);
-        }
+        applyNmeaPort();
         // NetworkManager's interface wins while it is connected: modems with two
         // network interfaces (Cinterion ECM) may carry data on either.
         const QString netdev = !m_nm->ipInterface().isEmpty() ? m_nm->ipInterface()
@@ -68,6 +65,7 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
     });
     connect(m_modem, &ModemController::capabilitiesChanged, this, [this] {
         if (m_options.replayNmea.isEmpty()) m_gnss->setInBand(m_modem->capabilities().value(QStringLiteral("gnssInBand")).toBool());
+        applyNmeaPort(); // the variant (and so GNSS) is known once the identity is read
     });
     // Modems whose NMEA port streams only on request (profile setting "nmeaStart").
     connect(m_modem, &ModemController::profileChanged, this, [this] {
@@ -197,11 +195,19 @@ void AppContext::updateIntegration()
         emit integrationChanged();
     }
     // GNSS follows the same rule for the NMEA port.
-    if (m_options.replayNmea.isEmpty()) {
-        const QString nmea = m_modem->nmeaPort();
-        const bool nmeaHeld = !nmea.isEmpty() && !m_mm->conflicts().filter(QFileInfo(nmea).fileName()).isEmpty();
-        m_gnss->setNmeaPort(nmeaHeld ? QString() : nmea);
-    }
+    applyNmeaPort();
+}
+
+// The NMEA port feeds GNSS unless ModemManager holds it, or the modem variant has no
+// receiver (the EG91-E still streams empty sentences on it).
+void AppContext::applyNmeaPort()
+{
+    if (!m_options.replayNmea.isEmpty()) return;
+    const QString nmea = m_modem->nmeaPort();
+    const QVariantMap caps = m_modem->capabilities();
+    const bool noReceiver = caps.value(QStringLiteral("noGnssReceiver")).toBool();
+    const bool nmeaHeld = !nmea.isEmpty() && !m_mm->conflicts().filter(QFileInfo(nmea).fileName()).isEmpty();
+    m_gnss->setNmeaPort(nmeaHeld || noReceiver ? QString() : nmea);
 }
 
 QString AppContext::redact(const QString &kind, const QVariant &value) const

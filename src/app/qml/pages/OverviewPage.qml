@@ -29,11 +29,11 @@ Page {
                 RowLayout {
                     spacing: 6
                     Label {
-                        text: page.sig.rsrp !== undefined ? page.sig.rsrp : "—"
+                        text: page.sig.rsrp !== undefined ? page.sig.rsrp : page.sig.rscp !== undefined ? page.sig.rscp : "—"
                         font.pixelSize: Theme.display
                         color: Theme.quality(page.sig.quality || 0)
                     }
-                    Label { text: "dBm RSRP"; dim: true; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4 }
+                    Label { text: page.sig.rscp !== undefined ? "dBm RSCP" : "dBm RSRP"; dim: true; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4 }
                 }
                 RowLayout {
                     spacing: 8
@@ -46,10 +46,13 @@ Page {
                 columnSpacing: 12
                 rowSpacing: 2
                 Layout.fillWidth: true
-                Label { text: "RSRQ"; dim: true }
-                Label { text: Fmt.dash(page.sig.rsrq) + " dB"; color: Theme.quality(page.sig.rsrqQuality || 0) }
-                Label { visible: App.modem.capabilities.signalRatio !== false; text: App.modem.capabilities.signalRatioLabel || "SINR"; dim: true }
-                Label { visible: App.modem.capabilities.signalRatio !== false; text: Fmt.num(page.sig.sinr, 1) + " dB"; color: Theme.quality(page.sig.sinrQuality || 0) }
+                Label { text: page.sig.rscp !== undefined ? "Ec/Io" : "RSRQ"; dim: true }
+                Label {
+                    text: Fmt.dash(page.sig.rscp !== undefined ? page.sig.ecio : page.sig.rsrq) + " dB"
+                    color: Theme.quality((page.sig.rscp !== undefined ? page.sig.ecioQuality : page.sig.rsrqQuality) || 0)
+                }
+                Label { visible: App.modem.capabilities.signalRatio !== false && page.sig.rscp === undefined; text: App.modem.capabilities.signalRatioLabel || "SINR"; dim: true }
+                Label { visible: App.modem.capabilities.signalRatio !== false && page.sig.rscp === undefined; text: Fmt.num(page.sig.sinr, 1) + " dB"; color: Theme.quality(page.sig.sinrQuality || 0) }
                 Label { text: "RSSI"; dim: true }
                 Label { text: Fmt.dash(page.sig.rssi) + " dBm"; color: Theme.quality(page.sig.rssiQuality || 0) }
             }
@@ -67,7 +70,7 @@ Page {
             textColor: Theme.darkForeground
             fontFamily: Theme.fontFamily
             fontPixelSize: Theme.caption
-            unit: "RSRP dBm · 15 min"
+            unit: (page.sig.rscp !== undefined ? "RSCP" : "RSRP") + " dBm · 15 min"
         }
     }
 
@@ -79,7 +82,11 @@ Page {
         Field { label: qsTr("Operator"); value: page.net.operator }
         Field {
             label: qsTr("Registration")
-            value: page.net.eps ? page.net.eps.statText : undefined
+            // The domain of the technology in use: PS on 3G/2G, EPS on LTE.
+            readonly property string rat: String(page.srv.rat || (page.net.nwinfo ? page.net.nwinfo.act : "") || "").toUpperCase()
+            readonly property bool legacy: rat.indexOf("WCDMA") >= 0 || rat.indexOf("UMTS") >= 0 || rat.indexOf("GSM") >= 0
+            value: (legacy && (page.net.ps || page.net.cs)) ? (page.net.ps || page.net.cs).statText
+                 : page.net.eps ? page.net.eps.statText : undefined
             valueColor: page.net.registered ? Theme.green : Theme.red
         }
         Field {
@@ -94,9 +101,17 @@ Page {
             value: page.srv.band !== undefined ? (page.srv.rat ? page.srv.rat + " " : "") + "B" + page.srv.band
                  : page.net.nwinfo ? page.net.nwinfo.band : undefined
         }
-        Field { label: qsTr("EARFCN"); value: page.srv.earfcn; unit: page.srv.dlMHz !== undefined ? "↓ " + Fmt.mhz(page.srv.dlMHz) : "" }
-        Field { label: qsTr("Cell"); value: page.srv.enbId !== undefined ? App.redact("cell", "eNB " + page.srv.enbId + " / " + page.srv.sector) : undefined }
-        Field { label: qsTr("PCI · TAC"); value: page.srv.pci !== undefined ? page.srv.pci + " · " + App.redact("cell", page.srv.tacHex) : undefined }
+        Field { label: page.srv.uarfcn !== undefined ? qsTr("UARFCN") : qsTr("EARFCN"); value: page.srv.earfcn !== undefined ? page.srv.earfcn : page.srv.uarfcn; unit: page.srv.dlMHz !== undefined ? "↓ " + Fmt.mhz(page.srv.dlMHz) : "" }
+        Field {
+            label: qsTr("Cell")
+            value: page.srv.enbId !== undefined ? App.redact("cell", "eNB " + page.srv.enbId + " / " + page.srv.sector)
+                 : page.srv.lacHex !== undefined && page.srv.ciHex !== undefined ? App.redact("cell", page.srv.ciHex) : undefined
+        }
+        Field {
+            label: page.srv.psc !== undefined ? qsTr("PSC · LAC") : qsTr("PCI · TAC")
+            value: page.srv.pci !== undefined ? page.srv.pci + " · " + App.redact("cell", page.srv.tacHex)
+                 : page.srv.psc !== undefined ? page.srv.psc + " · " + App.redact("cell", page.srv.lacHex) : undefined
+        }
         Field { label: qsTr("Radio"); value: page.net.cfunText }
     }
 

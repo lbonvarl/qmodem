@@ -1,0 +1,230 @@
+# Quectel EG91-E (firmware EG91EFBR06A06M4G, USB 2c7c:0191) answers, captured on the
+# AT interface (ttyUSB2) while the module was registered on WCDMA 900. Response lines
+# and blank lines follow the module; identifiers (IMEI, IMSI, ICCID, SMSC), cell
+# identity, PLMN, operator, neighbour PSCs and addresses are replaced by test values.
+# Quirks kept on purpose: AT+QCSQ reports the WCDMA RSSI without its sign, the
+# WCDMA neighbour lines use the layout of a module camped on WCDMA, AT+QCAINFO and
+# AT+CPOL? are refused, and AT+QGPS answers although the EG91-E has no GNSS receiver.
+#
+# "### <command>" starts an entry; the last line is the final result code. Used by
+# qmodem-sim --model eg91 and by tests/tst_eg91.
+
+### ATI
+Quectel
+EG91
+Revision: EG91EFBR06A06M4G
+
+OK
+### AT+CGMR
+EG91EFBR06A06M4G
+
+OK
+### AT+CGMM
+EG91
+
+OK
+### AT+QGMR
+EG91EFBR06A06M4G_01.006.01.006
+
+OK
+### AT+CSUB
+SubEdition: V02
+
+OK
+### AT+CGSN
+356938035643829
+
+OK
+### AT+CPIN?
++CPIN: READY
+
+OK
+### AT+QPINC?
++QPINC: "SC",3,10
++QPINC: "P2",3,10
+
+OK
+### AT+CLCK="SC",2
++CLCK: 0
+
+OK
+### AT+CIMI
+001010123456789
+
+OK
+### AT+QCCID
++QCCID: 8988211000000000001F
+
+OK
+### AT+CNUM
+
+OK
+### AT+CSCA?
++CSCA: "+10000000000",145
+
+OK
+### AT+QINISTAT
++QINISTAT: 7
+
+OK
+### AT+QSIMDET?
++QSIMDET: 0,0
+
+OK
+### AT+QSIMSTAT?
++QSIMSTAT: 0,1
+
+OK
+### AT+CRSM=176,28486,0,0,17
++CRSM: 144,0,"0053696D4E6574FFFFFFFFFFFFFFFFFFFF"
+
+OK
+### AT+QCFG="band"
++QCFG: "band",0x93,0x80800c5,0x0
+
+OK
+### AT+QCFG="nwscanmode"
++QCFG: "nwscanmode",0
+
+OK
+### AT+QCFG="nwscanseq"
++QCFG: "nwscanseq",0403010205
+
+OK
+### AT+QCFG="roamservice"
++QCFG: "roamservice",255
+
+OK
+### AT+QCFG="servicedomain"
++QCFG: "servicedomain",2
+
+OK
+### AT+QCFG="usbnet"
++QCFG: "usbnet",0
+
+OK
+### AT+QURCCFG="urcport"
++QURCCFG: "urcport","usbmodem"
+
+OK
+### AT+QNWLOCK="common/4g"
++QNWLOCK: "common/4g",0
+
+OK
+### AT+QCSQ
++QCSQ: "WCDMA",92,-91,-6
+
+OK
+### AT+QENG="servingcell"
++QENG: "servingcell","NOCONN","WCDMA",001,01,1A2B,3C4D5E6,10564,296,2,-91,-6,-,-,-,-,-
+
+OK
+### AT+QENG="neighbourcell"
++QENG: "neighbourcell","WCDMA",10564,-778,41,-980,-75,3,-32768,-
++QENG: "neighbourcell","WCDMA",10564,-778,227,-980,-75,3,-32768,-
++QENG: "neighbourcell","WCDMA",10564,-778,396,-890,-115,2,-23,-
++QENG: "neighbourcell","WCDMA",10564,-778,195,-920,-145,2,-29,-
+
+OK
+### AT+CREG?
++CREG: 0,1
+
+OK
+### AT+CGREG?
++CGREG: 0,1
+
+OK
+### AT+CEREG?
++CEREG: 0,4
+
+OK
+### AT+COPS?
++COPS: 0,0,"SimNet",2
+
+OK
+### AT+QNWINFO
++QNWINFO: "WCDMA","00101","WCDMA 2100",10564
+
+OK
+### AT+QSPN
++QSPN: "SimNet","SimNet","SimNet",0,"00101"
+
+OK
+### AT+CGDCONT?
++CGDCONT: 1,"IP","internet","0.0.0.0",0,0,0,0
+
+OK
+### AT+CGACT?
++CGACT: 1,0
+
+OK
+### AT+CGPADDR
++CGPADDR: 1,"0.0.0.0"
+
+OK
+### AT+CGCONTRDP
+
+OK
+### AT+QICSGP=1
++QICSGP: 1,"internet","","",0
+
+OK
+### AT+QIACT?
+
+OK
+### AT+QGDCNT?
++QGDCNT: 0,0
+
+OK
+### AT$QCRMCALL?
+
+OK
+### AT+QTEMP
++QTEMP: 29,25,25
+
+OK
+### AT+CBC
++CBC: 0,12,3561
+
+OK
+### AT+QLTS=1
+
+OK
+### AT+QGPS?
++QGPS: 0
+
+OK
+### AT+QGPSCFG="outport"
++QGPSCFG: "outport",usbnmea
+
+OK
+### AT+QGPSCFG="nmeasrc"
++QGPSCFG: "nmeasrc",1
+
+OK
+### AT+QGPSCFG="gnssconfig"
++QGPSCFG: "gnssconfig",1
+
+OK
+### AT+QGPSCFG="autogps"
++QGPSCFG: "autogps",0
+
+OK
+### AT+QGPSCFG="gpsnmeatype"
++QGPSCFG: "gpsnmeatype",31
+
+OK
+### AT+QCAINFO
+ERROR
+### AT+CPOL?
++CME ERROR: 3
+### AT+QADC=0
++QADC: 1,668
+
+OK
+### AT+CCHO=?
+
+OK
+### AT+CSIM=?
+
+OK

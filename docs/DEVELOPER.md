@@ -39,7 +39,7 @@ qmodem/
 │   ├── shaders/maptint.frag  map tile recolouring (compiled with qt_add_shaders)
 │   └── qml/                  Main, Fmt/Icons/Ui singletons, components/, pages/
 ├── src/cli/                  qmodemctl
-├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|wp76|nrf9151*|els61), wp76.at and els61.at (recorded answers)
+├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|eg91|wp76|nrf9151*|els61), wp76.at, els61.at and eg91.at (recorded answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tests/                    QtTest suites
 ├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example
@@ -287,6 +287,7 @@ ctest --test-dir build --output-on-failure
 | `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
+| `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.

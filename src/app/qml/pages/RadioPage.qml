@@ -35,18 +35,22 @@ Page {
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Technology"); value: page.srv.rat ? page.srv.rat + (page.srv.duplex ? " " + page.srv.duplex : "") : undefined }
         Field { label: qsTr("PLMN"); value: page.srv.mcc !== undefined ? String(page.srv.mcc).padStart(3, "0") + "-" + String(page.srv.mnc).padStart(2, "0") : undefined }
-        Field { label: qsTr("Cell ID"); value: page.srv.ciHex !== undefined ? App.redact("cell", page.srv.ciHex + "  (eNB " + page.srv.enbId + ", sector " + page.srv.sector + ")") : undefined }
-        Field { label: qsTr("PCI"); value: page.srv.pci }
-        Field { label: qsTr("EARFCN · band"); value: page.srv.earfcn !== undefined ? page.srv.earfcn + " · B" + page.srv.band : undefined }
+        Field { label: qsTr("Cell ID"); value: page.srv.ciHex !== undefined ? App.redact("cell", page.srv.ciHex + (page.srv.enbId !== undefined ? "  (eNB " + page.srv.enbId + ", sector " + page.srv.sector + ")" : "")) : undefined }
+        Field { label: page.srv.psc !== undefined ? qsTr("PSC") : qsTr("PCI"); value: page.srv.pci !== undefined ? page.srv.pci : page.srv.psc }
+        Field { visible: page.srv.uarfcn === undefined; label: qsTr("EARFCN · band"); value: page.srv.earfcn !== undefined ? page.srv.earfcn + " · B" + page.srv.band : undefined }
+        Field { visible: page.srv.uarfcn !== undefined; label: qsTr("UARFCN"); value: page.srv.uarfcn }
         Field { label: qsTr("Downlink"); value: Fmt.mhz(page.srv.dlMHz); unit: page.srv.dlBwMHz !== undefined ? page.srv.dlBwMHz + " MHz wide" : "" }
-        Field { label: qsTr("Uplink"); value: Fmt.mhz(page.srv.ulMHz); unit: page.srv.ulBwMHz !== undefined ? page.srv.ulBwMHz + " MHz wide" : "" }
-        Field { label: qsTr("TAC"); value: page.srv.tacHex !== undefined ? App.redact("cell", page.srv.tacHex + " (" + page.srv.tac + ")") : undefined }
-        Field { label: qsTr("RSRP"); value: page.srv.rsrp; unit: "dBm"; valueColor: Theme.quality(page.sig.rsrpQuality || 0) }
-        Field { label: qsTr("RSRQ"); value: page.srv.rsrq; unit: "dB"; valueColor: Theme.quality(page.sig.rsrqQuality || 0) }
-        Field { visible: page.caps.signalRatio !== false; label: page.caps.signalRatioLabel || "SINR"; value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
-        Field { label: qsTr("RSSI"); value: page.srv.rssi; unit: "dBm" }
+        Field { visible: page.srv.ulMHz !== undefined || page.srv.rscp === undefined; label: qsTr("Uplink"); value: Fmt.mhz(page.srv.ulMHz); unit: page.srv.ulBwMHz !== undefined ? page.srv.ulBwMHz + " MHz wide" : "" }
+        Field { visible: page.srv.lacHex === undefined; label: qsTr("TAC"); value: page.srv.tacHex !== undefined ? App.redact("cell", page.srv.tacHex + " (" + page.srv.tac + ")") : undefined }
+        Field { visible: page.srv.lacHex !== undefined; label: qsTr("LAC · RAC"); value: App.redact("cell", page.srv.lacHex + " (" + page.srv.lac + ")" + (page.srv.rac !== undefined ? " · " + page.srv.rac : "")) }
+        Field { visible: page.srv.rscp !== undefined; label: qsTr("RSCP"); value: page.srv.rscp; unit: "dBm"; valueColor: page.sig.rscpQuality !== undefined ? Theme.quality(page.sig.rscpQuality) : Theme.foreground }
+        Field { visible: page.srv.rscp !== undefined; label: qsTr("Ec/Io"); value: page.srv.ecio !== undefined ? page.srv.ecio : page.srv.ecno; unit: "dB"; valueColor: page.sig.ecioQuality !== undefined ? Theme.quality(page.sig.ecioQuality) : Theme.foreground }
+        Field { visible: page.srv.rscp === undefined; label: qsTr("RSRP"); value: page.srv.rsrp; unit: "dBm"; valueColor: Theme.quality(page.sig.rsrpQuality || 0) }
+        Field { visible: page.srv.rscp === undefined; label: qsTr("RSRQ"); value: page.srv.rsrq; unit: "dB"; valueColor: Theme.quality(page.sig.rsrqQuality || 0) }
+        Field { visible: page.caps.signalRatio !== false && page.srv.rscp === undefined; label: page.caps.signalRatioLabel || "SINR"; value: Fmt.num(page.sig.sinr, 1); unit: "dB"; valueColor: Theme.quality(page.sig.sinrQuality || 0) }
+        Field { label: qsTr("RSSI"); value: page.srv.rssi !== undefined ? page.srv.rssi : page.sig.rssi; unit: "dBm" }
         Field { label: qsTr("RSRP diversity"); value: page.sig.rsrpRxD; unit: "dBm"; visible: page.sig.rsrpRxD !== undefined }
-        Field { label: qsTr("Srxlev"); value: page.srv.srxlev }
+        Field { visible: page.srv.srxlev !== undefined || page.srv.rscp === undefined; label: qsTr("Srxlev"); value: page.srv.srxlev }
         Field { label: qsTr("Tx power"); value: page.srv.txPower; unit: "dBm"; visible: page.srv.emmState !== undefined }
         Field { label: qsTr("EMM · PS"); value: page.srv.emmState ? page.srv.emmState + " · " + Fmt.dash(page.srv.psState) : undefined; visible: page.srv.emmState !== undefined }
     }
@@ -106,17 +110,17 @@ Page {
 
         Chart {
             windowSeconds: page.chartWindow; paused: historyCard.chartsPaused
-            name: "RSRP"; series: App.modem.rsrpSeries; tone: Theme.accent; lo: -130; hi: -60
+            name: page.sig.rscp !== undefined ? "RSCP" : "RSRP"; series: App.modem.rsrpSeries; tone: Theme.accent; lo: -130; hi: -60
             bands: [{ from: -130, to: -100, color: Theme.alpha(Theme.red, 0.05) }, { from: -80, to: -60, color: Theme.alpha(Theme.green, 0.05) }]
         }
         Chart {
             windowSeconds: page.chartWindow; paused: historyCard.chartsPaused
-            name: "RSRQ"; series: App.modem.rsrqSeries; tone: Theme.cyan; lo: -25; hi: -3
+            name: page.sig.rscp !== undefined ? "Ec/Io" : "RSRQ"; series: App.modem.rsrqSeries; tone: Theme.cyan; lo: -25; hi: -3
             bands: [{ from: -25, to: -15, color: Theme.alpha(Theme.red, 0.05) }]
         }
         Chart {
             windowSeconds: page.chartWindow; paused: historyCard.chartsPaused
-            visible: page.caps.signalRatio !== false
+            visible: page.caps.signalRatio !== false && page.sig.rscp === undefined
             name: page.caps.signalRatioLabel || "SINR"; series: App.modem.sinrSeries; tone: Theme.green; lo: -10; hi: 30
             bands: [{ from: -10, to: 0, color: Theme.alpha(Theme.red, 0.05) }, { from: 20, to: 30, color: Theme.alpha(Theme.green, 0.05) }]
         }

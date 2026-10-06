@@ -82,7 +82,8 @@ Page {
         Field { label: qsTr("PRI"); value: page.id_.priPartNumber !== undefined ? page.id_.priPartNumber + " · " + Fmt.dash(page.id_.carrierPri) : undefined; wrap: true; visible: page.id_.priPartNumber !== undefined }
         Field { label: qsTr("IMEI"); value: App.redact("imei", page.id_.imei) }
         Field { label: qsTr("Serial (FSN)"); value: App.redact("imei", page.id_.fsn); visible: page.id_.fsn !== undefined }
-        Field { label: qsTr("USB product"); value: page.ports.product ? [page.ports.manufacturer, page.ports.product].filter(x => !!x).join(" ") : undefined }
+        Field { label: qsTr("USB product"); value: page.ports.product ? [page.ports.manufacturer, page.ports.product].filter(x => !!x).join(" ") : undefined;
+                hint: page.ports.product === "Android" ? qsTr("default USB strings of this module") : "" }
     }
 
     Card {

@@ -57,7 +57,7 @@ Rectangle {
             spacing: 6
             SignalBars { quality: strip.sig.quality !== undefined ? strip.sig.quality : 0; maxHeight: 12; barWidth: 3 }
             Label {
-                text: strip.sig.rsrp !== undefined ? strip.sig.rsrp + " dBm" : "—"
+                text: strip.sig.rsrp !== undefined ? strip.sig.rsrp + " dBm" : strip.sig.rscp !== undefined ? strip.sig.rscp + " dBm" : "—"
                 color: Theme.quality(strip.sig.quality !== undefined ? strip.sig.quality : 0)
             }
         }

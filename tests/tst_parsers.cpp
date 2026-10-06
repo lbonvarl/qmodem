@@ -122,6 +122,20 @@ private slots:
         QVERIFY(qAbs(q.value("sinr").toDouble() - 1.6) < 1e-9);
         QCOMPARE(P::qcsq({ "+QCSQ: \"NOSERVICE\"" }).value("sysmode").toString(), QStringLiteral("NOSERVICE"));
 
+        // EG91 on WCDMA: the RSSI loses its sign, RSCP and EcIo follow.
+        const QVariantMap w = P::qcsq({ "+QCSQ: \"WCDMA\",92,-91,-6" });
+        QCOMPARE(w.value("sysmode").toString(), QStringLiteral("WCDMA"));
+        QCOMPARE(w.value("rssi").toInt(), -92);
+        QCOMPARE(w.value("rscp").toInt(), -91);
+        QCOMPARE(w.value("ecio").toDouble(), -6.0);
+        QCOMPARE(P::qcsq({ "+QCSQ: \"WCDMA\",-92,-91,-6" }).value("rssi").toInt(), -92);
+        QCOMPARE(P::qcsq({ "+QCSQ: \"GSM\",70" }).value("rssi").toInt(), -70);
+        // EG91 on LTE: "LTE",<rssi>,<rsrp>,<sinr>,<rsrq> with the same unsigned RSSI.
+        const QVariantMap l = P::qcsq({ "+QCSQ: \"LTE\",67,-99,113,-13" });
+        QCOMPARE(l.value("rssi").toInt(), -67);
+        QCOMPARE(l.value("rsrp").toInt(), -99);
+        QCOMPARE(l.value("rsrq").toInt(), -13);
+
         const QVariantMap info = P::qnwinfo({ "+QNWINFO: \"FDD LTE\",\"20810\",\"LTE BAND 7\",2825" });
         QCOMPARE(info.value("bandNumber").toInt(), 7);
         QCOMPARE(info.value("channel").toInt(), 2825);
@@ -183,6 +197,51 @@ private slots:
         QCOMPARE(w.value("psc").toInt(), 152);
         QVERIFY(qAbs(w.value("rscp").toDouble() + 86.0) < 1e-9);
         QVERIFY(qAbs(w.value("ecno").toDouble() + 10.0) < 1e-9);
+    }
+
+    void eg91OnLte()
+    {
+        // EG91-E camped on LTE B3 (cell identity altered): same layout as the EC25,
+        // SINR 5 dB and no Srxlev ("-"), and the unsigned RSSI.
+        const QVariantMap srv = P::qengServing({ "+QENG: \"servingcell\",\"NOCONN\",\"LTE\",\"FDD\",001,01,1A2B3C4,201,1501,3,5,5,4D2,-99,-12,-66,5,-" });
+        QCOMPARE(srv.value("rat").toString(), QStringLiteral("LTE"));
+        QCOMPARE(srv.value("band").toInt(), 3);
+        QCOMPARE(srv.value("earfcn").toInt(), 1501);
+        QCOMPARE(srv.value("pci").toInt(), 201);
+        QCOMPARE(srv.value("tac").toInt(), 0x4d2);
+        QCOMPARE(srv.value("rsrp").toInt(), -99);
+        QCOMPARE(srv.value("rssi").toInt(), -66);
+        QCOMPARE(srv.value("sinr").toInt(), 5);
+        QVERIFY(!srv.contains("srxlev"));
+        const QVariantList n = P::qengNeighbours({ "+QENG: \"neighbourcell intra\",\"LTE\",1501,201,-12,-99,-67,-20,-,-,-,-,-" });
+        QCOMPARE(n.size(), 1);
+        QCOMPARE(n.at(0).toMap().value("kind").toString(), QStringLiteral("intra"));
+        QCOMPARE(n.at(0).toMap().value("rsrp").toInt(), -99);
+    }
+
+    void neighboursCampedOnWcdma()
+    {
+        // EG91 while camped on WCDMA (PSCs altered): <uarfcn>,<rssi x10>,<psc>,
+        // <rscp x10>,<ecno x10>,<set>,<srxlev>,-. -32768 means "not measured".
+        const QStringList lines = {
+            "+QENG: \"neighbourcell\",\"WCDMA\",2950,-778,51,-980,-75,3,-32768,-",
+            "+QENG: \"neighbourcell\",\"WCDMA\",2950,-778,396,-890,-115,2,-23,-",
+        };
+        const QVariantList n = P::qengNeighbours(lines);
+        QCOMPARE(n.size(), 2);
+        const QVariantMap a = n.at(0).toMap();
+        QCOMPARE(a.value("kind").toString(), QStringLiteral("wcdma"));
+        QCOMPARE(a.value("uarfcn").toInt(), 2950);
+        QCOMPARE(a.value("psc").toInt(), 51);
+        QVERIFY(qAbs(a.value("rscp").toDouble() + 98.0) < 1e-9);
+        QVERIFY(qAbs(a.value("ecno").toDouble() + 7.5) < 1e-9);
+        QVERIFY(qAbs(a.value("rssi").toDouble() + 77.8) < 1e-9);
+        QVERIFY(!a.contains("srxlev"));
+        QVERIFY(!a.contains("priority"));
+        const QVariantMap b = n.at(1).toMap();
+        QCOMPARE(b.value("psc").toInt(), 396);
+        QVERIFY(qAbs(b.value("rscp").toDouble() + 89.0) < 1e-9);
+        QCOMPARE(b.value("srxlev").toInt(), -23);
     }
 
     void radioConfig()

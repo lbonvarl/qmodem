@@ -9,6 +9,7 @@ show only what that modem supports.
 | Modem | USB id | Driver | Status |
 |---|---|---|---|
 | Quectel EC25 (EC25-E, EG25) | `2c7c:0125` | `quectel-ec25` | Full support, validated on EC25-E `EC25EFAR08A07M4G` |
+| Quectel EG91 (EG91-E) | `2c7c:0191` | `quectel-ec25` | Validated on EG91-E `EG91EFBR06A06M4G`: radio, SIM/eUICC, 3G fallback. No GNSS on the -E; [details](EG91.md) |
 | Sierra Wireless WP76xx (WP7607 on a mangOH board) | `1199:68c0` | `sierra-wp76` | Full support, validated on WP7607 `SWI9X07Y_02.37.06.05` |
 | Nordic nRF9151 (Thingy:91 X) | `1915:910a` | `nordic-nrf91` | USB/native read-only telemetry validated on modem firmware 2.0.2; writes/SLM/Serial Modem simulated, [firmware details](NORDIC.md) |
 | Cinterion ELS61-E R2 / Zoom 4625 | `1e2d:005b` | `cinterion-els61` | Integrated against vendor documentation; USB identity and firmware 02.000 observed; direct qmodem polling pending UI test, [details](CINTERION.md) |
@@ -16,7 +17,7 @@ show only what that modem supports.
 
 ### What each modem supports
 
-| Feature | EC25 | WP76xx | Cinterion | Generic |
+| Feature | EC25 / EG91 | WP76xx | Cinterion | Generic |
 |---|---|---|---|---|
 | Serving cell | `AT+QENG` | `AT!GSTATUS?` + `AT!LTEINFO?` (RSRP per antenna, Tx power, EMM/RRC state) | `AT^SMONI` (2G/3G/4G) | Registration only |
 | Signal | `AT+QCSQ` (RSRP/RSRQ/SINR/RSSI) | `AT!GSTATUS?` | `AT^SMONI` + `AT+CSQ` | `AT+CSQ` (RSSI) |
@@ -25,7 +26,7 @@ show only what that modem supports.
 | Access technology | `AT+QCFG="nwscanmode"` | `AT!SELRAT` (modes listed by the module) | GSM/UMTS/LTE modes via `AT^SXRAT` | – |
 | Scan order, roaming, service domain, cell lock | ✓ | – | – | – |
 | Temperature, voltage | `AT+QTEMP`, `AT+CBC` | `AT!PCTEMP?`, `AT!PCVOLT?` | `AT^SCTM?` (temperature after `AT^SCTM=0,1`), voltage `AT^SBV` | – |
-| GNSS engine | `AT+QGPS`, `AT+QGPSCFG` | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | No documented GNSS | – |
+| GNSS engine | `AT+QGPS`, `AT+QGPSCFG` (not on the EG91-E) | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | No documented GNSS | – |
 | eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` |
 | EID without reading the eUICC | – | `AT+CCID` | – | – |
 | Module ping, DNS, NTP, data counters | Ping/DNS/NTP/counters | – | Ping/DNS; NTP and module counters not integrated | – |
@@ -39,6 +40,7 @@ port and runs the data call for NetworkManager.
 | Modem | qmodem | ModemManager |
 |---|---|---|
 | EC25 | if01 NMEA (ttyUSB1), if02 AT (ttyUSB2) | QMI (cdc-wdm0), if03 AT (ttyUSB3) |
+| EG91 | if01 NMEA (ttyUSB1), if02 AT (ttyUSB2) | QMI (cdc-wdm0), if03 AT (ttyUSB3) |
 | WP76xx | if02 NMEA (ttyUSB1), if03 AT (ttyUSB2) | QMI (cdc-wdm0) only |
 | Cinterion ELS61-E R2 | if02 secondary AT (normally ttyACM1) | if00 primary AT, auxiliary interfaces and ECM if0a/if0c |
 
@@ -55,6 +57,21 @@ The Cinterion USB profile selects the secondary AT interface while leaving both 
 and the primary AT interface to ModemManager. CMUX is available in the AT specification,
 but qmodem keeps it off because the device already presents multiple USB channels. See
 [CINTERION.md](CINTERION.md) for the observed interface layout and test status.
+
+### EG91 specifics
+
+The EG91 shares the EC25 driver and port layout; its own profile (`quectel-eg91`) sets the
+LTE bands of the EG91-E (B1/3/7/8/20/28), the quick commands and the GNSS rule below. See
+[EG91.md](EG91.md) for what was verified and how the 3G readings differ.
+
+- **No GNSS on the EG91-E:** the datasheet lists a GNSS receiver only for some variants, yet
+  every variant answers `AT+QGPS`. The profile setting `noGnssRevision` is a regular
+  expression matched against the `ATI` revision; on a match the GNSS page and controls are
+  hidden. The bundled value `^EG91E(?!X)` covers the EG91-E (`EG91EFBR…`) and leaves the
+  EG91-EX, -NA, -NAX, -JP, -VX and -AUX with GNSS. Override it in
+  `~/.config/qmodem/modems/quectel-eg91.json` if your variant differs.
+- **3G and 2G:** when the module is on WCDMA, the signal shows RSCP and Ec/Io instead of
+  RSRP/RSRQ, and the serving cell shows PSC, UARFCN, LAC and RAC.
 
 ### WP76xx specifics
 
@@ -113,7 +130,7 @@ files** or restart qmodem.
 | `ports` | USB interface number per role: `at`, `nmea`, `dm`, `modem` (secondary AT), `qmi`, `ecm`. `bInterfaceNumber` is hex in sysfs; write the decimal value (0x13 → 19). |
 | `library` | Command sets shown on the Commands page: `3gpp`, `quectel`, `sierra`, `qualcomm`, `nordic`, `nordic-slm`, `cinterion`. |
 | `quickCommands` | Default quick commands for this modem. Your own edits are stored per modem. |
-| `settings` | Driver settings, merged key by key with the bundled profile. EC25: `lteBands`; WP76: `cndPassword`, `legatoHost`; Cinterion: supported `lteBands`; Nordic: board band limits. Any modem may define `nmeaStart`. |
+| `settings` | Driver settings, merged key by key with the bundled profile. EC25 and EG91: `lteBands`, and for the EG91 `noGnssRevision`; WP76: `cndPassword`, `legatoHost`; Cinterion: supported `lteBands`; Nordic: board band limits. Any modem may define `nmeaStart`. |
 
 ### Override a setting
 

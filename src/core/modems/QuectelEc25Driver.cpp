@@ -1,5 +1,7 @@
 #include "modems/QuectelEc25Driver.h"
 
+#include <QRegularExpression>
+
 #include "at/AtParse.h"
 #include "ec25/Ec25Parsers.h"
 #include "ec25/Ec25Tables.h"
@@ -185,12 +187,12 @@ QList<DriverStep> QuectelEc25Driver::steps(const QString &group) const
     return {};
 }
 
-QVariantMap QuectelEc25Driver::capabilities(const ModemState &) const
+QVariantMap QuectelEc25Driver::capabilities(const ModemState &state) const
 {
     QVariantList bands = profile().settings.value(QStringLiteral("lteBands")).toList();
     if (bands.isEmpty())
         for (int b : T::ec25eLteBands()) bands << b;
-    return {
+    QVariantMap caps = {
         { QStringLiteral("bandEditor"), QStringLiteral("mask") },
         { QStringLiteral("lteBands"), bands },
         { QStringLiteral("ratModes"), QVariantList{
@@ -215,6 +217,17 @@ QVariantMap QuectelEc25Driver::capabilities(const ModemState &) const
         { QStringLiteral("euicc"), true },
         { QStringLiteral("rebootCommand"), QStringLiteral("AT+CFUN=1,1") },
     };
+    // Some variants of a family share the firmware, so they answer AT+QGPS without
+    // having a receiver (EG91-E: no GNSS in its datasheet). The profile names the
+    // revisions without one.
+    const QString noGnss = profile().settings.value(QStringLiteral("noGnssRevision")).toString();
+    const QString revision = state.identity.value(QStringLiteral("revision")).toString();
+    if (!noGnss.isEmpty() && !revision.isEmpty()
+        && QRegularExpression(noGnss, QRegularExpression::CaseInsensitiveOption).match(revision).hasMatch()) {
+        caps.insert(QStringLiteral("gnss"), false);
+        caps.insert(QStringLiteral("noGnssReceiver"), true); // the app leaves the NMEA port closed
+    }
+    return caps;
 }
 
 QStringList QuectelEc25Driver::actionCommands(const QString &action, const QVariantMap &args, const ModemState &state) const

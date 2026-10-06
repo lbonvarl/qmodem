@@ -51,6 +51,8 @@ int rsrpQuality(double dbm);
 int rsrqQuality(double db);
 int sinrQuality(double db);
 int rssiQuality(double dbm);
+int rscpQuality(double dbm);       // UMTS
+int ecioQuality(double db);        // UMTS
 QString qualityText(int q);
 // 0..100 % from RSRP, for a compact signal indicator.
 int rsrpPercent(double dbm);

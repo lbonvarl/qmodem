@@ -115,6 +115,48 @@ private slots:
         QCOMPARE(p.netdev, QStringLiteral("wwp0s29u1u5i4"));
     }
 
+    void discoveryEg91FromFakeSysfs()
+    {
+        // Quectel EG91-E (2c7c:0191): same interface layout as the EC25.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dev = root.filePath(QStringLiteral("1-1.5"));
+        auto write = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        };
+        write(dev + "/idVendor", "2c7c\n");
+        write(dev + "/idProduct", "0191\n");
+        write(dev + "/manufacturer", "Android\n"); // the EG91's default USB strings
+        write(dev + "/product", "Android\n");
+        for (int i = 0; i < 4; ++i) {
+            const QString iface = dev + QStringLiteral("/1-1.5:1.%1").arg(i);
+            write(iface + "/bInterfaceNumber", QStringLiteral("%1\n").arg(i, 2, 10, QLatin1Char('0')).toLatin1());
+            QDir().mkpath(iface + QStringLiteral("/ttyUSB%1").arg(i));
+        }
+        const QString qmi = dev + QStringLiteral("/1-1.5:1.4");
+        write(qmi + "/bInterfaceNumber", "04\n");
+        QDir().mkpath(qmi + "/usbmisc/cdc-wdm0");
+        QDir().mkpath(qmi + "/net/wwp0s29u1u5i4");
+
+        const ModemPorts p = Discovery::find(root.path());
+        QVERIFY(p.found);
+        QCOMPARE(p.profileId, QStringLiteral("quectel-eg91"));
+        QCOMPARE(p.nmea, QStringLiteral("/dev/ttyUSB1"));
+        QCOMPARE(p.at, QStringLiteral("/dev/ttyUSB2"));
+        QCOMPARE(p.modem, QStringLiteral("/dev/ttyUSB3"));
+        QCOMPARE(p.qmi, QStringLiteral("/dev/cdc-wdm0"));
+        // Same driver as the EC25, its own profile, bands and model pattern.
+        const ModemProfile eg91 = ModemProfiles::byId(QStringLiteral("quectel-eg91"));
+        QCOMPARE(eg91.driver, QStringLiteral("quectel-ec25"));
+        QVERIFY(eg91.matchesModel(QStringLiteral("Quectel\nEG91\nRevision: EG91EFBR06A06M4G")));
+        QVERIFY(!ModemProfiles::byId(QStringLiteral("quectel-ec25")).matchesModel(QStringLiteral("Quectel\nEG91\nRevision: EG91EFBR06A06M4G")));
+        QCOMPARE(ModemProfiles::resolve({}, {}, QStringLiteral("Quectel\nEG91\nRevision: EG91EFBR06A06M4G")).id, QStringLiteral("quectel-eg91"));
+        QCOMPARE(ModemProfiles::resolve({}, {}, QStringLiteral("Quectel\nEC25\nRevision: EC25EFAR08A07M4G")).id, QStringLiteral("quectel-ec25"));
+    }
+
     void discoveryWp76FromFakeSysfs()
     {
         // Sierra WP7607 (qcserial): if00 DM, if02 NMEA, if03 AT, if08 QMI,

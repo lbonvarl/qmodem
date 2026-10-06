@@ -251,6 +251,24 @@ int rssiQuality(double dbm)
     return 1;
 }
 
+int rscpQuality(double dbm)
+{
+    if (dbm >= 0 || dbm < -121) return 0;
+    if (dbm >= -75) return 4;
+    if (dbm >= -85) return 3;
+    if (dbm >= -95) return 2;
+    return 1;
+}
+
+int ecioQuality(double db)
+{
+    if (db > 0 || db < -30) return 0;
+    if (db >= -6) return 4;
+    if (db >= -10) return 3;
+    if (db >= -14) return 2;
+    return 1;
+}
+
 QString qualityText(int q)
 {
     switch (q) {

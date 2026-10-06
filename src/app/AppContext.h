@@ -88,6 +88,7 @@ signals:
     void modemProfilesChanged();
 
 private:
+    void applyNmeaPort();
     void updateIntegration();
 
     AppOptions m_options;

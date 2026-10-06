@@ -1,7 +1,7 @@
 # qmodem
 
-**A cellular modem workbench for Linux**, for Quectel EC25, Sierra Wireless WP76xx, Nordic
-nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a generic 3GPP fallback
+**A cellular modem workbench for Linux**, for Quectel EC25 and EG91, Sierra Wireless WP76xx,
+Nordic nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a generic 3GPP fallback
 for other modems. It covers radio, SIM/eSIM, the data
 connection, GNSS and an AT terminal in one window. It takes its ideas from Quectel
 QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarchy.org).
@@ -49,6 +49,8 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
 
 - A supported modem:
   - Quectel EC25 (USB `2c7c:0125`, tested on EC25-E firmware `EC25EFAR08A07M4G`)
+  - Quectel EG91 (USB `2c7c:0191`, tested on EG91-E firmware `EG91EFBR06A06M4G`; no GNSS on
+    the -E; [details](docs/EG91.md))
   - Sierra Wireless WP76xx (USB `1199:68c0`, tested on a WP7607 `SWI9X07Y_02.37.06.05` on a
     mangOH board)
   - Nordic nRF9151 / Thingy:91 X (USB `1915:910a`, requires an application exposing AT commands;
@@ -68,7 +70,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.4.4-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-1.5.0-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -98,6 +100,7 @@ Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 | [User guide](docs/USER-GUIDE.md) | Every page, the terminal and quick commands, safety, privacy, theming, CLI, files, troubleshooting |
 | [Modems](docs/MODEMS.md) | Supported modems and their features, recognition, profile files, adding a modem |
 | [Nordic / Thingy:91 X](docs/NORDIC.md) | Firmware choice, supported features, limitations, review findings and tests |
+| [Quectel EG91](docs/EG91.md) | EG91-E validation, bands, no GNSS on the -E, 3G readings, differences from the EC25 |
 | [Cinterion ELS61-E R2](docs/CINTERION.md) | USB interfaces, radio/SIM/data support, CMUX decision, limitations and validation status |
 | [Developer guide](docs/DEVELOPER.md) | Architecture, drivers and the state model, extending the library and parsers, simulator, tests, CI, releasing |
 | [AT command catalogue](docs/AT-COMMANDS.md) | Commands by area, with risk and verification status (EC25, WP7607, nRF9151, Cinterion) |
@@ -114,14 +117,14 @@ qmodemctl eid                         # eUICC EID and profiles
 qmodemctl profiles                    # known modem profiles
 qmodemctl --cmux status               # Nordic AT/GNSS through CMUX
 qmodemctl connect "My profile"        # through NetworkManager
-qmodem-sim --model els61              # simulated ec25 (default), wp76, nrf9151*, els61
+qmodem-sim --model els61              # simulated ec25 (default), eg91, wp76, nrf9151*, els61
 qmodem-sim --model nrf9151-sm          # Nordic Serial Modem on the AT PTY
 qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 ```
 
 ## Status
 
-Integrated: Quectel EC25, Sierra Wireless WP76xx, Nordic nRF9151 and Cinterion ELS61-E R2.
+Integrated: Quectel EC25 and EG91, Sierra Wireless WP76xx, Nordic nRF9151 and Cinterion ELS61-E R2.
 The Cinterion USB identity was seen as `1e2d:005b`; ModemManager reported model ELS61-E R2
 and firmware `02.000`. Its direct qmodem AT polling and ECM data connection still need UI
 validation after installing the updated port rule; see [Cinterion guide](docs/CINTERION.md).

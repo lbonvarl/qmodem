@@ -14,6 +14,9 @@ Page {
 
     readonly property var ports: App.modem.ports
     readonly property var prof: App.modem.profile
+    // Some modules (Quectel EG91) report "Android" as their USB product string.
+    readonly property string productName: (page.ports.product && page.ports.product !== "Android" && page.ports.product !== "override")
+                                          ? page.ports.product : [page.prof.vendor, page.prof.name].filter(x => !!x).join(" ")
     readonly property string atName: ports.at ? ports.at.replace("/dev/", "") : "ttyUSB2"
     readonly property string nmeaName: ports.nmea ? ports.nmea.replace("/dev/", "") : "ttyUSB1"
     readonly property bool ruleCovers: !ports.vendorId || (App.system.portRuleInstalled && App.system.portRuleCovers(ports.vendorId, ports.productId))
@@ -82,7 +85,7 @@ Page {
         status: page.ports.found ? (page.prof.resolvedBy === "fallback" ? 1 : 0) : 2
         detail: !page.ports.found ? qsTr("No supported USB modem found (%1). Check the cable/adapter and `lsusb`, or add a profile in %2.").arg(page.knownIds).arg(App.displayPath(App.modemProfileDirectory))
               : page.prof.resolvedBy === "fallback" ? qsTr("%1 at %2: no profile matches, using generic 3GPP commands only.").arg(page.ports.product || page.ports.at).arg(page.ports.usbPath || page.ports.at)
-              : qsTr("%1 at %2 (profile %3)").arg(page.ports.product || page.prof.name || "").arg(page.ports.usbPath || page.ports.at).arg(page.prof.id || page.ports.profileId)
+              : qsTr("%1 at %2 (profile %3)").arg(page.productName).arg(page.ports.usbPath || page.ports.at).arg(page.prof.id || page.ports.profileId)
     }
     Check {
         title: qsTr("Serial port access (uucp group)")

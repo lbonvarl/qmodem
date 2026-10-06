@@ -2,6 +2,37 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [1.5.0] — 2026-10-06
+
+Quectel EG91 support. Validated on an EG91-E, firmware `EG91EFBR06A06M4G`; the module was on
+WCDMA and then LTE B3 during the session, so both are live-tested.
+See [docs/EG91.md](docs/EG91.md).
+
+### Added
+- **Quectel EG91** (USB `2c7c:0191`) with its own profile on the EC25 driver: same port layout
+  (NMEA if01, AT if02), the EG91-E LTE bands (B1/3/7/8/20/28), quick commands and library
+  support marks from what the module answered. The udev rule and `qmodem-setup` cover it;
+  **Setup → Update rule** installs it.
+- **No GNSS on the EG91-E.** The firmware answers `AT+QGPS` but the datasheet lists no
+  receiver, so the GNSS controls are hidden on that variant. The profile setting
+  `noGnssRevision` (a regular expression on the `ATI` revision, `^EG91E(?!X)` bundled) decides
+  per variant; the EG91-EX/-NA/-JP… keep GNSS.
+- **3G and 2G on the Overview and Radio pages.** On WCDMA the signal card, status strip,
+  history charts and serving cell show RSCP, Ec/Io, PSC, UARFCN, LAC and RAC instead of dashes
+  or LTE labels, and Registration follows the packet domain in use.
+- `qmodem-sim --model eg91` replays answers recorded on the module; `tst_eg91` runs the driver
+  against the same recording. The module shows up as "Android" in the USB strings, so the
+  Setup page names it from its profile.
+
+### Fixed
+- **WCDMA signal readings:** `AT+QCSQ` on WCDMA was parsed as RSSI/Ec/Io with the RSCP taken
+  for Ec/Io, and the EG91 reports the RSSI without its sign. RSSI, RSCP and Ec/Io are now read
+  correctly.
+- **WCDMA neighbour cells** measured while camped on WCDMA use a different line layout from the
+  LTE-camped one and were read as garbage (PSC −75, RSCP 0.3 dBm). Both layouts are handled;
+  the "not measured" value −32768 is dropped.
+- The Radio page's serving cell showed "eNB undefined, sector undefined" for a 3G cell.
+
 ## [1.4.4] — 2026-10-06
 
 ### Fixed

@@ -504,6 +504,23 @@ void ModemController::decorateSignal()
         if (s.contains(QStringLiteral("rsrq"))) m_rsrq->append(t, s.value(QStringLiteral("rsrq")).toDouble());
         if (s.contains(QStringLiteral("sinr"))) m_sinr->append(t, s.value(QStringLiteral("sinr")).toDouble());
         if (s.contains(QStringLiteral("rssi"))) m_rssi->append(t, s.value(QStringLiteral("rssi")).toDouble());
+    } else if (s.contains(QStringLiteral("rscp"))) {
+        // UMTS: RSCP is the level and Ec/Io the quality ratio; they take the
+        // place of RSRP and RSRQ in the series.
+        const double rscp = s.value(QStringLiteral("rscp")).toDouble();
+        s.insert(QStringLiteral("rscpQuality"), T::rscpQuality(rscp));
+        s.insert(QStringLiteral("quality"), T::rscpQuality(rscp));
+        s.insert(QStringLiteral("qualityText"), T::qualityText(T::rscpQuality(rscp)));
+        s.insert(QStringLiteral("percent"), qBound(0, int((rscp + 120.0) * 100.0 / 50.0), 100));
+        m_rsrp->append(t, rscp);
+        if (s.contains(QStringLiteral("ecio"))) {
+            s.insert(QStringLiteral("ecioQuality"), T::ecioQuality(s.value(QStringLiteral("ecio")).toDouble()));
+            m_rsrq->append(t, s.value(QStringLiteral("ecio")).toDouble());
+        }
+        if (s.contains(QStringLiteral("rssi"))) {
+            s.insert(QStringLiteral("rssiQuality"), T::rssiQuality(s.value(QStringLiteral("rssi")).toDouble()));
+            m_rssi->append(t, s.value(QStringLiteral("rssi")).toDouble());
+        }
     } else if (s.contains(QStringLiteral("rssi"))) {
         const double rssi = s.value(QStringLiteral("rssi")).toDouble();
         s.insert(QStringLiteral("quality"), T::rssiQuality(rssi));
