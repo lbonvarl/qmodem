@@ -269,4 +269,155 @@ QString profileClassText(int cls)
     }
 }
 
+Apdu parseApdu(const QByteArray &bytes)
+{
+    Apdu a;
+    const int n = bytes.size();
+    if (n < 4) return a;
+    a.cla = quint8(bytes.at(0));
+    a.ins = quint8(bytes.at(1));
+    a.p1 = quint8(bytes.at(2));
+    a.p2 = quint8(bytes.at(3));
+    if (n == 4) {                       // case 1
+        a.valid = true;
+    } else if (n == 5) {                // case 2
+        a.le = quint8(bytes.at(4));
+        a.valid = true;
+    } else {
+        const int lc = quint8(bytes.at(4));
+        if (lc == 0) return a;          // extended length: not carried over AT
+        if (n == 5 + lc) {              // case 3
+            a.data = bytes.mid(5, lc);
+            a.valid = true;
+        } else if (n == 6 + lc) {       // case 4
+            a.data = bytes.mid(5, lc);
+            a.le = quint8(bytes.at(n - 1));
+            a.valid = true;
+        }
+    }
+    return a;
+}
+
+int claChannel(quint8 cla)
+{
+    return (cla & 0x40) ? 4 + (cla & 0x0F) : (cla & 0x03);
+}
+
+quint8 claWithChannel(quint8 cla, int channel)
+{
+    const bool further = cla & 0x40;
+    if (channel <= 3) {
+        // First interindustry: b8 proprietary, b5 chaining, b4b3 secure messaging.
+        const quint8 keep = further ? quint8(cla & 0x90) : quint8(cla & 0x9C);
+        return quint8(keep | (channel & 0x03));
+    }
+    // Further interindustry: b8 proprietary, b7 set, b6 secure messaging, b5 chaining.
+    const quint8 keep = further ? quint8(cla & 0xB0) : quint8(cla & 0x90);
+    return quint8(keep | 0x40 | ((channel - 4) & 0x0F));
+}
+
+bool tlvHeader(const QByteArray &data, quint32 *tag, int *headerSize, qint64 *valueSize)
+{
+    const int n = data.size();
+    int i = 0;
+    if (n < 2) return false;
+    quint32 t = quint8(data.at(i++));
+    if ((t & 0x1F) == 0x1F) {
+        for (int guard = 0;; ++guard) {
+            if (i >= n || guard > 2) return false;
+            const quint8 b = quint8(data.at(i++));
+            t = (t << 8) | b;
+            if (!(b & 0x80)) break;
+        }
+    }
+    if (i >= n) return false;
+    qint64 len = quint8(data.at(i++));
+    if (len & 0x80) {
+        const int count = int(len & 0x7F);
+        if (count < 1 || count > 3 || i + count > n) return false;
+        len = 0;
+        for (int k = 0; k < count; ++k) len = (len << 8) | quint8(data.at(i++));
+    }
+    if (tag) *tag = t;
+    if (headerSize) *headerSize = i;
+    if (valueSize) *valueSize = len;
+    return true;
+}
+
+quint32 es10Tag(const QByteArray &data)
+{
+    // The tag alone: a first STORE DATA block may end right after it.
+    if (data.isEmpty()) return 0;
+    quint32 tag = quint8(data.at(0));
+    if ((tag & 0x1F) != 0x1F) return tag;
+    for (int i = 1; i < data.size() && i <= 3; ++i) {
+        const quint8 b = quint8(data.at(i));
+        tag = (tag << 8) | b;
+        if (!(b & 0x80)) return tag;
+    }
+    return 0;
+}
+
+QString es10Name(quint32 tag)
+{
+    switch (tag) {
+    case 0xBF20: return QStringLiteral("GetEuiccInfo1");
+    case 0xBF21: return QStringLiteral("PrepareDownload");
+    case 0xBF22: return QStringLiteral("GetEuiccInfo2");
+    case 0xBF23: return QStringLiteral("InitialiseSecureChannel");
+    case 0xBF24: return QStringLiteral("ConfigureISDP");
+    case 0xBF25: return QStringLiteral("StoreMetadata");
+    case 0xBF26: return QStringLiteral("ReplaceSessionKeys");
+    case 0xBF28: return QStringLiteral("ListNotification");
+    case 0xBF29: return QStringLiteral("SetNickname");
+    case 0xBF2A: return QStringLiteral("UpdateMetadata");
+    case 0xBF2B: return QStringLiteral("RetrieveNotificationsList");
+    case 0xBF2D: return QStringLiteral("GetProfilesInfo");
+    case 0xBF2E: return QStringLiteral("GetEuiccChallenge");
+    case 0xBF30: return QStringLiteral("RemoveNotificationFromList");
+    case 0xBF31: return QStringLiteral("EnableProfile");
+    case 0xBF32: return QStringLiteral("DisableProfile");
+    case 0xBF33: return QStringLiteral("DeleteProfile");
+    case 0xBF34: return QStringLiteral("eUICCMemoryReset");
+    case 0xBF35: return QStringLiteral("LoadCRL");
+    case 0xBF36: return QStringLiteral("LoadBoundProfilePackage");
+    case 0xBF38: return QStringLiteral("AuthenticateServer");
+    case 0xBF3C: return QStringLiteral("GetEuiccConfiguredAddresses");
+    case 0xBF3E: return QStringLiteral("GetEID");
+    case 0xBF3F: return QStringLiteral("SetDefaultDpAddress");
+    case 0xBF41: return QStringLiteral("CancelSession");
+    case 0xBF42: return QStringLiteral("LpaeActivation");
+    case 0xBF43: return QStringLiteral("GetRAT");
+    case 0xBF51: return QStringLiteral("LoadEuiccPackage");
+    case 0xBF52: return QStringLiteral("GetIpaEuiccData");
+    case 0xBF54: return QStringLiteral("ProfileDownloadTrigger");
+    case 0xBF55: return QStringLiteral("GetEimConfigurationData");
+    case 0xBF56: return QStringLiteral("GetCerts");
+    case 0xBF57: return QStringLiteral("AddInitialEim");
+    case 0xBF58: return QStringLiteral("ProfileRollback");
+    case 0xBF59: return QStringLiteral("ConfigureImmediateProfileEnabling");
+    case 0xBF5A: return QStringLiteral("ImmediateEnable");
+    case 0xBF5B: return QStringLiteral("EnableEmergencyProfile");
+    case 0xBF5C: return QStringLiteral("DisableEmergencyProfile");
+    case 0xBF5D: return QStringLiteral("ExecuteFallbackMechanism");
+    case 0xBF5E: return QStringLiteral("ReturnFromFallback");
+    case 0xBF5F: return QStringLiteral("GetConnectivityParameters");
+    case 0xBF64: return QStringLiteral("eUICCMemoryReset (SGP.32)");
+    case 0xBF65: return QStringLiteral("SetDefaultDpAddress (SGP.32)");
+    default: return tag ? Tlv::tagHex(tag) : QStringLiteral("?");
+    }
+}
+
+bool es10IsRead(quint32 tag)
+{
+    switch (tag) {
+    case 0xBF20: case 0xBF22: case 0xBF28: case 0xBF2B: case 0xBF2D:
+    case 0xBF3C: case 0xBF3E: case 0xBF43:
+    case 0xBF52: case 0xBF55: case 0xBF56: case 0xBF5F:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // namespace Euicc

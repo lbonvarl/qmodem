@@ -80,6 +80,9 @@ public:
     // How eUICC APDUs are carried: "ccho" (AT+CCHO/AT+CGLA) or "csim" (AT+CSIM
     // with MANAGE CHANNEL).
     virtual QString euiccMethod() const { return QStringLiteral("csim"); }
+    // The modem answers the last STORE DATA block with a bare 9000 and keeps
+    // the response for GET RESPONSE instead of reporting 61xx (Cinterion).
+    virtual bool storeDataKeepsResponse() const { return false; }
 
     QString setting(const QString &key, const QString &fallback = {}) const;
 

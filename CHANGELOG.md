@@ -2,6 +2,28 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.0.0] — unreleased
+
+Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen SDK tools
+(`lpa`, later `ipa`) through qmodem. qmodem does not build or link the SDK; the installed
+`kigen-sdk` package provides the tools.
+
+### Added
+- **eSIM APDU bridge.** qmodem serves the Kigen SDK's TCP eUICC transport (`lpa --tcp`, the
+  protocol of `simlink`) on 127.0.0.1 and carries the APDUs over its own AT queue, so the SDK
+  tools work while qmodem keeps the AT port. The bridge only lends logical channels: MANAGE
+  CHANNEL is answered with a virtual channel, the SELECT that follows opens a real one
+  (`AT+CCHO`, or MANAGE CHANNEL through `AT+CSIM`), and a client can close only channels it
+  opened (the SDK closes channel 1 on every connect). The basic channel and SIM Toolkit
+  commands stay with the modem. In read-only mode only ES10 requests that read the eUICC pass
+  (EID, profiles, EuiccInfo, addresses, notification lists, RAT, IPA/eIM data). Connections
+  must come from this user, and from the expected process when one is given. Modem errors,
+  which the protocol cannot carry, become status word `6F00`.
+- Cinterion: the bare `9000` answer to the last STORE DATA block is followed by GET RESPONSE
+  for single APDUs too (driver setting `storeDataKeepsResponse`).
+- `qmodem-sim` answers STORE DATA with channel bits and Le, and GET RESPONSE in any class, as
+  the Kigen SDK sends them.
+
 ## [1.5.2] — 2026-10-06
 
 ### Fixed

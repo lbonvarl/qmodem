@@ -820,7 +820,8 @@ private:
         if (!m_channels.contains(ch)) { reply({}, QStringLiteral("+CME ERROR: 3")); return true; }
 
         QByteArray response = es10Response(apdu);
-        if (apdu.startsWith(QLatin1String("00C00000")) || apdu.startsWith(QLatin1String("01C00000"))) {
+        // GET RESPONSE in any class (the Kigen SDK sends 81C0… on channel 1).
+        if (apdu.mid(2, 6) == QLatin1String("C00000")) {
             const QString hex = nextChunk(apdu.mid(8, 2).toInt(nullptr, 16));
             reply({ QStringLiteral("+CGLA: %1,\"%2\"").arg(hex.size()).arg(hex) });
             return true;
@@ -884,8 +885,15 @@ private:
         return true;
     }
 
-    QByteArray es10Response(const QString &apdu) const
+    QByteArray es10Response(const QString &command) const
     {
+        // Match the STORE DATA without its channel bits and Le (the Kigen SDK
+        // sends 81E29100…00 through the eSIM bridge).
+        QString apdu = command;
+        if (apdu.size() >= 10) {
+            const int lc = apdu.mid(8, 2).toInt(nullptr, 16);
+            apdu = QStringLiteral("80") + apdu.mid(2, 8 + 2 * lc);
+        }
         QByteArray response;
         if (apdu == QLatin1String("80E2910006BF3E035C015A")) {
             response = tlv(QByteArray::fromHex("BF3E"), tlv(QByteArray::fromHex("5A"), QByteArray::fromHex("89049032123451234512345678901235")));

@@ -17,4 +17,5 @@ public:
     QStringList actionCommands(const QString &action, const QVariantMap &args, const ModemState &state) const override;
     void applyUrc(const QString &line, ModemState &state) const override;
     QString euiccMethod() const override { return QStringLiteral("ccho"); }
+    bool storeDataKeepsResponse() const override { return true; }
 };

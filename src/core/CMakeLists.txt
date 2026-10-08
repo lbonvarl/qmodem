@@ -7,7 +7,7 @@ qt_add_library(qmodemcore STATIC ${QMODEM_CORE_SOURCES})
 target_include_directories(qmodemcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qmodemcore PUBLIC Qt6::Core Qt6::Network Qt6::DBus)
 target_compile_definitions(qmodemcore PUBLIC
-    QMODEM_VERSION="${PROJECT_VERSION}"
+    QMODEM_VERSION="${PROJECT_VERSION}${QMODEM_VERSION_SUFFIX}"
     QMODEM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 file(GLOB QMODEM_THEME_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/data/themes/*.toml)

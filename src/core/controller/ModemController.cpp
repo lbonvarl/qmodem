@@ -1316,49 +1316,117 @@ void ModemController::sweepStaleChannels()
     }
 }
 
-void ModemController::openChannel(std::function<void(int, const QString &)> done)
+void ModemController::openChannel(const QString &aid, std::function<void(int, const QByteArray &, const QString &)> done)
 {
+    const bool isdr = aid.compare(QLatin1String(Euicc::IsdrAid), Qt::CaseInsensitive) == 0;
+    auto absent = [isdr, aid](const QString &why) {
+        return isdr ? tr("No eUICC: the ISD-R applet is not present (%1)").arg(why)
+                    : tr("Application %1 is not present (%2)").arg(aid, why);
+    };
     if (!usesCsim()) {
-        m_engine->send(QStringLiteral("AT+CCHO=\"%1\"").arg(QLatin1String(Euicc::IsdrAid)), AtRequest::Action,
-                       [done](const AtResult &r) {
+        m_engine->send(QStringLiteral("AT+CCHO=\"%1\"").arg(aid), AtRequest::Action,
+                       [done, absent](const AtResult &r) {
             if (!r.ok()) {
-                done(0, r.status == AtResult::Status::CmeError || r.status == AtResult::Status::Error
-                            ? tr("No eUICC: the ISD-R applet is not present (%1)").arg(failureText(r))
-                            : failureText(r));
+                done(0, {}, r.status == AtResult::Status::CmeError || r.status == AtResult::Status::Error
+                                ? absent(failureText(r))
+                                : failureText(r));
                 return;
             }
             bool found = false;
             QString v = AtParse::firstFields(r.lines, QStringLiteral("+CCHO"), &found).value(0);
             if (!found) v = P::firstPlainLine(r.lines);
             const int ch = v.toInt();
-            done(ch, ch > 0 ? QString() : tr("Unexpected AT+CCHO answer"));
+            done(ch, {}, ch > 0 ? QString() : tr("Unexpected AT+CCHO answer"));
         }, 8000, QStringLiteral("action:euicc"));
         return;
     }
-    // MANAGE CHANNEL (open), then SELECT the ISD-R on the channel the card gave.
+    // MANAGE CHANNEL (open), then SELECT the application on the channel the card gave.
     m_engine->send(csimCommand(QString::fromLatin1(Euicc::ManageChannelOpenApdu)), AtRequest::Action,
-                   [this, done](const AtResult &r) {
+                   [this, done, aid, absent](const AtResult &r) {
         const Euicc::ApduResponse resp = Euicc::splitResponse(AtParse::firstFields(r.lines, QStringLiteral("+CSIM")).value(1));
         if (!r.ok() || !resp.valid || resp.sw != 0x9000 || resp.data.size() != 1) {
-            done(0, r.ok() ? tr("MANAGE CHANNEL refused (%1)").arg(ErrorCodes::statusWordText(resp.sw)) : failureText(r));
+            done(0, {}, r.ok() ? tr("MANAGE CHANNEL refused (%1)").arg(ErrorCodes::statusWordText(resp.sw)) : failureText(r));
             return;
         }
         const int ch = quint8(resp.data.at(0));
-        const QString select = Euicc::withChannel(Euicc::selectAidApdu(QString::fromLatin1(Euicc::IsdrAid)), ch);
+        const QString select = Euicc::withChannel(Euicc::selectAidApdu(aid), ch);
         if (select.isEmpty()) {
-            closeChannel(ch, [done, ch] { done(0, tr("Logical channel %1 cannot be addressed").arg(ch)); });
+            closeChannel(ch, [done, ch] { done(0, {}, tr("Logical channel %1 cannot be addressed").arg(ch)); });
             return;
         }
-        euiccTransmit(ch, select, {}, [this, done, ch](bool ok, const QByteArray &, quint16 sw) {
+        euiccTransmit(ch, select, {}, [this, done, ch, absent](bool ok, const QByteArray &data, quint16 sw) {
             if (ok) {
-                done(ch, QString());
+                done(ch, data + QByteArray(1, char(sw >> 8)) + QByteArray(1, char(sw & 0xff)), QString());
                 return;
             }
-            closeChannel(ch, [done, sw] {
-                done(-1, tr("No eUICC: the ISD-R applet is not present (%1)").arg(ErrorCodes::statusWordText(sw)));
+            closeChannel(ch, [done, sw, absent] {
+                done(-1, {}, absent(ErrorCodes::statusWordText(sw)));
             });
         });
     }, 8000, QStringLiteral("action:euicc"));
+}
+
+void ModemController::openLogicalChannel(const QByteArray &aid,
+                                         std::function<void(int, const QByteArray &, const QString &)> done)
+{
+    if (!ready()) {
+        done(0, {}, tr("No modem session"));
+        return;
+    }
+    openChannel(QString::fromLatin1(aid.toHex()).toUpper(), [done](int ch, const QByteArray &select, const QString &error) {
+        done(qMax(ch, 0), select, error);
+    });
+}
+
+void ModemController::closeLogicalChannel(int channel, std::function<void()> done)
+{
+    if (!m_engine->isOpen()) {
+        if (done) done();
+        return;
+    }
+    closeChannel(channel, std::move(done));
+}
+
+void ModemController::transmitApdu(int channel, const QByteArray &apdu,
+                                   std::function<void(const QByteArray &, const QString &)> done)
+{
+    if (!ready()) {
+        done({}, tr("No modem session"));
+        return;
+    }
+    const bool csim = usesCsim();
+    const QString hex = QString::fromLatin1(apdu.toHex()).toUpper();
+    const QString body = csim ? Euicc::withChannel(hex, channel) : hex;
+    if (body.isEmpty()) {
+        done({}, tr("Logical channel %1 cannot be addressed").arg(channel));
+        return;
+    }
+    const QString cmd = csim ? csimCommand(body) : QStringLiteral("AT+CGLA=%1,%2,\"%3\"").arg(channel).arg(body.size()).arg(body);
+    // Loading a profile package segment can keep the card busy for seconds.
+    const bool storeData = apdu.size() > 2 && quint8(apdu.at(1)) == 0xE2;
+    m_engine->send(cmd, AtRequest::Action, [this, channel, apdu, done, csim, storeData](const AtResult &r) {
+        if (!r.ok()) {
+            done({}, failureText(r));
+            return;
+        }
+        const QString field = AtParse::firstFields(r.lines, csim ? QStringLiteral("+CSIM") : QStringLiteral("+CGLA")).value(1);
+        const QByteArray response = QByteArray::fromHex(field.trimmed().toLatin1());
+        if (response.size() < 2) {
+            done({}, tr("Unexpected answer: %1").arg(r.lines.join(u' ')));
+            return;
+        }
+        // The last STORE DATA block answered with a bare 9000 while the
+        // response waits for GET RESPONSE: fetch it, or keep the 9000.
+        const bool lastBlock = storeData && (quint8(apdu.at(2)) & 0x80);
+        if (lastBlock && response == QByteArray::fromHex("9000") && m_driver && m_driver->storeDataKeepsResponse()) {
+            transmitApdu(channel, QByteArray::fromHex("00C0000000"), [done, response](const QByteArray &more, const QString &error) {
+                const quint8 sw1 = more.size() >= 2 ? quint8(more.at(more.size() - 2)) : 0;
+                done(error.isEmpty() && more.size() > 2 && (sw1 == 0x90 || sw1 == 0x61) ? more : response, {});
+            });
+            return;
+        }
+        done(response, {});
+    }, storeData ? 30000 : 10000, QStringLiteral("action:esim"));
 }
 
 void ModemController::closeChannel(int channel, std::function<void()> done, AtRequest::Priority priority)
@@ -1418,7 +1486,7 @@ void ModemController::readEuicc()
     m_s.uicc.insert(QStringLiteral("error"), QString());
     emit uiccChanged();
 
-    openChannel([this](int ch, const QString &error) {
+    openChannel(QString::fromLatin1(Euicc::IsdrAid), [this](int ch, const QByteArray &, const QString &error) {
         if (ch <= 0) {
             if (error.startsWith(tr("No eUICC"))) m_s.uicc.insert(QStringLiteral("euicc"), false);
             finishEuicc(0, error);

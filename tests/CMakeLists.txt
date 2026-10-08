@@ -28,3 +28,6 @@ target_compile_definitions(tst_session PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qm
 target_include_directories(tst_sierra PRIVATE ${PROJECT_SOURCE_DIR}/tools/sim)
 target_include_directories(tst_cinterion PRIVATE ${PROJECT_SOURCE_DIR}/tools/sim)
 target_include_directories(tst_eg91 PRIVATE ${PROJECT_SOURCE_DIR}/tools/sim)
+qmodem_test(tst_esim)
+add_dependencies(tst_esim qmodem-sim)
+target_compile_definitions(tst_esim PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")

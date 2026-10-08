@@ -67,4 +67,34 @@ QVariantMap decodeEuiccInfo2(const QByteArray &es10Response);
 QString profileStateText(int state);
 QString profileClassText(int cls);
 
+// ---- Command APDUs as the eSIM bridge sees them (ISO/IEC 7816-4, short form)
+
+struct Apdu
+{
+    quint8 cla = 0, ins = 0, p1 = 0, p2 = 0;
+    QByteArray data;
+    int le = -1; // -1: no Le field; 0 is sent as 00 (256)
+    bool valid = false;
+};
+Apdu parseApdu(const QByteArray &bytes);
+
+// Logical channel carried by a class byte: 0-3 in the first interindustry
+// encoding, 4-19 in the further one (proprietary classes use the same bits).
+int claChannel(quint8 cla);
+// The class byte moved to `channel` (0-19), keeping the proprietary and
+// command-chaining bits.
+quint8 claWithChannel(quint8 cla, int channel);
+
+// ---- ES10 requests (STORE DATA payloads, SGP.22 and SGP.32)
+
+// First tag and lengths of a BER-TLV object; false when the header is cut short.
+bool tlvHeader(const QByteArray &data, quint32 *tag, int *headerSize, qint64 *valueSize);
+// Tag of the ES10 request starting the payload (BF3E…), 0 when unparsable.
+quint32 es10Tag(const QByteArray &data);
+// "GetEID", "EnableProfile", …; the tag in hex when unknown.
+QString es10Name(quint32 tag);
+// Requests that only read the eUICC (EID, profiles, EuiccInfo, addresses,
+// notification lists, RAT, IPA/eIM data, certificates).
+bool es10IsRead(quint32 tag);
+
 } // namespace Euicc

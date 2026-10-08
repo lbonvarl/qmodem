@@ -3,6 +3,7 @@
 #include "at/AtEngine.h"
 #include "device/Discovery.h"
 #include "modems/ModemDriver.h"
+#include "uicc/EuiccLink.h"
 
 #include <QObject>
 #include <QSet>
@@ -18,8 +19,9 @@ class Settings;
 
 // Owns the AT session with the modem: discovery, profile resolution, init,
 // polling groups (commands from the modem's driver), the normalized state per
-// area, history series, event log and all modem-side actions.
-class ModemController : public QObject
+// area, history series, event log and all modem-side actions. It also lends
+// logical channels to the eSIM bridge (EuiccLink).
+class ModemController : public QObject, public EuiccLink
 {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY sessionChanged)
@@ -155,6 +157,15 @@ public:
     Q_INVOKABLE void clearEvents();
     Q_INVOKABLE void logEvent(const QString &kind, const QString &text);
 
+    // EuiccLink: logical channels and single APDUs for the eSIM bridge. They
+    // go through the same queue and channel tracking as the eUICC read-out.
+    bool linkReady() const override { return ready(); }
+    void openLogicalChannel(const QByteArray &aid,
+                            std::function<void(int, const QByteArray &, const QString &)> done) override;
+    void closeLogicalChannel(int channel, std::function<void()> done) override;
+    void transmitApdu(int channel, const QByteArray &apdu,
+                      std::function<void(const QByteArray &, const QString &)> done) override;
+
     // Raw access for the terminal.
     quint64 sendRaw(const QString &command, const QString &tag, int timeoutMs,
                     std::function<void(const AtResult &)> callback, bool sensitive = false,
@@ -227,7 +238,9 @@ private:
 
     // Logical channels: AT+CCHO/CCHC, or MANAGE CHANNEL through AT+CSIM.
     bool usesCsim() const;
-    void openChannel(std::function<void(int channel, const QString &error)> done);
+    // Opens a channel and selects `aid` (hex); the SELECT answer (data + SW)
+    // is passed on when the transport returns it (not over AT+CCHO).
+    void openChannel(const QString &aid, std::function<void(int channel, const QByteArray &select, const QString &error)> done);
     void closeChannel(int channel, std::function<void()> done = {}, AtRequest::Priority priority = AtRequest::Action);
     void trackChannels(const AtResult &r);
     void persistChannels();
