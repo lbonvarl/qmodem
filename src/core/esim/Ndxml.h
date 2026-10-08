@@ -11,7 +11,8 @@
 // Output of the Kigen SDK tools with KDM_OUTPUT_FORMAT=xml ("NDXML"): one
 // top-level element per result, <request> first and <exit> last, prompts on
 // standard error. Attributes are escaped; element bodies are not (a log line
-// may hold '<'), <data> may span lines (`lpa info`) and the confirmation-code
+// may hold '<'), <data> may be written in several chunks over several lines
+// (common_out_data) and the confirmation-code
 // prompt is plain text without a newline.
 namespace Ndxml {
 

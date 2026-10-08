@@ -44,7 +44,7 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   `discover`. Read-only unless `--write`; prompts are asked on the terminal; `--tool ipa`.
 - `LpaRunner` runs the tools with `KDM_OUTPUT_FORMAT=xml` and relays their prompts (download
   confirmation on standard error, the confirmation code as a bare text line), with cancel and a
-  watchdog. Its reader copes with what the tools print: elements over several lines (`info`),
+  watchdog. Its reader copes with what the tools print: an element written over several lines,
   unescaped bodies, and a prompt without a newline.
 - Cinterion: the bare `9000` answer to the last STORE DATA block is followed by GET RESPONSE
   for single APDUs too (driver setting `storeDataKeepsResponse`).
