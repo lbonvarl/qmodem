@@ -28,8 +28,9 @@ The SIM page can use the standard logical-channel APDU path (`AT+CCHO`, `AT+CGLA
 `AT+CCHO` returns an opaque session id (257), and STORE DATA answers a bare `9000` with the
 response kept for GET RESPONSE instead of `61xx`; qmodem fetches it. Validated on hardware:
 EID, profile list and EuiccInfo2.
-The module supplies APDU transport; it is not an eUICC. Profile changes remain outside
-qmodem and are delegated to lpac.
+The module supplies APDU transport; it is not an eUICC. Profile changes on the eSIM page run
+the Kigen SDK's `lpa` through qmodem's bridge ([ESIM.md](ESIM.md)); on the ELS61 they are
+covered by the simulator only.
 
 The Data page shows 3GPP PDP contexts and the module's embedded connection profiles and
 live connection information (`AT^SICS?`, `AT^SICI?`). Module-side ping and DNS use

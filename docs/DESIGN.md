@@ -561,6 +561,11 @@ qmodem/
 | Long commands (`COPS=?`) block polling | Run them on the secondary port. Show a progress spinner and allow cancel (`AT` abort where supported) |
 | OSM tile policy and offline use | Disk cache, attribution, configurable source, MBTiles later |
 | eSIM operations can strand the device without connectivity | Only through lpac, with strong warnings and a "keep the bootstrap profile" check. Read-only by default |
+
+> **2.0 (2026-10-08):** eSIM profile management moved into qmodem. The Kigen SDK's `lpa` runs as
+> a subprocess and reaches the eUICC through a qmodem APDU bridge (the SDK's TCP transport)
+> instead of lpac over QMI. The SDK is not linked, so it can evolve on its own and stays out of
+> the repository. See [ESIM.md](ESIM.md).
 | Qt version churn | Use the stable Qt Quick API only. Don't depend on QtLocation, QtCharts or QtGraphs |
 
 **Open questions for you:**

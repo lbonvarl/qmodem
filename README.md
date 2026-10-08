@@ -24,9 +24,13 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
   RSRP/RSRQ/SINR/RSSI charts, a neighbour table with the gap to the serving cell, the LTE band
   editor (EC25 masks, WP76 presets, Nordic runtime masks, Cinterion LTE mask) with revert, access technology, operator scan and
   selection, cell lock (EC25).
-- **SIM / eSIM:** PIN/PUK retries and PIN management, and an **eUICC read-out over AT** (EID,
-  SGP.22 versions, free memory, profile list) with every logical channel tracked and closed
-  (EC25 and Cinterion use CCHO/CGLA; Sierra and Nordic use MANAGE CHANNEL through CSIM).
+- **SIM:** PIN/PUK retries and PIN management.
+- **eSIM:** an **eUICC read-out over AT** (EID, SGP.22 versions, free memory, certificate
+  issuers, profiles, default SM-DP+, pending notifications) with every logical channel tracked
+  and closed (EC25 and Cinterion use CCHO/CGLA; Sierra and Nordic use MANAGE CHANNEL through
+  CSIM), and **profile management** (enable, disable, rename, delete, download from an
+  activation code or SM-DS, notifications, memory reset) by the Kigen SDK's `lpa`, which reaches
+  the eUICC through qmodem ([eSIM](docs/ESIM.md)).
 - **Data:** NetworkManager gsm profiles (create, edit, connect, metric), IP/DNS, throughput,
   module PDP contexts, and module-side ping/DNS (EC25, Nordic serial firmware, Cinterion),
   NTP (EC25), and Nordic PSM/eDRX and connectivity statistics.
@@ -59,7 +63,7 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
     and the ECM host data interfaces; [feature scope and test status](docs/CINTERION.md))
   - other 3GPP modems with a profile of your own (generic commands only)
 - Linux with Qt 6.5+ (base, declarative, wayland) and polkit. Omarchy has all of these.
-- Optional: ModemManager + NetworkManager (data connection), gpsd, lpac (eSIM profile changes).
+- Optional: ModemManager + NetworkManager (data connection), gpsd, kigen-sdk (eSIM profile changes).
 
 ## Install
 
@@ -81,7 +85,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 
 ## First run
 
-Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
+Open **Setup** (`Ctrl+0`) and follow the checklist. In short:
 
 1. Be in the `uucp` group, then log out and back in.
 2. For EC25/WP76/Cinterion host data, enable ModemManager: `sudo systemctl enable --now ModemManager`.
@@ -102,6 +106,7 @@ Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 | [Nordic / Thingy:91 X](docs/NORDIC.md) | Firmware choice, supported features, limitations, review findings and tests |
 | [Quectel EG91](docs/EG91.md) | EG91-E validation, bands, no GNSS on the -E, 3G readings, differences from the EC25 |
 | [Cinterion ELS61-E R2](docs/CINTERION.md) | USB interfaces, radio/SIM/data support, CMUX decision, limitations and validation status |
+| [eSIM](docs/ESIM.md) | Profile management with the Kigen SDK, the APDU bridge and safety |
 | [Developer guide](docs/DEVELOPER.md) | Architecture, drivers and the state model, extending the library and parsers, simulator, tests, CI, releasing |
 | [AT command catalogue](docs/AT-COMMANDS.md) | Commands by area, with risk and verification status (EC25, WP7607, nRF9151, Cinterion) |
 | [Design](docs/DESIGN.md) | Original plan, engine evaluation and the decisions taken |
@@ -114,6 +119,8 @@ Open **Setup** (`Ctrl+9`) and follow the checklist. In short:
 qmodemctl status                      # identity, registration, signal, serving cell… (JSON)
 qmodemctl at 'AT+QENG="servingcell"'
 qmodemctl eid                         # eUICC EID and profiles
+qmodemctl esim listProfiles --all     # the Kigen lpa through qmodem (JSON)
+qmodemctl bridge                      # serve the eUICC to lpa/ipa --tcp
 qmodemctl profiles                    # known modem profiles
 qmodemctl --cmux status               # Nordic AT/GNSS through CMUX
 qmodemctl connect "My profile"        # through NetworkManager
@@ -138,5 +145,7 @@ also streams real NMEA and satellite data over CMUX; 80 sentences passed checksu
 checks in a 16-second hardware measurement. No position fix was acquired in that
 test. Radio writes and network application features have simulator coverage;
 cellular PPP connectivity remains unverified (see [Nordic guide](docs/NORDIC.md)).
-Other modems get generic 3GPP support through a profile. SMS/USSD screens and eSIM profile management (left to lpac) are
-not included; the commands are in the library and work from the terminal.
+Other modems get generic 3GPP support through a profile. SMS/USSD screens are not included; the
+commands are in the library and work from the terminal. eSIM profile management (2.0, in
+development on the `esim` branch) runs the Kigen SDK's `lpa` through qmodem; reading through
+the bridge is validated on the EC25 ([eSIM](docs/ESIM.md)).

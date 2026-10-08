@@ -13,7 +13,7 @@ optdepends=(
   'modemmanager: data connection (with NetworkManager)'
   'networkmanager: manage the cellular connection'
   'gpsd: share the GNSS stream with other programs'
-  'lpac: eSIM profile management'
+  'kigen-sdk: eSIM profile changes (lpa, ipa)'
 )
 source=()
 sha256sums=()

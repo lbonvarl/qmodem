@@ -120,7 +120,9 @@ GET RESPONSE `00C00000xx` → `AT+CCHC`.
 | GetEuiccInfo1 | `80E2910003BF2000` | | `BF20 …` (SVN, CI PKIDs) |
 | GetEuiccInfo2 | `80E2910003BF2200` | | `BF22 …` (versions, free memory, …) |
 | GetProfilesInfo | `80E2910003BF2D00` | | `BF2D …` (ICCID, state, name, provider, class per profile) |
-| Enable / Disable / Delete profile | ES10c `BF31` / `BF32` / `BF33` | | **!** Delegated to `lpac`. Not built-in |
+| GetEuiccConfiguredAddresses | `80E2910003BF3C00` | | `BF3C …` (default SM-DP+, root SM-DS) |
+| ListNotification | `80E2910003BF2800` | | `BF28 …` (seq number, event, address, ICCID per notification) |
+| Enable / Disable / Delete profile, download | ES10c `BF31` / `BF32` / `BF33`, ES10b | | **!** Run by the Kigen SDK's `lpa` through the eSIM bridge ([ESIM.md](ESIM.md)) |
 
 Status words: `9000` OK · `61xx` xx bytes available (use GET RESPONSE) · `6Cxx` wrong Le,
 retry with xx · `6A82` file or applet not found · `6A88` reference data not found ·

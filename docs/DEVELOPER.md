@@ -28,7 +28,8 @@ qmodem/
 │   ├── system/               ModemManagerClient (mmcli -J), NetworkManagerClient (nmcli),
 │   │                         SystemStatus (+ pkexec helper), NetStats, Notifier, Process
 │   ├── terminal/             TerminalModel (AT console model)
-│   ├── uicc/                 BER-TLV, ES10 APDUs, EID / profile / EuiccInfo2 decoding
+│   ├── uicc/                 BER-TLV, ES10 APDUs and decoders, APDU/class-byte helpers, EuiccLink
+│   ├── esim/                 ApduBridge (Kigen SDK TCP transport), Ndxml + LpaRunner (lpa/ipa), EsimService
 │   └── util/                 Settings, Series (time series), TomlLite
 ├── src/app/                  the GUI
 │   ├── main.cpp              options, singletons, QML engine
@@ -54,6 +55,7 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
                                  │        └─► ModemDriver (from the ModemProfile) ──► ModemState
                                  ├─► GnssController ──► NmeaDecoder ◄── SerialPort /dev/ttyUSB1 | gpsd :2947
                                  ├─► TerminalModel ──► ModemController::sendRaw (same queue)
+                                 ├─► EsimService ──► lpa --tcp ──► ApduBridge ──► ModemController (EuiccLink, same queue)
                                  ├─► NetworkManagerClient ──► nmcli ──► NetworkManager ──► ModemManager (cdc-wdm0)
                                  ├─► ModemManagerClient ──► mmcli -J (state, ports, conflicts)
                                  ├─► SystemStatus ──► pkexec qmodem-setup
@@ -288,6 +290,7 @@ ctest --test-dir build --output-on-failure
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
 | `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
+| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter, peer check, package progress), the NDXML reader and decoders, LpaRunner with stand-in tools, EsimService, end to end on qmodem-sim (CCHO, CSIM, ELS61), and the real `lpa` when installed |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.

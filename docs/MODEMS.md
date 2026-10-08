@@ -29,6 +29,7 @@ show only what that modem supports.
 | GNSS engine | `AT+QGPS`, `AT+QGPSCFG` (not on the EG91-E) | `AT!GPSTRACK`, `AT!GPSEND`, `AT!GPSAUTOSTART` | No documented GNSS | – |
 | eUICC read-out | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` with MANAGE CHANNEL | `AT+CCHO`/`AT+CGLA` | `AT+CSIM` |
 | EID without reading the eUICC | – | `AT+CCID` | – | – |
+| eSIM changes (`lpa` through the bridge) | Logical channels by `AT+CCHO`; reads validated on the EC25 | Logical channels by MANAGE CHANNEL in `AT+CSIM` (simulator) | `AT+CCHO`, session 257 and bare `9000` handled (simulator) | `AT+CSIM` (simulator) |
 | Module ping, DNS, NTP, data counters | Ping/DNS/NTP/counters | – | Ping/DNS; NTP and module counters not integrated | – |
 
 ## Ports and the udev rule

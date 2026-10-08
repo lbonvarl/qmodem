@@ -42,7 +42,7 @@ The package installs:
 | `/usr/share/man/man1/qmodem.1`, `qmodemctl.1` | manual pages |
 
 Runtime dependencies are Qt 6 (base, declarative, wayland) and polkit. ModemManager and
-NetworkManager are optional but needed for the data connection. gpsd and lpac are optional.
+NetworkManager are optional but needed for the data connection. gpsd and kigen-sdk (eSIM profile changes) are optional.
 
 ### From source
 
@@ -59,7 +59,7 @@ A source build doesn't install the udev rule. Install it from the Setup page, or
 
 ## 2. First-run setup
 
-Open the **Setup** page (`Ctrl+9`). Each line is a check with its fix:
+Open the **Setup** page (`Ctrl+0`). Each line is a check with its fix:
 
 | Check | Why | Fix |
 |---|---|---|
@@ -162,12 +162,12 @@ customise a profile or add a modem.
     is waiting for the answer, green means data is arriving, and hollow means the port is
     closed. Hover it for the port, its state and the queue length. The dot never changes size,
     so polling doesn't move anything.
-- **Sidebar:** the ten pages, with their `Ctrl+N` shortcuts. At the bottom are the port state
+- **Sidebar:** the eleven pages, with their shortcuts. At the bottom are the port state
   and the read-only state.
 - **Banner:** permission problems, a missing modem, a port conflict with ModemManager, or a
   lost port. It has buttons to open Setup or retry.
 
-Keyboard: `Ctrl+1` … `Ctrl+0` pages · `Ctrl+R` refresh everything · `Ctrl+Shift+P` redaction
+Keyboard: `Ctrl+1` … `Ctrl+0` pages, `Ctrl+,` Settings · `Ctrl+R` refresh everything · `Ctrl+Shift+P` redaction
 mode · `Ctrl+Q` quit.
 
 ---
@@ -210,7 +210,7 @@ mode · `Ctrl+Q` quit.
   - an **operator scan** (up to 3 minutes) with manual **Select**, or **Automatic** to go back
   - EC25: **cell lock** to an EARFCN and PCI, with **Clear lock**
 
-### SIM / eSIM (`Ctrl+3`)
+### SIM (`Ctrl+3`)
 
 - Card status, initialisation, insertion and hot-plug settings, PIN lock, and the retries left
   for PIN1, PUK1, PIN2 and PUK2 (yellow or red when low).
@@ -218,17 +218,47 @@ mode · `Ctrl+Q` quit.
   EF_SPN (EC25), SMS centre.
 - PIN: unlock, enable or disable the lock, change the PIN. Retries are shown before you send,
   and PINs are never stored or logged.
-- **eUICC: Read eUICC** opens a logical channel to the ISD-R (EC25/Cinterion:
-  `AT+CCHO`/`AT+CGLA`; WP76xx/Nordic: MANAGE CHANNEL through `AT+CSIM`) and reads:
-  - the EID
-  - the SGP.22, profile and firmware versions and free memory (EuiccInfo2)
-  - the profile list: ICCID, name, provider, class, enabled or disabled
+- eUICC: whether the card is an eUICC, its EID and profile count, with a link to the eSIM page.
 
-  The channel is always closed afterwards. qmodem also remembers channels left open by a crash
-  and closes them on the next start. Enabling, disabling or downloading profiles is left to
-  `lpac`.
+### eSIM (`Ctrl+4`)
 
-### Data (`Ctrl+4`)
+The page reads the eUICC when it is first shown, and again with **Read eUICC**:
+- It opens a logical channel to the ISD-R: `AT+CCHO`/`AT+CGLA` on the EC25, EG91 and Cinterion,
+  MANAGE CHANNEL through `AT+CSIM` on the WP76xx and Nordic.
+- The channel is always closed afterwards. qmodem also remembers channels left open by a crash
+  and closes them on the next start.
+
+It shows:
+- **eUICC:** the EID (with a copy button), the SGP.22, profile and firmware versions, free
+  memory, the certificate issuers the card trusts (the GSMA CI for live profiles, the SGP.26 test
+  CI for test servers), the default SM-DP+ and the root SM-DS.
+- **Profiles:** state, ICCID, name, nickname, provider and class. Select a row for:
+  - **Enable**: the enabled profile is disabled, and the modem resets the card and registers
+    again with the new one.
+  - **Disable**
+  - **Rename** (nickname)
+  - **Delete**: disabled profiles only, and it cannot be undone.
+- **Add a profile:** paste an activation code (`LPA:1$smdp.example.com$MATCHING-ID`, from the
+  operator's QR code) and the confirmation code if one was given, then **Download**. qmodem
+  shows the SM-DP+ and matching ID it read from the code. Before installing, a dialog shows
+  the profile (ICCID, name, provider): **Install** or **Decline**, within 60 seconds.
+  - **From default SM-DP+** asks the server configured in the card for a profile reserved for
+    this EID.
+  - **Discover (SM-DS)** asks the discovery server for pending events and installs every
+    profile it finds.
+- **Notifications:** the install, enable, disable and delete events the eUICC still has to
+  report to the operators' servers. **Send** delivers them (through this computer's internet
+  connection) and removes them from the card.
+- **Configuration:** the default SM-DP+ address, LPAe activation, and the **memory reset** of
+  operational profiles, test profiles and/or the default SM-DP+ address.
+- **Operations:** whether `lpa` is installed, the running operation (stage, profile install
+  progress, APDUs, **Cancel**) and the recent ones with their result.
+
+Changes run the Kigen SDK's `lpa` (package `kigen-sdk`) through qmodem, so it uses the modem
+without taking its port; reading works without it. See [eSIM](ESIM.md) for how this works and
+its limits.
+
+### Data (`Ctrl+5`)
 
 - **Connection:**
   - NetworkManager state, the WWAN radio switch, modem device, active profile, IPv4, gateway,
@@ -254,7 +284,7 @@ mode · `Ctrl+Q` quit.
     profile) before pinging. The profile is lost at module reset, and the tests can use mobile
     data.
 
-### GNSS (`Ctrl+5`)
+### GNSS (`Ctrl+6`)
 
 - **Map:** OpenStreetMap tiles recoloured to the theme (switch **Theme tint** off for the
   original colours). It shows the fix, an estimated accuracy circle (HDOP × 4 m), heading while
@@ -283,14 +313,14 @@ mode · `Ctrl+Q` quit.
 Sources: qmodem reads NMEA from the modem's NMEA port. If gpsd is running on `localhost:2947`, it uses gpsd's
 stream instead of fighting it for the port.
 
-### Terminal (`Ctrl+6`)
+### Terminal (`Ctrl+7`)
 
 See [section 5](#5-terminal-and-quick-commands). The side panel holds the connected modem's
 **Macros** (Full status, Serving and neighbour cells, Radio configuration, SIM status, and GNSS
 status or Data contexts, depending on the modem) and **Restore defaults** for the quick
 commands. Macros only read, so they also run in read-only mode.
 
-### Commands (`Ctrl+7`)
+### Commands (`Ctrl+8`)
 
 Three panes:
 
@@ -307,7 +337,7 @@ Three panes:
   - **Run** sends it to the terminal beside it, **Edit in terminal** puts it in the input,
     **Add to quick commands** saves it, and **Copy** copies it
 
-### Device (`Ctrl+8`)
+### Device (`Ctrl+9`)
 
 - **Modem profile:** the profile in use, how the modem was recognised (USB id, ATI model,
   forced, or fallback), its driver, whether it is bundled or changed by a file of yours, how
@@ -326,7 +356,7 @@ Three panes:
 - **Reboot module** (`AT+CFUN=1,1` or `AT!RESET`): the USB ports disappear while the module restarts (about 20 s on the EC25),
   and qmodem reconnects on its own.
 
-### Setup (`Ctrl+9`) and Settings (`Ctrl+0`)
+### Setup (`Ctrl+0`) and Settings (`Ctrl+,`)
 
 Setup is described in [section 2](#2-first-run-setup). Settings covers:
 
@@ -475,7 +505,9 @@ port.
 | `qmodemctl profiles` | Every modem profile (bundled and yours) and your profile directory |
 | `qmodemctl status` | The modem's state as the driver reads it: identity, SIM, network, serving cell, signal, neighbours, radio configuration, PDP contexts, health, GNSS engine |
 | `qmodemctl at 'AT+QENG="servingcell"' [--timeout MS]` | Raw response lines and the final result |
-| `qmodemctl eid` | eUICC EID, EuiccInfo2 and profiles |
+| `qmodemctl eid` | eUICC EID, EuiccInfo1/2, profiles, configured addresses and pending notifications |
+| `qmodemctl esim LPA-COMMAND [OPTIONS]` | Any Kigen `lpa` command through qmodem, as JSON (decoded for `getEid`, `listProfiles`, `config`, `info`, `rat`, `discover`). Read-only unless `--write`; `--tool ipa`, `--trace` |
+| `qmodemctl bridge [--listen PORT] [--write] [--trace]` | Serve the eUICC to the Kigen tools you run yourself (`lpa … --tcp --no-terminal-emulation`) until Ctrl+C |
 | `qmodemctl gnss` | Engine state; on the EC25 also the current fix (exit code 1 without a fix) |
 | `qmodemctl data` | NetworkManager state and gsm profiles |
 | `qmodemctl connect [PROFILE]` | Connect a profile by name or UUID (the first one by default) |
