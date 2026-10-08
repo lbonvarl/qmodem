@@ -80,6 +80,10 @@ private slots:
         QCOMPARE(modem.uicc().value("eid").toString(), QStringLiteral("89049032123451234512345678901235"));
         QCOMPARE(modem.uicc().value("profiles").toList().size(), 2);
         QCOMPARE(modem.uicc().value("info2").toMap().value("svn").toString(), QStringLiteral("2.2.2"));
+        QCOMPARE(modem.uicc().value("info1").toMap().value("ciVerification").toStringList(),
+                 QStringList{ QStringLiteral("81370F5125D0B1D408D4C3B232E6D25E795BEBFB") });
+        QCOMPARE(modem.uicc().value("addresses").toMap().value("defaultDp").toString(), QStringLiteral("smdp.example.com"));
+        QCOMPARE(modem.uicc().value("notifications").toList().size(), 1);
         QVERIFY(modem.openChannels().isEmpty());
 
         // Module-side ping completes on URCs.

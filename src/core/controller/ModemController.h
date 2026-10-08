@@ -247,6 +247,7 @@ private:
     void sweepStaleChannels();
     void euiccTransmit(int channel, const QString &apdu, QByteArray accumulated,
                        std::function<void(bool ok, const QByteArray &data, quint16 sw)> done, int depth = 0);
+    void readEuiccDetails(int channel);
     void finishEuicc(int channel, const QString &error);
 
     Settings *m_settings;

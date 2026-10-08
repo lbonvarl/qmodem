@@ -90,6 +90,52 @@ private slots:
         QCOMPARE(m.value("installedApps").toInt(), 2);
     }
 
+    void info1()
+    {
+        const QByteArray live = tlv("04", QByteArray::fromHex("F54172BDF98A95D65CBEB88A38A1C11D800A85C3"));
+        const QByteArray test = tlv("04", QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
+        const QVariantMap m = Euicc::decodeEuiccInfo1(
+            tlv("BF20", tlv("82", QByteArray::fromHex("020300")) + tlv("A9", test + live) + tlv("AA", test)));
+        QCOMPARE(m.value("svn").toString(), QStringLiteral("2.3.0"));
+        QCOMPARE(m.value("ciVerification").toStringList().size(), 2);
+        QCOMPARE(m.value("ciSigning").toStringList(), QStringList{ QStringLiteral("81370F5125D0B1D408D4C3B232E6D25E795BEBFB") });
+        QCOMPARE(Euicc::ciName(m.value("ciSigning").toStringList().value(0)), QStringLiteral("GSMA test CI (SGP.26)"));
+        QVERIFY(Euicc::ciName(QStringLiteral("00")).isEmpty());
+    }
+
+    void addresses()
+    {
+        QVariantMap m = Euicc::decodeConfiguredAddresses(tlv("BF3C", tlv("80", "smdp.example.com") + tlv("81", "lpa.ds.gsma.com")));
+        QCOMPARE(m.value("defaultDp").toString(), QStringLiteral("smdp.example.com"));
+        QCOMPARE(m.value("rootDs").toString(), QStringLiteral("lpa.ds.gsma.com"));
+        m = Euicc::decodeConfiguredAddresses(tlv("BF3C", tlv("81", "lpa.ds.gsma.com")));
+        QCOMPARE(m.value("defaultDp").toString(), QString());
+        QCOMPARE(Euicc::configuredAddressesApdu(), QStringLiteral("80E2910003BF3C00"));
+    }
+
+    void notifications()
+    {
+        // seq 5 install, seq 6 disable+delete (two bits), no ICCID on the second.
+        const QByteArray n1 = tlv("80", QByteArray::fromHex("05")) + tlv("81", QByteArray::fromHex("0780"))
+                            + tlv("0C", "smdp.example.com") + tlv("5A", QByteArray::fromHex("988812010000000000F1"));
+        const QByteArray n2 = tlv("80", QByteArray::fromHex("06")) + tlv("81", QByteArray::fromHex("0430"))
+                            + tlv("0C", "dp.example");
+        QString error;
+        const QVariantList list = Euicc::decodeNotifications(tlv("BF28", tlv("A0", tlv("BF2F", n1) + tlv("BF2F", n2))), &error);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list.at(0).toMap().value("seqNumber").toInt(), 5);
+        QCOMPARE(list.at(0).toMap().value("operation").toString(), QStringLiteral("install"));
+        QCOMPARE(list.at(0).toMap().value("iccid").toString(), QStringLiteral("8988211000000000001"));
+        QCOMPARE(list.at(1).toMap().value("operation").toString(), QStringLiteral("disable,delete"));
+        QVERIFY(!list.at(1).toMap().contains("iccid"));
+        // An empty list, then the error branch.
+        QVERIFY(Euicc::decodeNotifications(tlv("BF28", tlv("A0", {}))).isEmpty());
+        Euicc::decodeNotifications(tlv("BF28", tlv("81", QByteArray::fromHex("7F"))), &error);
+        QCOMPARE(error, QStringLiteral("listNotificationsResultError 127"));
+        QCOMPARE(Euicc::listNotificationApdu(), QStringLiteral("80E2910003BF2800"));
+    }
+
     void truncated()
     {
         QList<Tlv::Node> nodes;

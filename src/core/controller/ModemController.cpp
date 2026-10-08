@@ -1510,8 +1510,30 @@ void ModemController::readEuicc()
                 emit uiccChanged();
                 euiccTransmit(ch, Euicc::euiccInfo2Apdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16) {
                     if (ok) m_s.uicc.insert(QStringLiteral("info2"), Euicc::decodeEuiccInfo2(data));
-                    finishEuicc(ch, QString());
+                    readEuiccDetails(ch);
                 });
+            });
+        });
+    });
+}
+
+// EuiccInfo1 (certificate issuers), configured addresses and pending
+// notifications; a card that refuses one still gets the others read.
+void ModemController::readEuiccDetails(int channel)
+{
+    euiccTransmit(channel, Euicc::euiccInfo1Apdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16) {
+        if (ok) m_s.uicc.insert(QStringLiteral("info1"), Euicc::decodeEuiccInfo1(data));
+        euiccTransmit(channel, Euicc::configuredAddressesApdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16) {
+            if (ok) m_s.uicc.insert(QStringLiteral("addresses"), Euicc::decodeConfiguredAddresses(data));
+            euiccTransmit(channel, Euicc::listNotificationApdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16 sw) {
+                if (ok) {
+                    QString err;
+                    m_s.uicc.insert(QStringLiteral("notifications"), Euicc::decodeNotifications(data, &err));
+                    m_s.uicc.insert(QStringLiteral("notificationsError"), err);
+                } else {
+                    m_s.uicc.insert(QStringLiteral("notificationsError"), ErrorCodes::statusWordText(sw));
+                }
+                finishEuicc(channel, QString());
             });
         });
     });

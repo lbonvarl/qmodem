@@ -116,7 +116,7 @@ these keys, so a page works with every driver that fills them.
 | `packet` | `_cgdcont`/`_cgact`/`_cgpaddr`/`_cgcontrdp` (raw), merged by the controller into `contexts`; EC25 `counters`, `qicsgp`, `rmnet` |
 | `health` | `temps` (`[{name, celsius}]`), `millivolts`, `clock`; EC25 `networkTime`; WP76 `tempState`, `voltState`; Cinterion `tempState` and `temps` (after the `AT^SCTM=0,1` init command). The controller adds `maxTemp`. |
 | `gnssEngine` | `on`, `known`; EC25 `outport`, `nmeasrc`, `gnssconfig`, `autogps`; WP76 `sessionStatus`, `lastFix`, `autostart`, `nmeaEnabled`, `xtraEnabled` |
-| `uicc` | `euicc`, `eid`, `profiles`, `info2`, `channel`, `error` |
+| `uicc` | `euicc`, `eid`, `profiles`, `info1`, `info2`, `addresses`, `notifications`, `channel`, `error` |
 
 `signalSampled` and `tempSampled` mark a fresh measurement so charts get a point even when the
 value didn't change.

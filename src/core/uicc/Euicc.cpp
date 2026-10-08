@@ -129,6 +129,16 @@ QString profilesInfoApdu()
     return storeDataApdu(QByteArray::fromHex("BF2D00"));
 }
 
+QString configuredAddressesApdu()
+{
+    return storeDataApdu(QByteArray::fromHex("BF3C00"));
+}
+
+QString listNotificationApdu()
+{
+    return storeDataApdu(QByteArray::fromHex("BF2800"));
+}
+
 QString getResponseApdu(int le)
 {
     return QStringLiteral("00C00000%1").arg(le & 0xff, 2, 16, QLatin1Char('0')).toUpper();
@@ -248,6 +258,84 @@ QVariantMap decodeEuiccInfo2(const QByteArray &es10Response)
         m.insert(QStringLiteral("sasAcreditationNumber"), utf8(root.find(0x0C)));
     }
     return m;
+}
+
+QVariantMap decodeEuiccInfo1(const QByteArray &es10Response)
+{
+    QVariantMap m;
+    QList<Tlv::Node> nodes;
+    Tlv::parse(es10Response, &nodes);
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF20) continue;
+        m.insert(QStringLiteral("svn"), version(root.find(0x82)));
+        auto keyIds = [&root](quint32 tag) {
+            QStringList ids;
+            if (const Tlv::Node *list = root.find(tag))
+                for (const Tlv::Node *k : list->findAll(0x04)) ids << hex(k->value);
+            return ids;
+        };
+        m.insert(QStringLiteral("ciVerification"), keyIds(0xA9));
+        m.insert(QStringLiteral("ciSigning"), keyIds(0xAA));
+    }
+    return m;
+}
+
+QVariantMap decodeConfiguredAddresses(const QByteArray &es10Response)
+{
+    QVariantMap m;
+    QList<Tlv::Node> nodes;
+    Tlv::parse(es10Response, &nodes);
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF3C) continue;
+        m.insert(QStringLiteral("defaultDp"), utf8(root.find(0x80)));
+        m.insert(QStringLiteral("rootDs"), utf8(root.find(0x81)));
+    }
+    return m;
+}
+
+QStringList notificationEvents(const QByteArray &bitString)
+{
+    static const char *const names[] = { "install", "enable", "disable", "delete" };
+    QStringList out;
+    if (bitString.size() < 2) return out;
+    const int bits = (bitString.size() - 1) * 8 - quint8(bitString.at(0));
+    for (int i = 0; i < bits && i < 4; ++i)
+        if (quint8(bitString.at(1 + i / 8)) & (0x80 >> (i % 8))) out << QLatin1String(names[i]);
+    return out;
+}
+
+QVariantList decodeNotifications(const QByteArray &es10Response, QString *error)
+{
+    QVariantList out;
+    QList<Tlv::Node> nodes;
+    if (!Tlv::parse(es10Response, &nodes) && error) *error = QStringLiteral("truncated response");
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF28) continue;
+        const Tlv::Node *list = root.find(0xA0);
+        if (!list) {
+            if (const Tlv::Node *err = root.find(0x81); err && error)
+                *error = QStringLiteral("listNotificationsResultError %1").arg(intValue(err));
+            continue;
+        }
+        for (const Tlv::Node *n : list->findAll(0xBF2F)) {
+            QVariantMap m;
+            m.insert(QStringLiteral("seqNumber"), intValue(n->find(0x80)));
+            const Tlv::Node *op = n->find(0x81);
+            m.insert(QStringLiteral("operation"), op ? notificationEvents(op->value).join(u',') : QString());
+            m.insert(QStringLiteral("address"), utf8(n->find(0x0C)));
+            if (const Tlv::Node *iccid = n->find(0x5A)) m.insert(QStringLiteral("iccid"), decodeIccid(iccid->value));
+            out << m;
+        }
+    }
+    return out;
+}
+
+QString ciName(const QString &keyId)
+{
+    const QString k = keyId.toUpper();
+    if (k == QLatin1String("81370F5125D0B1D408D4C3B232E6D25E795BEBFB")) return QStringLiteral("GSMA test CI (SGP.26)");
+    if (k == QLatin1String("F54172BDF98A95D65CBEB88A38A1C11D800A85C3")) return QStringLiteral("GSMA CI");
+    return {};
 }
 
 QString profileStateText(int state)

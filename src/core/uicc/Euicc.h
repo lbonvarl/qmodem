@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -39,6 +40,8 @@ QString getEidApdu();             // BF3E 03 5C 01 5A
 QString euiccInfo1Apdu();         // BF20 00
 QString euiccInfo2Apdu();         // BF22 00
 QString profilesInfoApdu();       // BF2D 00
+QString configuredAddressesApdu(); // BF3C 00
+QString listNotificationApdu();   // BF28 00
 QString getResponseApdu(int le);  // 00 C0 00 00 Le
 
 // AT+CSIM path (modems without AT+CCHO/AT+CGLA): logical channels are opened
@@ -63,6 +66,16 @@ QString decodeIccid(const QByteArray &bcd);   // nibble-swapped BCD, F padding s
 QString decodeEid(const QByteArray &es10Response);   // from BF3E response
 QVariantList decodeProfiles(const QByteArray &es10Response, QString *error = nullptr);
 QVariantMap decodeEuiccInfo2(const QByteArray &es10Response);
+// svn, ciVerification and ciSigning (certificate issuer key ids, hex).
+QVariantMap decodeEuiccInfo1(const QByteArray &es10Response);
+// defaultDp (empty when unset), rootDs.
+QVariantMap decodeConfiguredAddresses(const QByteArray &es10Response);
+// Pending notifications: [{seqNumber, operation, address, iccid}].
+QVariantList decodeNotifications(const QByteArray &es10Response, QString *error = nullptr);
+// install, enable, disable, delete from a NotificationEvent bit string.
+QStringList notificationEvents(const QByteArray &bitString);
+// The certificate issuer behind a key id, when known ("GSMA test CI", …).
+QString ciName(const QString &keyId);
 
 QString profileStateText(int state);
 QString profileClassText(int cls);

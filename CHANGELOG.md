@@ -21,6 +21,10 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   which the protocol cannot carry, become status word `6F00`.
 - **`qmodemctl bridge`** serves the eUICC to the SDK tools until interrupted (port 23552, the
   SDK's default; `--write`, `--trace`).
+- **eUICC read-out** adds EuiccInfo1 (the certificate issuers: GSMA CI or the SGP.26 test CI),
+  the configured addresses (default SM-DP+, root SM-DS) and the pending notifications
+  (ListNotification), in `uicc.info1`, `uicc.addresses` and `uicc.notifications` (and
+  `qmodemctl eid`).
 - **`qmodemctl esim <lpa command>`** runs a Kigen SDK tool command through the bridge and prints
   the result as JSON, decoded for `getEid`, `listProfiles`, `config`, `info`, `rat` and
   `discover`. Read-only unless `--write`; prompts are asked on the terminal; `--tool ipa`.

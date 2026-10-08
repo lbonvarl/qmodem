@@ -913,6 +913,20 @@ private:
             const QByteArray list = profile(QStringLiteral("8988211000000000001"), true, "work", "SimNet", "SimNet IoT", 2)
                                   + profile(QStringLiteral("8988211000000000002"), false, "", "Bootstrap", "Provisioning", 1);
             response = tlv(QByteArray::fromHex("BF2D"), tlv(QByteArray::fromHex("A0"), list));
+        } else if (apdu == QLatin1String("80E2910003BF2000")) {
+            const QByteArray ci = tlv(QByteArray::fromHex("04"), QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
+            response = tlv(QByteArray::fromHex("BF20"), tlv(QByteArray::fromHex("82"), QByteArray::fromHex("020300"))
+                                                         + tlv(QByteArray::fromHex("A9"), ci) + tlv(QByteArray::fromHex("AA"), ci));
+        } else if (apdu == QLatin1String("80E2910003BF3C00")) {
+            response = tlv(QByteArray::fromHex("BF3C"), tlv(QByteArray::fromHex("80"), "smdp.example.com")
+                                                         + tlv(QByteArray::fromHex("81"), "lpa.ds.gsma.com"));
+        } else if (apdu == QLatin1String("80E2910003BF2800")) {
+            // One pending notification: the install of the enabled profile.
+            const QByteArray n = tlv(QByteArray::fromHex("80"), QByteArray::fromHex("05"))
+                               + tlv(QByteArray::fromHex("81"), QByteArray::fromHex("0780"))
+                               + tlv(QByteArray::fromHex("0C"), "smdp.example.com")
+                               + tlv(QByteArray::fromHex("5A"), bcdSwap(QStringLiteral("8988211000000000001")));
+            response = tlv(QByteArray::fromHex("BF28"), tlv(QByteArray::fromHex("A0"), tlv(QByteArray::fromHex("BF2F"), n)));
         } else if (apdu == QLatin1String("80E2910003BF2200")) {
             QByteArray info;
             info += tlv(QByteArray::fromHex("81"), QByteArray::fromHex("020300"));
