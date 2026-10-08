@@ -19,6 +19,8 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   (EID, profiles, EuiccInfo, addresses, notification lists, RAT, IPA/eIM data). Connections
   must come from this user, and from the expected process when one is given. Modem errors,
   which the protocol cannot carry, become status word `6F00`.
+- **`qmodemctl bridge`** serves the eUICC to the SDK tools until interrupted (port 23552, the
+  SDK's default; `--write`, `--trace`).
 - Cinterion: the bare `9000` answer to the last STORE DATA block is followed by GET RESPONSE
   for single APDUs too (driver setting `storeDataKeepsResponse`).
 - `qmodem-sim` answers STORE DATA with channel bits and Le, and GET RESPONSE in any class, as
