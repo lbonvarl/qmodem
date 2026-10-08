@@ -301,8 +301,10 @@ Tests don't touch your settings: session suites use isolated temporary XDG and Q
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
 rendering when available (the map tint needs it). CI forces the software renderer. Offscreen GPU
 rendering does not start on every machine (it aborts on a MacBook Pro A1708 with Intel graphics,
-1.5.2 included): use `QT_QUICK_BACKEND=software` there and take the map pages (`gnss`,
-`MODEL=nrf9151 PAGES=gnss`) on a machine where it works.
+1.5.2 included): use `QT_QUICK_BACKEND=software` there, and take the map pages (`gnss`,
+`MODEL=nrf9151 PAGES=gnss`) on screen instead (`QT_QPA_PLATFORM=wayland` and the same
+`--screenshot` options, with the window floated at 1440x940; scale the capture down by the
+display's scale factor), or on a machine where offscreen GPU rendering works.
 
 **On hardware:** `qmodemctl status`, `eid`, `gnss` and `data` are quick read-only smoke tests.
 Run them with the GUI closed.

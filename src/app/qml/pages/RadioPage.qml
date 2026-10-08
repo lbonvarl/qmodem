@@ -194,8 +194,8 @@ Page {
             }
         }
         Field { visible: page.caps.bandEditor === "mask"; label: qsTr("2G/3G bands"); value: page.bandCfg.gwBands ? page.bandCfg.gwBands.join(", ") : undefined; wrap: true }
-        Field { visible: page.caps.bandEditor === "binary" && (page.caps.gsmBands || []).length > 0; label: qsTr("GSM bands"); value: page.caps.gsmBands.join(", "); wrap: true }
-        Field { visible: page.caps.bandEditor === "binary" && (page.caps.umtsBands || []).length > 0; label: qsTr("UMTS bands"); value: page.caps.umtsBands.join(", "); wrap: true }
+        Field { visible: page.caps.bandEditor === "binary" && (page.caps.gsmBands || []).length > 0; label: qsTr("GSM bands"); value: (page.caps.gsmBands || []).join(", "); wrap: true }
+        Field { visible: page.caps.bandEditor === "binary" && (page.caps.umtsBands || []).length > 0; label: qsTr("UMTS bands"); value: (page.caps.umtsBands || []).join(", "); wrap: true }
         Label {
             visible: page.caps.bandEditor === "binary"
             text: page.caps.bandChangeNote || qsTr("Changes briefly take LTE offline. Revert restores the previous allowed bands.")

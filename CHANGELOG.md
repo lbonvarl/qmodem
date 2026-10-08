@@ -58,6 +58,20 @@ the tools (optional: reading the eUICC works without it).
   Device `Ctrl+9`), Setup is `Ctrl+0` and Settings `Ctrl+,`. The last page is remembered by
   name; the 1.x setting is migrated.
 
+### Fixed
+- Radio: the hidden GSM and UMTS band fields no longer log "Cannot call method 'join' of
+  undefined" on modems without those band lists (since 1.4.0).
+
+### Known issues
+- **Rare crash when the GNSS map first loads tiles.** About once in 40 loads of the GNSS
+  page on one test machine, OpenSSL 3.6.4 (Arch `openssl 3.6.4-1`) segfaulted while Qt read
+  the system CA certificates for the first HTTPS tile request (`OSSL_DECODER_CTX_new_for_pkey`,
+  a garbage pointer in the decoder lookup). The tile code is unchanged since 0.1, so 1.x is
+  affected the same way. An AddressSanitizer build of qmodem showed no memory errors. A
+  similar crash in the same decoder path of the same package is reported upstream
+  ([openssl/openssl#33002](https://github.com/openssl/openssl/issues/33002)). Restart
+  qmodem if it happens; an OpenSSL update is expected to fix it.
+
 ### Known SDK limitations (0.7.0)
 - The XML output removes every space from ASN.1 values (`kdm_asn1_encode_xml` without pretty
   print), so `listProfiles` shows "SimNetIoT" for "SimNet IoT". qmodem reads names with its own
