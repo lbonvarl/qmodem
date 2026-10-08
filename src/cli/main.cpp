@@ -9,6 +9,7 @@
 //   qmodemctl data | connect [profile] | disconnect
 //   qmodemctl profile-add <name> <apn> | profile-delete <profile>
 //   qmodemctl bridge [--listen 23552] [--write] [--trace]
+//   qmodemctl esim <lpa command> [options] [--tool ipa] [--write] [--trace]
 //
 // The AT port is opened exclusively; if the qmodem GUI holds it the command
 // fails with "busy" rather than interleaving with the GUI's session.
@@ -19,6 +20,7 @@
 #include "device/Discovery.h"
 #include "ec25/Ec25Parsers.h"
 #include "esim/ApduBridge.h"
+#include "esim/LpaRunner.h"
 #include "modems/ModemDriver.h"
 #include "system/NetworkManagerClient.h"
 #include "util/Settings.h"
@@ -28,6 +30,7 @@
 #include <QEventLoop>
 #include <QJsonDocument>
 #include <QSocketNotifier>
+#include <QTextStream>
 #include <QTimer>
 
 #include <csignal>
@@ -165,16 +168,33 @@ int main(int argc, char *argv[])
     cli.setApplicationDescription(QStringLiteral("qmodem command-line interface (JSON output)"));
     cli.addHelpOption();
     cli.addVersionOption();
-    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile> | bridge"));
+    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile> | bridge | esim <lpa command>"));
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
     const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
     const QCommandLineOption cmuxOpt(QStringLiteral("cmux"), QStringLiteral("Use Nordic basic CMUX for AT/GNSS, returning to plain AT on exit."));
     const QCommandLineOption listenOpt(QStringLiteral("listen"), QStringLiteral("bridge: TCP port on 127.0.0.1 (default 23552, the Kigen SDK's)."), QStringLiteral("port"), QStringLiteral("23552"));
     const QCommandLineOption writeOpt(QStringLiteral("write"), QStringLiteral("bridge: let clients change the eUICC (default: read-only ES10 requests)."));
-    const QCommandLineOption traceOpt(QStringLiteral("trace"), QStringLiteral("bridge: print every APDU exchange."));
-    cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt, listenOpt, writeOpt, traceOpt });
-    cli.process(app);
+    const QCommandLineOption traceOpt(QStringLiteral("trace"), QStringLiteral("bridge, esim: print every APDU exchange."));
+    const QCommandLineOption toolOpt(QStringLiteral("tool"), QStringLiteral("esim: the Kigen SDK tool (default lpa)."), QStringLiteral("lpa|ipa"), QStringLiteral("lpa"));
+    cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt, listenOpt, writeOpt, traceOpt, toolOpt });
+    // Options after "esim <command>" belong to the tool (lpa listProfiles --all).
+    QStringList appArgs = app.arguments();
+    QStringList toolArgs;
+    if (const qsizetype at = appArgs.indexOf(QStringLiteral("esim")); at > 0) {
+        toolArgs = appArgs.mid(at + 1);
+        appArgs = appArgs.mid(0, at + 1);
+        for (const QString &own : { QStringLiteral("--write"), QStringLiteral("--trace") })
+            if (toolArgs.removeAll(own)) appArgs << own;
+        for (const QString &own : { QStringLiteral("--tool"), QStringLiteral("--port"), QStringLiteral("--profile") }) {
+            const qsizetype i = toolArgs.indexOf(own);
+            if (i >= 0 && i + 1 < toolArgs.size()) {
+                appArgs << toolArgs.at(i) << toolArgs.at(i + 1);
+                toolArgs.remove(i, 2);
+            }
+        }
+    }
+    cli.process(appArgs);
 
     const QStringList args = cli.positionalArguments();
     if (args.isEmpty()) cli.showHelp(2);
@@ -340,6 +360,75 @@ int main(int argc, char *argv[])
         bridge.stop();
         modem.shutdown(); // closes every channel still open, the bridge's included
         return code;
+    }
+
+    // Runs a Kigen SDK tool command through the bridge and prints its decoded result.
+    if (command == QLatin1String("esim")) {
+        if (toolArgs.isEmpty()) return fail(QStringLiteral("usage: qmodemctl esim <lpa command> [options], e.g. qmodemctl esim listProfiles --all"));
+        const QString tool = LpaRunner::locate(cli.value(toolOpt));
+        if (tool.isEmpty()) return fail(QStringLiteral("%1 is not installed (package kigen-sdk)").arg(cli.value(toolOpt)));
+        const bool write = cli.isSet(writeOpt);
+        // Read-only: notifications would be delivered and then removed from the card.
+        if (!write && !toolArgs.contains(QStringLiteral("--no-notifications"))) toolArgs << QStringLiteral("--no-notifications");
+
+        Settings settings;
+        ModemController modem(&settings);
+        modem.setPortOverrides(atPort, QString());
+        if (!forcedProfile.isEmpty()) modem.setProfileOverride(forcedProfile);
+        else if (ports.found) modem.setProfileOverride(ports.profileId);
+        ApduBridge bridge(&modem);
+        bridge.setReadOnly(!write);
+        bridge.setSingleClient(true);
+        LpaRunner runner;
+        runner.setProgram(tool);
+        runner.setTimeout(cli.isSet(timeoutOpt) ? cli.value(timeoutOpt).toInt() : 300000);
+        int exitCode = 1;
+        const bool trace = cli.isSet(traceOpt);
+        QObject::connect(&bridge, &ApduBridge::exchanged, &app, [trace](const QByteArray &cmd, const QByteArray &rsp, const QString &note) {
+            if (trace)
+                fprintf(stderr, "> %s\n< %s%s\n", cmd.toHex().toUpper().constData(), rsp.toHex().toUpper().constData(),
+                        note.isEmpty() ? "" : qPrintable(QStringLiteral("  (%1)").arg(note)));
+        });
+        QObject::connect(&bridge, &ApduBridge::blocked, &app, [](const QString &why) {
+            fprintf(stderr, "%s (use --write to allow)\n", qPrintable(why));
+        });
+        QObject::connect(&runner, &LpaRunner::started, &app, [&bridge](qint64 pid) { bridge.setExpectedPid(pid); });
+        QObject::connect(&runner, &LpaRunner::promptRequested, &app, [&runner](const QString &id, const QString &, const QString &text) {
+            fprintf(stderr, "%s\n> ", qPrintable(text));
+            fflush(stderr);
+            const QString answer = QTextStream(stdin).readLine();
+            if (id == QLatin1String("confirmation-code") || !answer.isNull()) runner.answer(answer);
+            else runner.cancel();
+        });
+        QObject::connect(&runner, &LpaRunner::finished, &app, [&](const LpaResult &r) {
+            QVariantMap out = r.toMap();
+            const QVariantMap decoded = Ndxml::decode(r.command, r.records);
+            if (!decoded.isEmpty()) out.insert(QStringLiteral("decoded"), decoded);
+            printJson(out);
+            if (!r.ok) fail(r.summary());
+            exitCode = r.ok ? 0 : 1;
+            QCoreApplication::exit(exitCode);
+        });
+        QObject::connect(&modem, &ModemController::sessionChanged, &app, [&] {
+            if (modem.ready() && !bridge.isListening() && !runner.isRunning()) {
+                QString error;
+                if (!bridge.listen(0, &error) || !runner.start(toolArgs, bridge.port(), &error)) {
+                    fail(error);
+                    QCoreApplication::exit(1);
+                }
+            } else if (modem.state() == QLatin1String("no-permission") || modem.state() == QLatin1String("port-busy")
+                       || modem.state() == QLatin1String("error")) {
+                fail(modem.stateDetail());
+                QCoreApplication::exit(1);
+            }
+        });
+        quitOnSignals(&app);
+        modem.start();
+        app.exec();
+        runner.cancel();
+        bridge.stop();
+        modem.shutdown();
+        return exitCode;
     }
 
     AtEngine engine;

@@ -4,11 +4,14 @@
 
 #include "controller/ModemController.h"
 #include "esim/ApduBridge.h"
+#include "esim/LpaRunner.h"
+#include "esim/Ndxml.h"
 #include "uicc/Euicc.h"
 #include "uicc/EuiccLink.h"
 #include "util/Settings.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QStandardPaths>
@@ -127,6 +130,34 @@ public:
         return data + r;
     }
 };
+
+// A stand-in for `lpa`: a shell script printing what the tool prints.
+QString script(const QTemporaryDir &dir, const QString &name, const QByteArray &body)
+{
+    const QString path = dir.filePath(name);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return {};
+    f.write("#!/bin/sh\n" + body);
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+    return path;
+}
+
+LpaResult runTool(LpaRunner &runner, const QStringList &args, std::function<void(const QString &, const QString &)> onPrompt = {})
+{
+    LpaResult result;
+    bool done = false;
+    QObject ctx;
+    QObject::connect(&runner, &LpaRunner::finished, &ctx, [&](const LpaResult &r) { result = r; done = true; });
+    QObject::connect(&runner, &LpaRunner::promptRequested, &ctx, [&](const QString &id, const QString &, const QString &text) {
+        if (onPrompt) onPrompt(id, text);
+    });
+    if (!runner.start(args, 1)) return result;
+    QElapsedTimer t;
+    t.start();
+    while (!done && t.elapsed() < 15000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    return result;
+}
 
 QString simPort(QProcess &sim, const QStringList &args)
 {
@@ -354,6 +385,157 @@ private slots:
         QCOMPARE(first.frame('C').size(), 1);
     }
 
+
+    // ---- NDXML and the runner
+
+    void ndxmlReader()
+    {
+        Ndxml::Reader out;
+        QList<Ndxml::Record> recs;
+        // Split anywhere, including inside an element.
+        const QByteArray stream =
+            "<request program=\"lpa\" command=\"info\" sdkVersion=\"0.7.0\"/>\n"
+            "<log level=\"INFO\" module=\"HTTP\">a < b & c</log>\n"
+            "<data><EUICCInfo1><svn>020300</svn></EUICCInfo1>\n<EUICCInfo2><svn>020300</svn></EUICCInfo2></data>\n"
+            "<data index=\"1\"><ProfileInfo><iccid>89</iccid></ProfileInfo></data>\n"
+            "Failed: something\n"
+            "<response result=\"FAIL\" message=\"x &amp; y&#10;z\"/>\n"
+            "<exit code=\"22\" description=\"APDU\"/>\n";
+        for (int i = 0; i < stream.size(); i += 7) recs += out.feed(stream.mid(i, 7));
+        recs += out.finish();
+        QCOMPARE(recs.size(), 7);
+        QCOMPARE(recs.at(0).element, QStringLiteral("request"));
+        QCOMPARE(recs.at(0).attribute(QStringLiteral("sdkVersion")), QStringLiteral("0.7.0"));
+        QCOMPARE(recs.at(1).content, QStringLiteral("a < b & c"));
+        QCOMPARE(recs.at(1).attribute(QStringLiteral("module")), QStringLiteral("HTTP"));
+        QVERIFY(recs.at(2).content.contains(QLatin1String("EUICCInfo2")));
+        QCOMPARE(recs.at(3).attribute(QStringLiteral("index")), QStringLiteral("1"));
+        QCOMPARE(recs.at(4).element, QStringLiteral("text"));
+        QCOMPARE(recs.at(4).content, QStringLiteral("Failed: something"));
+        QCOMPARE(recs.at(5).attribute(QStringLiteral("message")), QStringLiteral("x & y\nz"));
+        QCOMPARE(recs.at(6).attribute(QStringLiteral("code")), QStringLiteral("22"));
+
+        // A prompt without newline stays pending.
+        Ndxml::Reader prompt;
+        QVERIFY(prompt.feed("Enter confirmation code: ").isEmpty());
+        QCOMPARE(prompt.pendingText(), QStringLiteral("Enter confirmation code: "));
+    }
+
+    void ndxmlDecoders()
+    {
+        QList<Ndxml::Record> recs;
+        Ndxml::Reader r;
+        recs = r.feed(
+            "<data index=\"1\"><ProfileInfo><iccid>8988211000000000003</iccid><isdpAid>A0000005591010FFFFFFFF8900001000</isdpAid>"
+            "<profileState>1</profileState><serviceProviderName>Kigen</serviceProviderName><profileName>KigenDefaultFileSystem</profileName>"
+            "<profileClass>2</profileClass><fallbackAttribute><false/></fallbackAttribute></ProfileInfo></data>\n"
+            "<data index=\"2\"><ProfileInfo><iccid>89000123456789012341</iccid><profileState><disabled/></profileState>"
+            "<profileNickname>Test &amp; Co</profileNickname><profileClass><test/></profileClass></ProfileInfo></data>\n"
+            "<data>Default SM-DP+: smdp.example.com</data>\n<data>Root DS: lpa.ds.gsma.com</data>\n"
+            "<data><EUICCInfo1><svn>020300</svn><euiccCiPKIdListForVerification><SubjectKeyIdentifier>81370F51</SubjectKeyIdentifier>"
+            "<SubjectKeyIdentifier>F54172BD</SubjectKeyIdentifier></euiccCiPKIdListForVerification></EUICCInfo1>\n"
+            "<EUICCInfo2><profileVersion>020301</profileVersion></EUICCInfo2></data>\n");
+        const QVariantList profiles = Ndxml::profiles(recs);
+        QCOMPARE(profiles.size(), 2);
+        const QVariantMap p1 = profiles.at(0).toMap();
+        QCOMPARE(p1.value("iccid").toString(), QStringLiteral("8988211000000000003"));
+        QVERIFY(p1.value("enabled").toBool());
+        QCOMPARE(p1.value("provider").toString(), QStringLiteral("Kigen"));
+        QCOMPARE(p1.value("classText").toString(), QStringLiteral("Operational"));
+        QCOMPARE(p1.value("fallback").toBool(), false);
+        const QVariantMap p2 = profiles.at(1).toMap();
+        QCOMPARE(p2.value("state").toInt(), 0);
+        QCOMPARE(p2.value("class").toInt(), 0);
+        QCOMPARE(p2.value("nickname").toString(), QStringLiteral("Test & Co"));
+
+        const QVariantMap addresses = Ndxml::configuredAddresses(recs);
+        QCOMPARE(addresses.value("defaultDp").toString(), QStringLiteral("smdp.example.com"));
+        QCOMPARE(addresses.value("rootDs").toString(), QStringLiteral("lpa.ds.gsma.com"));
+
+        const QVariantMap info = Ndxml::euiccInfo(recs);
+        const QVariantMap info1 = info.value("EUICCInfo1").toMap();
+        QCOMPARE(info1.value("svn").toString(), QStringLiteral("020300"));
+        const QVariantList cis = Ndxml::list(info1.value("euiccCiPKIdListForVerification").toMap().value("SubjectKeyIdentifier"));
+        QCOMPARE(cis, (QVariantList{ QStringLiteral("81370F51"), QStringLiteral("F54172BD") }));
+        QCOMPARE(info.value("EUICCInfo2").toMap().value("profileVersion").toString(), QStringLiteral("020301"));
+    }
+
+    void runnerPrompts()
+    {
+        QTemporaryDir dir;
+        const QString tool = script(dir, QStringLiteral("lpa"),
+            "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"0.7.0\"/>'\n"
+            "echo '<prompt id=\"confirm-download\" expects=\"Y/n\" text=\"ICCID: 8988&#10;Profile: Test &amp; Co\"/>' >&2\n"
+            "read answer\n"
+            "if [ \"$answer\" = Y ]; then echo '<response result=\"OK\"/>'; echo '<exit code=\"0\" description=\"OK\"/>';\n"
+            "else echo '<error code=\"-0x0A130000\" stage=\"user confirmation\" strerrHigh=\"LPAd cancelled profile download\"/>';\n"
+            "echo '<response result=\"FAIL\" message=\"End user rejection\"/>'; echo '<exit code=\"15\" description=\"CANCELLED\"/>'; fi\n");
+        LpaRunner runner;
+        runner.setProgram(tool);
+        QString promptText;
+        LpaResult r = runTool(runner, { QStringLiteral("download"), QStringLiteral("1$smdp.example$X") },
+                              [&](const QString &id, const QString &text) {
+            QCOMPARE(id, QStringLiteral("confirm-download"));
+            promptText = text;
+            runner.answer(QStringLiteral("Y"));
+        });
+        QVERIFY(r.ok);
+        QCOMPARE(r.sdkVersion, QStringLiteral("0.7.0"));
+        QCOMPARE(promptText, QStringLiteral("ICCID: 8988\nProfile: Test & Co"));
+        QVERIFY(r.arguments.contains(QStringLiteral("--no-terminal-emulation")));
+        QVERIFY(r.arguments.contains(QStringLiteral("--tcp=127.0.0.1:1")));
+
+        // Cancelling at the prompt declines it.
+        r = runTool(runner, { QStringLiteral("download") }, [&](const QString &, const QString &) { runner.cancel(); });
+        QVERIFY(!r.ok);
+        QVERIFY(r.cancelled);
+        QCOMPARE(r.exitDescription, QStringLiteral("CANCELLED"));
+        QCOMPARE(r.summary(), QStringLiteral("Cancelled"));
+    }
+
+    void runnerConfirmationCode()
+    {
+        QTemporaryDir dir;
+        const QString tool = script(dir, QStringLiteral("lpa"),
+            "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"0.7.0\"/>'\n"
+            "printf 'Enter confirmation code: '\n"
+            "read cc\n"
+            "echo \"<data>cc=$cc</data>\"\n"
+            "echo '<response result=\"OK\"/>'; echo '<exit code=\"0\" description=\"OK\"/>'\n");
+        LpaRunner runner;
+        runner.setProgram(tool);
+        QString id;
+        const LpaResult r = runTool(runner, { QStringLiteral("download") }, [&](const QString &prompt, const QString &) {
+            id = prompt;
+            runner.answer(QStringLiteral("1234"));
+        });
+        QCOMPARE(id, QStringLiteral("confirmation-code"));
+        QVERIFY(r.ok);
+        QCOMPARE(r.recordsOf(QStringLiteral("data")).value(0).content, QStringLiteral("cc=1234"));
+    }
+
+    void runnerFailures()
+    {
+        QTemporaryDir dir;
+        LpaRunner runner;
+        runner.setProgram(script(dir, QStringLiteral("crash"), "echo '<request program=\"lpa\" command=\"getEid\" sdkVersion=\"0.7.0\"/>'\nexit 3\n"));
+        LpaResult r = runTool(runner, { QStringLiteral("getEid") });
+        QVERIFY(r.crashed);
+        QCOMPARE(r.exitCode, 3);
+        QVERIFY(!r.ok);
+
+        runner.setProgram(script(dir, QStringLiteral("slow"), "sleep 10\n"));
+        runner.setTimeout(300);
+        r = runTool(runner, { QStringLiteral("getEid") });
+        QVERIFY(r.timedOut);
+        QVERIFY(!r.ok);
+
+        runner.setProgram(dir.filePath(QStringLiteral("missing")));
+        QString error;
+        QVERIFY(!runner.start({ QStringLiteral("getEid") }, 1, &error));
+        QVERIFY(!error.isEmpty());
+    }
+
     // ---- end to end through the modem session
 
     void sessionCcho()
@@ -431,6 +613,25 @@ private slots:
         const QString list = run({ QStringLiteral("listProfiles"), QStringLiteral("--all") });
         QVERIFY2(list.contains(QLatin1String("8988211000000000001")), qPrintable(list));
         QVERIFY2(list.contains(QLatin1String("8988211000000000002")), qPrintable(list));
+        QTRY_VERIFY(modem.openChannels().isEmpty());
+
+        // The same through LpaRunner, decoded.
+        LpaRunner runner;
+        runner.setProgram(lpa);
+        QCOMPARE(LpaRunner::versionOf(lpa).section(u'.', 0, 0).isEmpty(), false);
+        bridge.setExpectedPid(0);
+        LpaResult result;
+        bool done = false;
+        connect(&runner, &LpaRunner::started, this, [&](qint64 pid) { bridge.setExpectedPid(pid); });
+        connect(&runner, &LpaRunner::finished, this, [&](const LpaResult &r) { result = r; done = true; });
+        QVERIFY(runner.start({ QStringLiteral("listProfiles"), QStringLiteral("--all"), QStringLiteral("--no-notifications") }, bridge.port()));
+        QTRY_VERIFY_WITH_TIMEOUT(done, 30000);
+        QVERIFY2(result.ok, qPrintable(result.summary()));
+        const QVariantList profiles = Ndxml::profiles(result.records);
+        QCOMPARE(profiles.size(), 2);
+        QCOMPARE(profiles.at(0).toMap().value("iccid").toString(), QStringLiteral("8988211000000000001"));
+        QCOMPARE(profiles.at(0).toMap().value("nickname").toString(), QStringLiteral("work"));
+        QVERIFY(profiles.at(0).toMap().value("enabled").toBool());
         QTRY_VERIFY(modem.openChannels().isEmpty());
         modem.shutdown();
         sim.kill();

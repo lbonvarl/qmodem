@@ -74,6 +74,23 @@ channel, and close only the channels they opened. Read-only by default: only ES1
 that read the eUICC pass, so also give the tools
 .BR \-\-no\-notifications .
 Connections from other users are refused.
+.TP
+.BI esim " lpa-command \fR[\fIoptions\fR]"
+Run a Kigen SDK tool command through the bridge and print its result as JSON: the parsed output
+records, and for
+.BR getEid ,
+.BR listProfiles ,
+.BR config ,
+.BR info ,
+.B rat
+and
+.B discover
+a decoded form. Options after the command go to the tool. Read-only by default (the tool gets
+.BR \-\-no\-notifications );
+.B \-\-write
+allows changes, and prompts (download confirmation, confirmation code) are asked on the terminal.
+.B \-\-tool ipa
+runs the SGP.32 tool instead. Note: the SDK's XML output drops spaces inside names.
 .SH OPTIONS
 .TP
 .BI \-\-port " device"
@@ -101,12 +118,21 @@ TCP port of
 .B \-\-write
 Let
 .B bridge
-clients change the eUICC (enable, disable, delete, download, reset).
+clients and
+.B esim
+commands change the eUICC (enable, disable, delete, download, reset).
 .TP
 .B \-\-trace
 Print every APDU exchanged by
 .B bridge
+or
+.B esim
 on standard error.
+.TP
+.BI \-\-tool " lpa|ipa"
+Kigen SDK tool run by
+.B esim
+(default lpa).
 .SH EXAMPLES
 .nf
 qmodemctl status | jq .signal
@@ -115,6 +141,7 @@ qmodemctl --cmux status | jq .transport
 qmodemctl connect "Omarchy Cellular"
 qmodemctl bridge --trace &
 lpa listProfiles --tcp --no-terminal-emulation --no-notifications
+qmodemctl esim listProfiles --all | jq .decoded.profiles
 .fi
 .SH SEE ALSO
 .BR qmodem (1),

@@ -21,10 +21,22 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   which the protocol cannot carry, become status word `6F00`.
 - **`qmodemctl bridge`** serves the eUICC to the SDK tools until interrupted (port 23552, the
   SDK's default; `--write`, `--trace`).
+- **`qmodemctl esim <lpa command>`** runs a Kigen SDK tool command through the bridge and prints
+  the result as JSON, decoded for `getEid`, `listProfiles`, `config`, `info`, `rat` and
+  `discover`. Read-only unless `--write`; prompts are asked on the terminal; `--tool ipa`.
+- `LpaRunner` runs the tools with `KDM_OUTPUT_FORMAT=xml` and relays their prompts (download
+  confirmation on standard error, the confirmation code as a bare text line), with cancel and a
+  watchdog. Its reader copes with what the tools print: elements over several lines (`info`),
+  unescaped bodies, and a prompt without a newline.
 - Cinterion: the bare `9000` answer to the last STORE DATA block is followed by GET RESPONSE
   for single APDUs too (driver setting `storeDataKeepsResponse`).
 - `qmodem-sim` answers STORE DATA with channel bits and Le, and GET RESPONSE in any class, as
   the Kigen SDK sends them.
+
+### Known SDK limitations (0.7.0)
+- The XML output removes every space from ASN.1 values (`kdm_asn1_encode_xml` without pretty
+  print), so `listProfiles` shows "SimNetIoT" for "SimNet IoT". qmodem reads names with its own
+  ES10 decoder.
 
 ## [1.5.2] — 2026-10-06
 
