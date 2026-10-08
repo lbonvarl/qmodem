@@ -80,7 +80,7 @@ Rectangle {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: "^" + ((item.index + 1) % 10)
+                        text: (item.modelData.shortcut || "").replace("Ctrl+", "^")
                         dim: true
                         font.pixelSize: Theme.caption
                         visible: mouse.containsMouse || item.active

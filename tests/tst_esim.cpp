@@ -4,6 +4,7 @@
 
 #include "controller/ModemController.h"
 #include "esim/ApduBridge.h"
+#include "esim/EsimService.h"
 #include "esim/LpaRunner.h"
 #include "esim/Ndxml.h"
 #include "uicc/Euicc.h"
@@ -534,6 +535,122 @@ private slots:
         QString error;
         QVERIFY(!runner.start({ QStringLiteral("getEid") }, 1, &error));
         QVERIFY(!error.isEmpty());
+    }
+
+
+    // ---- the service behind the eSIM page
+
+    void serviceReadOnly()
+    {
+        QProcess sim;
+        const QString at = simPort(sim, {});
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        settings.setReadOnly(true);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        EsimService service(&modem, &settings);
+        QSignalSpy finished(&service, &EsimService::finished);
+        QVERIFY(!service.enableProfile(QStringLiteral("8988211000000000002")));
+        if (service.toolAvailable()) {
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(finished.at(0).at(1).toBool(), false);
+            QVERIFY(finished.at(0).at(2).toString().contains(QLatin1String("Read-only")));
+        }
+        QVERIFY(!service.busy());
+        // Malformed input never reaches lpa.
+        settings.setReadOnly(false);
+        QVERIFY(!service.enableProfile(QStringLiteral("89; rm -rf")));
+        QVERIFY(!service.download(QStringLiteral("not a code"), {}));
+        QVERIFY(!service.setDefaultDp(QStringLiteral("bad host!")));
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    // A whole job with a prompt, against a stand-in lpa on PATH.
+    void serviceJob()
+    {
+        QTemporaryDir bin;
+        script(bin, QStringLiteral("lpa"),
+            "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
+            "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"9.9.9\"/>'\n"
+            "echo '<info>Connecting to smdp.example</info>'\n"
+            "echo '<prompt id=\"confirm-download\" expects=\"Y/n\" text=\"ICCID: 8988&#10;Profile: Test\"/>' >&2\n"
+            "read answer\n"
+            "echo \"<data>Profile successfully downloaded and installed ($answer)</data>\"\n"
+            "echo '<response result=\"OK\"/>'; echo '<exit code=\"0\" description=\"OK\"/>'\n");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", bin.path().toLocal8Bit() + ':' + path);
+
+        QProcess sim;
+        const QString at = simPort(sim, {});
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        settings.setReadOnly(false);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        EsimService service(&modem, &settings);
+        qputenv("PATH", path);
+        QVERIFY(service.toolAvailable());
+        QCOMPARE(service.toolVersion(), QStringLiteral("9.9.9"));
+        QSignalSpy finished(&service, &EsimService::finished);
+        QVERIFY(service.download(QStringLiteral("LPA:1$smdp.example$MATCH"), {}));
+        QVERIFY(service.busy());
+        QCOMPARE(service.job().value("action").toString(), QStringLiteral("download"));
+        QVERIFY(!service.download(QStringLiteral("1$a$b"), {})); // one job at a time
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(finished.at(0).at(2).toString().contains(QLatin1String("Another")));
+        QTRY_COMPARE_WITH_TIMEOUT(service.prompt().value("id").toString(), QStringLiteral("confirm-download"), 5000);
+        QCOMPARE(service.prompt().value("text").toString(), QStringLiteral("ICCID: 8988\nProfile: Test"));
+        service.answerPrompt(QStringLiteral("Y"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000);
+        QVERIFY2(finished.last().at(1).toBool(), qPrintable(finished.last().at(2).toString()));
+        QVERIFY(!service.busy());
+        QVERIFY(service.prompt().isEmpty());
+        QCOMPARE(service.activity().size(), 1);
+        QCOMPARE(service.activity().at(0).toMap().value("ok").toBool(), true);
+        QVERIFY(service.lastResult().value("arguments").toStringList().contains(QStringLiteral("1$smdp.example$MATCH")));
+        // A write re-reads the card afterwards.
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.uicc().value("readAt").toString().isEmpty(), 15000);
+        QVERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    // The real lpa through the service: `info` decoded from the SDK.
+    void serviceRealLpa()
+    {
+        if (LpaRunner::locate(QStringLiteral("lpa")).isEmpty()) QSKIP("lpa (kigen-sdk) is not installed");
+        QProcess sim;
+        const QString at = simPort(sim, {});
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        settings.setReadOnly(true);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        EsimService service(&modem, &settings);
+        QSignalSpy finished(&service, &EsimService::finished);
+        QVERIFY(service.readInfo());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY2(finished.at(0).at(1).toBool(), qPrintable(finished.at(0).at(2).toString()));
+        const QVariantMap info = service.lastResult().value("decoded").toMap().value("info").toMap();
+        QCOMPARE(info.value("EUICCInfo1").toMap().value("svn").toString(), QStringLiteral("020300"));
+        QVERIFY(service.lastResult().value("arguments").toStringList().contains(QStringLiteral("--no-notifications")));
+        QVERIFY(service.activity().at(0).toMap().value("apdus").toInt() > 4);
+        QTRY_VERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
     }
 
     // ---- end to end through the modem session

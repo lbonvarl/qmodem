@@ -5,6 +5,7 @@
 
 #include "controller/GnssController.h"
 #include "controller/ModemController.h"
+#include "esim/EsimService.h"
 #include "library/CommandLibrary.h"
 #include "system/ModemManagerClient.h"
 #include "system/NetStats.h"
@@ -31,6 +32,7 @@ class AppContext : public QObject
     Q_OBJECT
     Q_PROPERTY(Settings *settings READ settings CONSTANT)
     Q_PROPERTY(ModemController *modem READ modem CONSTANT)
+    Q_PROPERTY(EsimService *esim READ esim CONSTANT)
     Q_PROPERTY(GnssController *gnss READ gnss CONSTANT)
     Q_PROPERTY(ModemManagerClient *mm READ mm CONSTANT)
     Q_PROPERTY(NetworkManagerClient *nm READ nm CONSTANT)
@@ -56,6 +58,7 @@ public:
 
     Settings *settings() const { return m_settings; }
     ModemController *modem() const { return m_modem; }
+    EsimService *esim() const { return m_esim; }
     GnssController *gnss() const { return m_gnss; }
     ModemManagerClient *mm() const { return m_mm; }
     NetworkManagerClient *nm() const { return m_nm; }
@@ -96,6 +99,7 @@ private:
     Settings *m_settings;
     CommandLibrary *m_library;
     ModemController *m_modem;
+    EsimService *m_esim;
     GnssController *m_gnss;
     ModemManagerClient *m_mm;
     NetworkManagerClient *m_nm;

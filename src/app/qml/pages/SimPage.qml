@@ -5,8 +5,8 @@ import Qmodem.Core
 
 Page {
     id: page
-    title: qsTr("SIM / eSIM")
-    subtitle: qsTr("Card status, PIN management and eUICC (ES10) read-out")
+    title: qsTr("SIM")
+    subtitle: qsTr("Card status, identity and PIN management")
     headerActions: [
         QButton { text: qsTr("Refresh"); glyph: Icons.refresh; onClicked: App.modem.refresh("sim") }
     ]
@@ -126,64 +126,25 @@ Page {
 
     Card {
         title: qsTr("eUICC")
-        glyph: Icons.chip
+        glyph: Icons.esim
         subtitle: page.uicc.readAt ? qsTr("read at %1").arg(page.uicc.readAt) : ""
         Layout.fillWidth: true
-        Layout.columnSpan: Math.min(2, page.columns)
         Layout.alignment: Qt.AlignTop
         actions: [
-            QButton {
-                text: qsTr("Read eUICC")
-                glyph: Icons.download
-                primary: true
-                busy: page.euiccBusy
-                enabled: App.modem.ready
-                onClicked: App.modem.readEuicc()
-            }
+            QButton { text: qsTr("Open eSIM"); glyph: Icons.chevronRight; onClicked: Ui.go("esim") }
         ]
-
-        Label {
-            text: qsTr("Reads the ISD-R over a logical channel (%1; ES10c GetEID, GetProfilesInfo, EuiccInfo2). Read-only; the channel is always closed afterwards.")
-                  .arg(App.modem.profile.euiccMethod === "csim" ? "AT+CSIM with MANAGE CHANNEL" : "AT+CCHO / AT+CGLA")
-            wrapMode: Text.WordWrap
-            dim: true
-            font.pixelSize: Theme.bodySmall
-            Layout.fillWidth: true
-        }
         Field {
             label: qsTr("eUICC")
             value: page.uicc.euicc === undefined ? qsTr("not read yet") : page.uicc.euicc ? qsTr("present (ISD-R answers)") : qsTr("not an eUICC")
             valueColor: page.uicc.euicc ? Theme.green : Theme.foreground
         }
         Field { label: qsTr("EID"); value: App.redact("eid", page.uicc.eid) }
-        Field { label: qsTr("SGP.22 version"); value: page.uicc.info2 ? page.uicc.info2.svn : undefined }
-        Field { label: qsTr("Profile version"); value: page.uicc.info2 ? page.uicc.info2.profileVersion : undefined }
-        Field { label: qsTr("eUICC firmware"); value: page.uicc.info2 ? page.uicc.info2.firmwareVersion : undefined }
-        Field { label: qsTr("Free memory"); value: page.uicc.info2 && page.uicc.info2.freeNvmBytes !== undefined ? Fmt.bytes(page.uicc.info2.freeNvmBytes) : undefined }
-        Field { label: qsTr("Open channels"); value: App.modem.openChannels.length ? App.modem.openChannels.join(", ") : qsTr("none") }
-        Label {
-            visible: (page.uicc.error || "").length > 0 || (page.uicc.profilesError || "").length > 0
-            text: (page.uicc.error || "") + ((page.uicc.profilesError || "").length ? "  " + qsTr("Profiles: %1").arg(page.uicc.profilesError) : "")
-            color: Theme.red
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        Label { text: qsTr("Profiles"); strong: true; Layout.topMargin: 6 }
-        DataTable {
-            Layout.fillWidth: true
-            rows: page.uicc.profiles || []
-            emptyText: page.uicc.euicc ? qsTr("No profiles reported.") : qsTr("Read the eUICC to list its profiles.")
-            columns: [
-                { title: qsTr("STATE"), width: 0.12, format: r => r.stateText, color: r => r.enabled ? Theme.green : Theme.darkForeground },
-                { title: qsTr("ICCID"), width: 0.28, format: r => App.redact("iccid", r.iccid) },
-                { title: qsTr("NAME"), width: 0.24, format: r => Fmt.dash(r.nickname || r.name) },
-                { title: qsTr("PROVIDER"), width: 0.2, format: r => Fmt.dash(r.provider) },
-                { title: qsTr("CLASS"), width: 0.16, format: r => Fmt.dash(r.classText) }
-            ]
+        Field {
+            label: qsTr("Profiles")
+            value: page.uicc.profiles ? qsTr("%n installed", "", page.uicc.profiles.length) : undefined
         }
         Label {
-            text: qsTr("Enabling, disabling or downloading profiles is done with lpac, which talks to the eUICC over QMI.")
+            text: qsTr("Profiles, downloads and notifications are on the eSIM page.")
             dim: true
             font.pixelSize: Theme.caption
             wrapMode: Text.WordWrap

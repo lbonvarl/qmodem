@@ -23,7 +23,8 @@ class Settings : public QObject
     Q_PROPERTY(bool showUrcs READ showUrcs WRITE setShowUrcs NOTIFY changed)
     Q_PROPERTY(bool terminalTimestamps READ terminalTimestamps WRITE setTerminalTimestamps NOTIFY changed)
     Q_PROPERTY(bool notifications READ notifications WRITE setNotifications NOTIFY changed)
-    Q_PROPERTY(int page READ page WRITE setPage NOTIFY changed)
+    // Last page shown, by name ("overview", "esim", …).
+    Q_PROPERTY(QString pageName READ pageName WRITE setPageName NOTIFY changed)
     Q_PROPERTY(QString preferredProfile READ preferredProfile WRITE setPreferredProfile NOTIFY changed)
     Q_PROPERTY(QStringList quickCommands READ quickCommands WRITE setQuickCommands NOTIFY changed)
     Q_PROPERTY(QString modemProfile READ modemProfile WRITE setModemProfile NOTIFY changed)
@@ -67,8 +68,8 @@ public:
     void setTerminalTimestamps(bool v);
     bool notifications() const;
     void setNotifications(bool v);
-    int page() const;
-    void setPage(int v);
+    QString pageName() const;
+    void setPageName(const QString &v);
     QString preferredProfile() const;
     void setPreferredProfile(const QString &v);
     // Profile id forced by the user; empty = recognise the modem.

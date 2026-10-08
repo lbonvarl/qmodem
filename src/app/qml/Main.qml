@@ -18,28 +18,29 @@ C.ApplicationWindow {
 
     property string startPage
     readonly property var pages: [
-        { name: "overview", title: qsTr("Overview"), glyph: Icons.overview },
-        { name: "radio", title: qsTr("Radio"), glyph: Icons.radio },
-        { name: "sim", title: qsTr("SIM / eSIM"), glyph: Icons.sim },
-        { name: "data", title: qsTr("Data"), glyph: Icons.data },
-        { name: "gnss", title: qsTr("GNSS"), glyph: Icons.gnss },
-        { name: "terminal", title: qsTr("Terminal"), glyph: Icons.terminal },
-        { name: "commands", title: qsTr("Commands"), glyph: Icons.book },
-        { name: "device", title: qsTr("Device"), glyph: Icons.chip },
-        { name: "setup", title: qsTr("Setup"), glyph: Icons.setup },
-        { name: "settings", title: qsTr("Settings"), glyph: Icons.settings }
+        { name: "overview", title: qsTr("Overview"), glyph: Icons.overview, shortcut: "Ctrl+1" },
+        { name: "radio", title: qsTr("Radio"), glyph: Icons.radio, shortcut: "Ctrl+2" },
+        { name: "sim", title: qsTr("SIM"), glyph: Icons.sim, shortcut: "Ctrl+3" },
+        { name: "esim", title: qsTr("eSIM"), glyph: Icons.esim, shortcut: "Ctrl+4" },
+        { name: "data", title: qsTr("Data"), glyph: Icons.data, shortcut: "Ctrl+5" },
+        { name: "gnss", title: qsTr("GNSS"), glyph: Icons.gnss, shortcut: "Ctrl+6" },
+        { name: "terminal", title: qsTr("Terminal"), glyph: Icons.terminal, shortcut: "Ctrl+7" },
+        { name: "commands", title: qsTr("Commands"), glyph: Icons.book, shortcut: "Ctrl+8" },
+        { name: "device", title: qsTr("Device"), glyph: Icons.chip, shortcut: "Ctrl+9" },
+        { name: "setup", title: qsTr("Setup"), glyph: Icons.setup, shortcut: "Ctrl+0" },
+        { name: "settings", title: qsTr("Settings"), glyph: Icons.settings, shortcut: "Ctrl+," }
     ]
     property int current: 0
 
     function goTo(name) {
         for (let i = 0; i < pages.length; ++i) {
-            if (pages[i].name === name) { current = i; App.settings.page = i; return }
+            if (pages[i].name === name) { current = i; App.settings.pageName = name; return true }
         }
+        return false
     }
 
     Component.onCompleted: {
-        if (startPage.length > 0) goTo(startPage)
-        else current = Math.max(0, Math.min(pages.length - 1, App.settings.page))
+        if (!(startPage.length > 0 && goTo(startPage)) && !goTo(App.settings.pageName)) current = 0
     }
 
     palette.window: Theme.background
@@ -86,7 +87,7 @@ C.ApplicationWindow {
         Item {
             required property int index
             Shortcut {
-                sequence: "Ctrl+" + ((index + 1) % 10)
+                sequence: window.pages[index].shortcut
                 onActivated: window.goTo(window.pages[index].name)
             }
         }
@@ -123,6 +124,7 @@ C.ApplicationWindow {
                 OverviewPage {}
                 RadioPage {}
                 SimPage {}
+                EsimPage {}
                 DataPage {}
                 GnssPage {}
                 TerminalPage {}

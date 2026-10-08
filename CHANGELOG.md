@@ -9,7 +9,17 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
 `kigen-sdk` package provides the tools.
 
 ### Added
-- **eSIM APDU bridge.** qmodem serves the Kigen SDK's TCP eUICC transport (`lpa --tcp`, the
+- **eSIM page** (`Ctrl+4`): the eUICC (EID, SGP.22/profile/firmware versions, free memory,
+  certificate issuers, default SM-DP+ and root SM-DS), the profiles with enable, disable,
+  rename and delete, a download from an activation code (`LPA:1$…`, with confirmation code),
+  from the default SM-DP+ or through SM-DS discovery, the pending notifications with Send,
+  the default SM-DP+ address, LPAe activation and the eUICC memory reset. Operations run
+  `lpa` through the bridge with their stage (from the ES10 requests), the install progress
+  of a profile package, the APDU count and Cancel; the download confirmation and the
+  confirmation code are asked in a dialog. Every change is refused in read-only mode, asks
+  for a confirmation (a dangerous one for enable, disable, delete, discovery and reset), and
+  is followed by a new read of the card once the modem has the SIM back. Card state comes
+  from qmodem's own eUICC read-out, so the page reads the card without `kigen-sdk`. qmodem serves the Kigen SDK's TCP eUICC transport (`lpa --tcp`, the
   protocol of `simlink`) on 127.0.0.1 and carries the APDUs over its own AT queue, so the SDK
   tools work while qmodem keeps the AT port. The bridge only lends logical channels: MANAGE
   CHANNEL is answered with a virtual channel, the SELECT that follows opens a real one
@@ -36,6 +46,13 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   for single APDUs too (driver setting `storeDataKeepsResponse`).
 - `qmodem-sim` answers STORE DATA with channel bits and Le, and GET RESPONSE in any class, as
   the Kigen SDK sends them.
+
+### Changed
+- The SIM page keeps the card status, identity and PIN; the eUICC moved to the eSIM page
+  (a summary stays, with a link).
+- Page shortcuts: eSIM is `Ctrl+4`, the pages after it move one place (Data `Ctrl+5` …
+  Device `Ctrl+9`), Setup is `Ctrl+0` and Settings `Ctrl+,`. The last page is remembered by
+  name; the 1.x setting is migrated.
 
 ### Known SDK limitations (0.7.0)
 - The XML output removes every space from ASN.1 values (`kdm_asn1_encode_xml` without pretty

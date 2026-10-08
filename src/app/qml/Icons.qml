@@ -60,4 +60,7 @@ QtObject {
     readonly property string record: ""
     readonly property string bars: ""
     readonly property string tachometer: ""
+    readonly property string esim: "\uf0ed"
+    readonly property string pencil: "\uf040"
+    readonly property string bell: "\uf0f3"
 }

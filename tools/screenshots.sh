@@ -22,7 +22,7 @@ source <(sed 's/^/export /' "$OUT/sim.info")
 # GPU rendering (map tint) when available; CI forces QT_QUICK_BACKEND=software.
 export QT_QUICK_BACKEND=${QT_QUICK_BACKEND:-rhi}
 
-PAGES=${PAGES:-"overview radio sim data gnss terminal commands device setup settings"}
+PAGES=${PAGES:-"overview radio sim esim data gnss terminal commands device setup settings"}
 for page in $PAGES; do
   QT_QPA_PLATFORM=offscreen "$BUILD/src/app/qmodem" --no-system --at "$AT" --nmea "$NMEA" \
     --page "$page" --size 1440x940 --screenshot "$OUT/$page.png" --screenshot-delay "${DELAY:-9000}" "$@" \

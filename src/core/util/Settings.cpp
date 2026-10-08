@@ -76,8 +76,18 @@ bool Settings::terminalTimestamps() const { return get("terminal/timestamps", tr
 void Settings::setTerminalTimestamps(bool v) { set("terminal/timestamps", v); }
 bool Settings::notifications() const { return get("notifications/enabled", true).toBool(); }
 void Settings::setNotifications(bool v) { set("notifications/enabled", v); }
-int Settings::page() const { return get("ui/page", 0).toInt(); }
-void Settings::setPage(int v) { set("ui/page", v); }
+QString Settings::pageName() const
+{
+    const QString name = get("ui/pageName", QString()).toString();
+    if (!name.isEmpty()) return name;
+    // Up to 1.5 the page was stored as its index in this order.
+    static const QStringList v1 = { QStringLiteral("overview"), QStringLiteral("radio"), QStringLiteral("sim"),
+                                    QStringLiteral("data"), QStringLiteral("gnss"), QStringLiteral("terminal"),
+                                    QStringLiteral("commands"), QStringLiteral("device"), QStringLiteral("setup"),
+                                    QStringLiteral("settings") };
+    return v1.value(get("ui/page", 0).toInt(), v1.first());
+}
+void Settings::setPageName(const QString &v) { set("ui/pageName", v); }
 QString Settings::preferredProfile() const { return get("data/profile", QString()).toString(); }
 void Settings::setPreferredProfile(const QString &v) { set("data/profile", v); }
 

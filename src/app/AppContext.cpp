@@ -28,6 +28,7 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
     , m_settings(settings)
     , m_library(new CommandLibrary(this))
     , m_modem(new ModemController(settings, this))
+    , m_esim(new EsimService(m_modem, settings, this))
     , m_gnss(new GnssController(this))
     , m_mm(new ModemManagerClient(this))
     , m_nm(new NetworkManagerClient(this))
