@@ -299,7 +299,10 @@ Tests don't touch your settings: session suites use isolated temporary XDG and Q
 `qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
 `screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm` or `MODEL=nrf9151-at`, `PAGES="radio gnss"`, `DELAY=ms` and `OUT=dir` to narrow it down, and
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
-rendering when available (the map tint needs it). CI forces the software renderer.
+rendering when available (the map tint needs it). CI forces the software renderer. Offscreen GPU
+rendering does not start on every machine (it aborts on a MacBook Pro A1708 with Intel graphics,
+1.5.2 included): use `QT_QUICK_BACKEND=software` there and take the map pages (`gnss`,
+`MODEL=nrf9151 PAGES=gnss`) on a machine where it works.
 
 **On hardware:** `qmodemctl status`, `eid`, `gnss` and `data` are quick read-only smoke tests.
 Run them with the GUI closed.

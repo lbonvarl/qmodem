@@ -2,11 +2,11 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
-## [2.0.0] — unreleased
+## [2.0.0] — 2026-10-08
 
-Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen SDK tools
-(`lpa`, later `ipa`) through qmodem. qmodem does not build or link the SDK; the installed
-`kigen-sdk` package provides the tools.
+eSIM profile management: a dedicated eSIM page that runs the Kigen SDK's `lpa` through qmodem,
+which keeps the AT port. qmodem does not build or link the SDK; the `kigen-sdk` package provides
+the tools (optional: reading the eUICC works without it).
 
 ### Added
 - **eSIM page** (`Ctrl+4`): the eUICC (EID, SGP.22/profile/firmware versions, free memory,
@@ -466,6 +466,10 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[2.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.0.0
+[1.5.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.2
+[1.5.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.1
+[1.5.0]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.0
 [1.4.4]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.4
 [1.4.3]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.3
 [1.4.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.4.2

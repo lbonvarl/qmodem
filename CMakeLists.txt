@@ -14,7 +14,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 
 option(QMODEM_BUILD_TESTS "Build the test suite" ON)
 # Shown after the version by the programs; empty for a release.
-set(QMODEM_VERSION_SUFFIX "-dev" CACHE STRING "Suffix of the version string (\"-dev\" on development builds)")
+set(QMODEM_VERSION_SUFFIX "" CACHE STRING "Suffix of the version string (\"-dev\" on development builds)")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wno-unused-parameter)

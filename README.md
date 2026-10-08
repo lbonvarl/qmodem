@@ -11,7 +11,7 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
 | | |
 |---|---|
 | ![Radio](docs/screenshots/radio.png) | ![GNSS](docs/screenshots/gnss.png) |
-| ![Commands](docs/screenshots/commands.png) | ![SIM / eSIM](docs/screenshots/sim.png) |
+| ![eSIM](docs/screenshots/esim.png) | ![Commands](docs/screenshots/commands.png) |
 | ![Sierra WP76xx radio: band presets](docs/screenshots/wp76-radio.png) | ![Sierra WP76xx device: modem profile](docs/screenshots/wp76-device.png) |
 | ![nRF9151 simulator: radio](docs/screenshots/nrf9151-radio.png) | ![nRF9151 simulator: GNSS on the AT port](docs/screenshots/nrf9151-gnss.png) |
 
@@ -74,7 +74,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-1.5.2-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-2.0.0-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -146,6 +146,6 @@ checks in a 16-second hardware measurement. No position fix was acquired in that
 test. Radio writes and network application features have simulator coverage;
 cellular PPP connectivity remains unverified (see [Nordic guide](docs/NORDIC.md)).
 Other modems get generic 3GPP support through a profile. SMS/USSD screens are not included; the
-commands are in the library and work from the terminal. eSIM profile management (2.0, in
-development on the `esim` branch) runs the Kigen SDK's `lpa` through qmodem; reading through
-the bridge is validated on the EC25 ([eSIM](docs/ESIM.md)).
+commands are in the library and work from the terminal. eSIM profile management (2.0) runs the
+Kigen SDK's `lpa` through qmodem: reads, nickname and profile switching are validated on the
+EC25; a profile download on hardware is not validated yet ([eSIM](docs/ESIM.md)).

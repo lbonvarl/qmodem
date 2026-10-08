@@ -430,7 +430,7 @@ private slots:
             "<data index=\"1\"><ProfileInfo><iccid>8988211000000000003</iccid><isdpAid>A0000005591010FFFFFFFF8900001000</isdpAid>"
             "<profileState>1</profileState><serviceProviderName>Kigen</serviceProviderName><profileName>KigenDefaultFileSystem</profileName>"
             "<profileClass>2</profileClass><fallbackAttribute><false/></fallbackAttribute></ProfileInfo></data>\n"
-            "<data index=\"2\"><ProfileInfo><iccid>89000123456789012341</iccid><profileState><disabled/></profileState>"
+            "<data index=\"2\"><ProfileInfo><iccid>8988211000000000004</iccid><profileState><disabled/></profileState>"
             "<profileNickname>Test &amp; Co</profileNickname><profileClass><test/></profileClass></ProfileInfo></data>\n"
             "<data>Default SM-DP+: smdp.example.com</data>\n<data>Root DS: lpa.ds.gsma.com</data>\n"
             "<data><EUICCInfo1><svn>020300</svn><euiccCiPKIdListForVerification><SubjectKeyIdentifier>81370F51</SubjectKeyIdentifier>"
