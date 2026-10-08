@@ -8,6 +8,7 @@
 //   qmodemctl gnss
 //   qmodemctl data | connect [profile] | disconnect
 //   qmodemctl profile-add <name> <apn> | profile-delete <profile>
+//   qmodemctl bridge [--listen 23552] [--write] [--trace]
 //
 // The AT port is opened exclusively; if the qmodem GUI holds it the command
 // fails with "busy" rather than interleaving with the GUI's session.
@@ -17,6 +18,7 @@
 #include "controller/ModemController.h"
 #include "device/Discovery.h"
 #include "ec25/Ec25Parsers.h"
+#include "esim/ApduBridge.h"
 #include "modems/ModemDriver.h"
 #include "system/NetworkManagerClient.h"
 #include "util/Settings.h"
@@ -25,11 +27,16 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QJsonDocument>
+#include <QSocketNotifier>
 #include <QTimer>
 
+#include <csignal>
 #include <cstdio>
 #include <functional>
 #include <memory>
+
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace P = Ec25Parsers;
 
@@ -111,6 +118,28 @@ void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStrin
     (*next)();
 }
 
+// Ctrl+C / SIGTERM end the event loop, so open channels are closed on the way out.
+int g_signalFd[2] = { -1, -1 };
+
+void onSignal(int)
+{
+    const char b = 1;
+    [[maybe_unused]] const ssize_t n = ::write(g_signalFd[0], &b, 1);
+}
+
+void quitOnSignals(QObject *context)
+{
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, g_signalFd) != 0) return;
+    auto *notifier = new QSocketNotifier(g_signalFd[1], QSocketNotifier::Read, context);
+    QObject::connect(notifier, &QSocketNotifier::activated, context, [] {
+        char b;
+        [[maybe_unused]] const ssize_t n = ::read(g_signalFd[1], &b, 1);
+        QCoreApplication::quit();
+    });
+    std::signal(SIGINT, onSignal);
+    std::signal(SIGTERM, onSignal);
+}
+
 QVariantMap stateMap(const ModemState &s)
 {
     QVariantMap packet = s.packet;
@@ -136,12 +165,15 @@ int main(int argc, char *argv[])
     cli.setApplicationDescription(QStringLiteral("qmodem command-line interface (JSON output)"));
     cli.addHelpOption();
     cli.addVersionOption();
-    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile>"));
+    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile> | bridge"));
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
     const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
     const QCommandLineOption cmuxOpt(QStringLiteral("cmux"), QStringLiteral("Use Nordic basic CMUX for AT/GNSS, returning to plain AT on exit."));
-    cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt });
+    const QCommandLineOption listenOpt(QStringLiteral("listen"), QStringLiteral("bridge: TCP port on 127.0.0.1 (default 23552, the Kigen SDK's)."), QStringLiteral("port"), QStringLiteral("23552"));
+    const QCommandLineOption writeOpt(QStringLiteral("write"), QStringLiteral("bridge: let clients change the eUICC (default: read-only ES10 requests)."));
+    const QCommandLineOption traceOpt(QStringLiteral("trace"), QStringLiteral("bridge: print every APDU exchange."));
+    cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt, listenOpt, writeOpt, traceOpt });
     cli.process(app);
 
     const QStringList args = cli.positionalArguments();
@@ -261,6 +293,53 @@ int main(int argc, char *argv[])
         QTimer::singleShot(30000, &app, [] { fail(QStringLiteral("timeout")); QCoreApplication::exit(1); });
         modem.start();
         return app.exec();
+    }
+
+    // Serves the eUICC to the Kigen SDK tools: lpa getEid --tcp --no-terminal-emulation
+    if (command == QLatin1String("bridge")) {
+        Settings settings;
+        ModemController modem(&settings);
+        modem.setPortOverrides(atPort, QString());
+        if (!forcedProfile.isEmpty()) modem.setProfileOverride(forcedProfile);
+        else if (ports.found) modem.setProfileOverride(ports.profileId);
+        ApduBridge bridge(&modem);
+        bridge.setReadOnly(!cli.isSet(writeOpt));
+        const bool trace = cli.isSet(traceOpt);
+        QObject::connect(&bridge, &ApduBridge::exchanged, &app, [trace](const QByteArray &cmd, const QByteArray &rsp, const QString &note) {
+            if (!trace) return;
+            fprintf(stderr, "> %s\n< %s%s\n", cmd.toHex().toUpper().constData(), rsp.toHex().toUpper().constData(),
+                    note.isEmpty() ? "" : qPrintable(QStringLiteral("  (%1)").arg(note)));
+        });
+        QObject::connect(&bridge, &ApduBridge::clientConnected, &app, [] { fprintf(stderr, "client connected\n"); });
+        QObject::connect(&bridge, &ApduBridge::clientDisconnected, &app, [] { fprintf(stderr, "client disconnected\n"); });
+        QObject::connect(&bridge, &ApduBridge::clientRejected, &app, [](const QString &why) {
+            fprintf(stderr, "client rejected: %s\n", qPrintable(why));
+        });
+        QObject::connect(&bridge, &ApduBridge::blocked, &app, [](const QString &why) { fprintf(stderr, "%s\n", qPrintable(why)); });
+        QObject::connect(&modem, &ModemController::sessionChanged, &app, [&] {
+            if (modem.ready() && !bridge.isListening()) {
+                QString error;
+                if (!bridge.listen(quint16(cli.value(listenOpt).toUInt()), &error)) {
+                    fail(QStringLiteral("cannot listen: %1").arg(error));
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                fprintf(stderr, "Serving the eUICC of %s (%s, %s) on 127.0.0.1:%u, %s. Ctrl+C to stop.\n",
+                        qPrintable(atPort), qPrintable(modem.profileId()), qPrintable(modem.profile().value(QStringLiteral("euiccMethod")).toString()),
+                        bridge.port(), bridge.readOnly() ? "read-only" : "writes allowed");
+                fprintf(stderr, "Example: lpa getEid --tcp=127.0.0.1:%u --no-terminal-emulation --no-notifications\n", bridge.port());
+            } else if (modem.state() == QLatin1String("no-permission") || modem.state() == QLatin1String("port-busy")
+                       || modem.state() == QLatin1String("error")) {
+                fail(modem.stateDetail());
+                QCoreApplication::exit(1);
+            }
+        });
+        quitOnSignals(&app);
+        modem.start();
+        const int code = app.exec();
+        bridge.stop();
+        modem.shutdown(); // closes every channel still open, the bridge's included
+        return code;
     }
 
     AtEngine engine;

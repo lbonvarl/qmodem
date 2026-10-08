@@ -61,6 +61,19 @@ Create a gsm profile (IPv4v6, route metric 700, no autoconnect).
 .TP
 .BI profile\-delete " profile"
 Delete a gsm profile by name or UUID.
+.TP
+.B bridge
+Serve the eUICC to the Kigen SDK tools
+.RB ( lpa ,
+.BR ipa )
+over their TCP transport on 127.0.0.1 until interrupted, with qmodem holding the AT port.
+Run the tools with
+.B \-\-tcp=127.0.0.1:\fIport\fR \-\-no\-terminal\-emulation
+(the modem handles the SIM Toolkit). Clients get logical channels only, never the basic
+channel, and close only the channels they opened. Read-only by default: only ES10 requests
+that read the eUICC pass, so also give the tools
+.BR \-\-no\-notifications .
+Connections from other users are refused.
 .SH OPTIONS
 .TP
 .BI \-\-port " device"
@@ -79,12 +92,29 @@ Use Nordic Serial Modem's basic CMUX transport for AT and GNSS. Performs the
 channel handshake and returns the modem to plain AT on exit. Requires firmware
 supporting #XCMUX. The GUI negotiates this transport automatically; disable it
 in Settings to use plain AT.
+.TP
+.BI \-\-listen " port"
+TCP port of
+.B bridge
+(default 23552, the Kigen SDK's default).
+.TP
+.B \-\-write
+Let
+.B bridge
+clients change the eUICC (enable, disable, delete, download, reset).
+.TP
+.B \-\-trace
+Print every APDU exchanged by
+.B bridge
+on standard error.
 .SH EXAMPLES
 .nf
 qmodemctl status | jq .signal
 qmodemctl at 'AT+QENG="servingcell"'
 qmodemctl --cmux status | jq .transport
 qmodemctl connect "Omarchy Cellular"
+qmodemctl bridge --trace &
+lpa listProfiles --tcp --no-terminal-emulation --no-notifications
 .fi
 .SH SEE ALSO
 .BR qmodem (1),
