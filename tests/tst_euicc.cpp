@@ -92,14 +92,16 @@ private slots:
 
     void info1()
     {
-        const QByteArray live = tlv("04", QByteArray::fromHex("F54172BDF98A95D65CBEB88A38A1C11D800A85C3"));
-        const QByteArray test = tlv("04", QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
+        const QByteArray live = tlv("04", QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
+        const QByteArray test = tlv("04", QByteArray::fromHex("F54172BDF98A95D65CBEB88A38A1C11D800A85C3"));
         const QVariantMap m = Euicc::decodeEuiccInfo1(
-            tlv("BF20", tlv("82", QByteArray::fromHex("020300")) + tlv("A9", test + live) + tlv("AA", test)));
+            tlv("BF20", tlv("82", QByteArray::fromHex("020300")) + tlv("A9", live + test) + tlv("AA", live)));
         QCOMPARE(m.value("svn").toString(), QStringLiteral("2.3.0"));
         QCOMPARE(m.value("ciVerification").toStringList().size(), 2);
         QCOMPARE(m.value("ciSigning").toStringList(), QStringList{ QStringLiteral("81370F5125D0B1D408D4C3B232E6D25E795BEBFB") });
-        QCOMPARE(Euicc::ciName(m.value("ciSigning").toStringList().value(0)), QStringLiteral("GSMA test CI (SGP.26)"));
+        // Names as in the Kigen SDK's trust anchors (GSMA RSP2 Root CI1; Test CI, RSPTEST).
+        QCOMPARE(Euicc::ciName(m.value("ciSigning").toStringList().value(0)), QStringLiteral("GSMA CI (live)"));
+        QCOMPARE(Euicc::ciName(m.value("ciVerification").toStringList().value(1)), QStringLiteral("GSMA test CI (SGP.26)"));
         QVERIFY(Euicc::ciName(QStringLiteral("00")).isEmpty());
     }
 

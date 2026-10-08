@@ -139,22 +139,29 @@ bool EsimService::setNickname(const QString &iccid, const QString &nickname)
 bool EsimService::download(const QString &activationCode, const QString &confirmationCode, bool useDefault)
 {
     QStringList args{ QStringLiteral("download") };
+    QString server;
     if (useDefault) {
         args << QStringLiteral("--default");
+        server = m_modem->uicc().value(QStringLiteral("addresses")).toMap().value(QStringLiteral("defaultDp")).toString();
     } else {
         QString code = activationCode.trimmed();
         if (code.startsWith(QLatin1String("LPA:"), Qt::CaseInsensitive)) code = code.mid(4);
         if (!code.startsWith(QLatin1String("1$")) || code.count(u'$') < 2) return false;
         args << code;
+        server = code.section(u'$', 1, 1);
     }
     if (!confirmationCode.isEmpty()) args << QStringLiteral("--confirmation-code=%1").arg(confirmationCode);
+    // lpa retries an unreachable server for about four minutes before giving up.
     return run(QStringLiteral("download"), useDefault ? tr("Download from the default SM-DP+") : tr("Download a profile"),
-               args, true, 300000);
+               args, true, 360000,
+               tr("Connecting to %1 (an unreachable server is retried for a few minutes)").arg(server.isEmpty() ? tr("the SM-DP+") : server));
 }
 
 bool EsimService::discover()
 {
-    return run(QStringLiteral("discover"), tr("Discover and download pending profiles"), { QStringLiteral("discover") }, true, 300000);
+    const QString ds = m_modem->uicc().value(QStringLiteral("addresses")).toMap().value(QStringLiteral("rootDs")).toString();
+    return run(QStringLiteral("discover"), tr("Discover and download pending profiles"), { QStringLiteral("discover") }, true, 360000,
+               tr("Asking %1 for pending events").arg(ds.isEmpty() ? tr("the SM-DS") : ds));
 }
 
 bool EsimService::setDefaultDp(const QString &fqdn)
@@ -187,7 +194,8 @@ bool EsimService::activateLpae()
     return run(QStringLiteral("activate"), tr("Request LPAe activation"), { QStringLiteral("activate") }, true);
 }
 
-bool EsimService::run(const QString &action, const QString &title, const QStringList &args, bool write, int timeoutMs)
+bool EsimService::run(const QString &action, const QString &title, const QStringList &args, bool write, int timeoutMs,
+                      const QString &stage)
 {
     auto refuse = [this, action](const QString &why) {
         emit finished(action, false, why);
@@ -229,7 +237,8 @@ bool EsimService::run(const QString &action, const QString &title, const QString
     m_action = action;
     m_title = title;
     m_write = write;
-    m_stage = tr("Starting lpa");
+    m_stage = stage.isEmpty() ? tr("Starting lpa") : stage;
+    m_initialStage = !stage.isEmpty();
     m_progress = -1;
     m_apdus = 0;
     m_clock.start();
@@ -270,6 +279,9 @@ void EsimService::cancel()
 void EsimService::onBridgeRequest(quint32 tag)
 {
     if (tag != 0xBF36) m_progress = -1;
+    // Reading the configured addresses comes before the connection to the server: keep saying where it connects.
+    if (m_initialStage && tag == 0xBF3C) return;
+    m_initialStage = false;
     setStage(stageFor(tag));
 }
 

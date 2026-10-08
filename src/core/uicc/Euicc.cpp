@@ -333,8 +333,10 @@ QVariantList decodeNotifications(const QByteArray &es10Response, QString *error)
 QString ciName(const QString &keyId)
 {
     const QString k = keyId.toUpper();
-    if (k == QLatin1String("81370F5125D0B1D408D4C3B232E6D25E795BEBFB")) return QStringLiteral("GSMA test CI (SGP.26)");
-    if (k == QLatin1String("F54172BDF98A95D65CBEB88A38A1C11D800A85C3")) return QStringLiteral("GSMA CI");
+    // The certificate issuers among the Kigen SDK's trust anchors.
+    if (k == QLatin1String("81370F5125D0B1D408D4C3B232E6D25E795BEBFB")) return QStringLiteral("GSMA CI (live)");
+    if (k == QLatin1String("F54172BDF98A95D65CBEB88A38A1C11D800A85C3")) return QStringLiteral("GSMA test CI (SGP.26)");
+    if (k == QLatin1String("665A1433D67C1A2C5DB8B52C967F10A057BA5CB2")) return QStringLiteral("Symantec test CI");
     return {};
 }
 

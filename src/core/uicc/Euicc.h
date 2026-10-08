@@ -74,7 +74,7 @@ QVariantMap decodeConfiguredAddresses(const QByteArray &es10Response);
 QVariantList decodeNotifications(const QByteArray &es10Response, QString *error = nullptr);
 // install, enable, disable, delete from a NotificationEvent bit string.
 QStringList notificationEvents(const QByteArray &bitString);
-// The certificate issuer behind a key id, when known ("GSMA test CI", …).
+// The certificate issuer behind a key id, when known ("GSMA CI (live)", …).
 QString ciName(const QString &keyId);
 
 QString profileStateText(int state);

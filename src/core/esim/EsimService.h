@@ -46,7 +46,7 @@ public:
     QVariantMap lastResult() const { return m_lastResult; }
 
     Q_INVOKABLE void detectTool();
-    // "GSMA CI", "GSMA test CI (SGP.26)" for a certificate issuer key id; empty when unknown.
+    // "GSMA CI (live)", "GSMA test CI (SGP.26)" for a certificate issuer key id; empty when unknown.
     Q_INVOKABLE QString ciName(const QString &keyId) const;
     // Reads the card through the modem session (EID, profiles, info, addresses, notifications).
     Q_INVOKABLE void refresh();
@@ -72,7 +72,9 @@ public:
     Q_INVOKABLE void cancel();
 
     // Any tool command; `write` lets it change the card.
-    bool run(const QString &action, const QString &title, const QStringList &args, bool write, int timeoutMs = 120000);
+    // `stage` is shown until the card or the tool reports progress.
+    bool run(const QString &action, const QString &title, const QStringList &args, bool write, int timeoutMs = 120000,
+             const QString &stage = {});
 
 signals:
     void toolChanged();
@@ -95,6 +97,7 @@ private:
 
     QString m_action, m_title, m_stage;
     bool m_write = false;
+    bool m_initialStage = false; // the stage given by the operation, until the card takes over
     double m_progress = -1;
     int m_apdus = 0;
     QElapsedTimer m_clock;

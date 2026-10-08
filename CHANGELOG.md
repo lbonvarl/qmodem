@@ -35,6 +35,10 @@ Work in progress on the `esim` branch: a dedicated eSIM page that runs the Kigen
   the configured addresses (default SM-DP+, root SM-DS) and the pending notifications
   (ListNotification), in `uicc.info1`, `uicc.addresses` and `uicc.notifications` (and
   `qmodemctl eid`).
+
+  A test download could not be made: the Kigen SM-DP+ is not reachable from the test network,
+  and this eUICC trusts only the live GSMA CI, so it correctly refuses kigen-sdk's mock
+  SM-DP+ (SGP.26 test CI).
 - **`qmodemctl esim <lpa command>`** runs a Kigen SDK tool command through the bridge and prints
   the result as JSON, decoded for `getEid`, `listProfiles`, `config`, `info`, `rat` and
   `discover`. Read-only unless `--write`; prompts are asked on the terminal; `--tool ipa`.
