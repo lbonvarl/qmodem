@@ -28,6 +28,8 @@ through qmodem's APDU bridge like `lpa`.
     `lpa` stays available.
   - The SGP.32 memory reset (seven options, including the eIM configuration) and IPAe
     activation.
+  - **Send** delivers the pending notifications with `lpa`, one at a time, to the server each
+    one names; a poll of the eIM delivers them through the eIM.
 - **The bridge carries on after a card reset.** When the modem refuses an APDU on an open
   channel at once, as after the REFRESH of a profile switch, the bridge opens the ISD-R again
   (for about 25 s while the SIM restarts) and resends the APDU when it starts a new command.
@@ -43,9 +45,6 @@ through qmodem's APDU bridge like `lpa`.
 - `qmodem-sim --euicc sgp32`: an IoT eUICC with an eIM, a fallback profile, a pending eUICC
   package result and the SGP.32 result codes of the local operations; the real `ipa` runs
   against it. `tools/screenshots.sh` takes `EUICC` and `SIZE`.
-
-  - a download from an activation code installed an operational profile, and enabling it
-    switched the card to it (`lpa` enable: this IoT eUICC takes the SGP.22 operation).
 
   An eUICC package that changes profiles, and so the recovery after the card reset, still needs
   packages queued for this eUICC at the eIM.
