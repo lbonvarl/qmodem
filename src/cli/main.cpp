@@ -9,7 +9,7 @@
 //   qmodemctl data | connect [profile] | disconnect
 //   qmodemctl profile-add <name> <apn> | profile-delete <profile>
 //   qmodemctl bridge [--listen 23552] [--write] [--trace]
-//   qmodemctl esim <lpa command> [options] [--tool ipa] [--write] [--trace]
+//   qmodemctl esim <lpa|ipa command> [options] [--tool ipa] [--write] [--trace]
 //
 // The AT port is opened exclusively; if the qmodem GUI holds it the command
 // fails with "busy" rather than interleaving with the GUI's session.
@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
     cli.setApplicationDescription(QStringLiteral("qmodem command-line interface (JSON output)"));
     cli.addHelpOption();
     cli.addVersionOption();
-    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile> | bridge | esim <lpa command>"));
+    cli.addPositionalArgument(QStringLiteral("command"), QStringLiteral("ports | profiles | at <cmd> | status | eid | gnss | data | connect [profile] | disconnect | profile-add <name> <apn> | profile-delete <profile> | bridge | esim <lpa|ipa command>"));
     const QCommandLineOption portOpt(QStringLiteral("port"), QStringLiteral("AT port (default: discovered)."), QStringLiteral("device"));
     const QCommandLineOption timeoutOpt(QStringLiteral("timeout"), QStringLiteral("AT timeout in ms."), QStringLiteral("ms"), QStringLiteral("10000"));
     const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
@@ -364,12 +364,15 @@ int main(int argc, char *argv[])
 
     // Runs a Kigen SDK tool command through the bridge and prints its decoded result.
     if (command == QLatin1String("esim")) {
-        if (toolArgs.isEmpty()) return fail(QStringLiteral("usage: qmodemctl esim <lpa command> [options], e.g. qmodemctl esim listProfiles --all"));
+        if (toolArgs.isEmpty())
+            return fail(QStringLiteral("usage: qmodemctl esim [--tool ipa] <command> [options], e.g. qmodemctl esim listProfiles --all"));
         const QString tool = LpaRunner::locate(cli.value(toolOpt));
         if (tool.isEmpty()) return fail(QStringLiteral("%1 is not installed (package kigen-sdk)").arg(cli.value(toolOpt)));
         const bool write = cli.isSet(writeOpt);
         // Read-only: notifications would be delivered and then removed from the card.
-        if (!write && !toolArgs.contains(QStringLiteral("--no-notifications"))) toolArgs << QStringLiteral("--no-notifications");
+        if (!write && !toolArgs.contains(QStringLiteral("--no-notifications"))
+            && LpaRunner::takesNoNotifications(cli.value(toolOpt), toolArgs.value(0)))
+            toolArgs << QStringLiteral("--no-notifications");
 
         Settings settings;
         ModemController modem(&settings);

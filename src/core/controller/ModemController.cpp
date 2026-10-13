@@ -1388,17 +1388,17 @@ void ModemController::closeLogicalChannel(int channel, std::function<void()> don
 }
 
 void ModemController::transmitApdu(int channel, const QByteArray &apdu,
-                                   std::function<void(const QByteArray &, const QString &)> done)
+                                   std::function<void(const QByteArray &, const QString &, bool)> done)
 {
     if (!ready()) {
-        done({}, tr("No modem session"));
+        done({}, tr("No modem session"), true);
         return;
     }
     const bool csim = usesCsim();
     const QString hex = QString::fromLatin1(apdu.toHex()).toUpper();
     const QString body = csim ? Euicc::withChannel(hex, channel) : hex;
     if (body.isEmpty()) {
-        done({}, tr("Logical channel %1 cannot be addressed").arg(channel));
+        done({}, tr("Logical channel %1 cannot be addressed").arg(channel), true);
         return;
     }
     const QString cmd = csim ? csimCommand(body) : QStringLiteral("AT+CGLA=%1,%2,\"%3\"").arg(channel).arg(body.size()).arg(body);
@@ -1406,26 +1406,30 @@ void ModemController::transmitApdu(int channel, const QByteArray &apdu,
     const bool storeData = apdu.size() > 2 && quint8(apdu.at(1)) == 0xE2;
     m_engine->send(cmd, AtRequest::Action, [this, channel, apdu, done, csim, storeData](const AtResult &r) {
         if (!r.ok()) {
-            done({}, failureText(r));
+            // ERROR / +CME ERROR come back at once when the modem cannot pass
+            // the command on (a channel lost to a card reset, no SIM).
+            const bool refused = r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError
+                                 || r.status == AtResult::Status::CmsError;
+            done({}, failureText(r), refused);
             return;
         }
         const QString field = AtParse::firstFields(r.lines, csim ? QStringLiteral("+CSIM") : QStringLiteral("+CGLA")).value(1);
         const QByteArray response = QByteArray::fromHex(field.trimmed().toLatin1());
         if (response.size() < 2) {
-            done({}, tr("Unexpected answer: %1").arg(r.lines.join(u' ')));
+            done({}, tr("Unexpected answer: %1").arg(r.lines.join(u' ')), false);
             return;
         }
         // The last STORE DATA block answered with a bare 9000 while the
         // response waits for GET RESPONSE: fetch it, or keep the 9000.
         const bool lastBlock = storeData && (quint8(apdu.at(2)) & 0x80);
         if (lastBlock && response == QByteArray::fromHex("9000") && m_driver && m_driver->storeDataKeepsResponse()) {
-            transmitApdu(channel, QByteArray::fromHex("00C0000000"), [done, response](const QByteArray &more, const QString &error) {
+            transmitApdu(channel, QByteArray::fromHex("00C0000000"), [done, response](const QByteArray &more, const QString &error, bool) {
                 const quint8 sw1 = more.size() >= 2 ? quint8(more.at(more.size() - 2)) : 0;
-                done(error.isEmpty() && more.size() > 2 && (sw1 == 0x90 || sw1 == 0x61) ? more : response, {});
+                done(error.isEmpty() && more.size() > 2 && (sw1 == 0x90 || sw1 == 0x61) ? more : response, {}, false);
             });
             return;
         }
-        done(response, {});
+        done(response, {}, false);
     }, storeData ? 30000 : 10000, QStringLiteral("action:esim"));
 }
 
@@ -1533,6 +1537,36 @@ void ModemController::readEuiccDetails(int channel)
                 } else {
                     m_s.uicc.insert(QStringLiteral("notificationsError"), ErrorCodes::statusWordText(sw));
                 }
+                readEuiccIot(channel);
+            });
+        });
+    });
+}
+
+// SGP.32: an IoT eUICC answers GetEimConfigurationData (an SGP.22 one does
+// not). Then its connectivity parameters and the eUICC package results still
+// waiting for the eIM.
+void ModemController::readEuiccIot(int channel)
+{
+    euiccTransmit(channel, Euicc::eimConfigurationApdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16) {
+        bool iot = false;
+        const QVariantList eims = ok ? Euicc::decodeEimConfiguration(data, &iot) : QVariantList();
+        m_s.uicc.insert(QStringLiteral("sgp32"), iot);
+        if (!iot) {
+            for (const char *key : { "eims", "connectivity", "packageResults", "packageResultsError" })
+                m_s.uicc.remove(QLatin1String(key));
+            finishEuicc(channel, QString());
+            return;
+        }
+        m_s.uicc.insert(QStringLiteral("eims"), eims);
+        emit uiccChanged();
+        euiccTransmit(channel, Euicc::connectivityParametersApdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16) {
+            if (ok) m_s.uicc.insert(QStringLiteral("connectivity"), Euicc::decodeConnectivityParameters(data));
+            else m_s.uicc.remove(QStringLiteral("connectivity"));
+            euiccTransmit(channel, Euicc::euiccPackageResultsApdu(), {}, [this, channel](bool ok, const QByteArray &data, quint16 sw) {
+                QString err;
+                m_s.uicc.insert(QStringLiteral("packageResults"), ok ? Euicc::decodeEuiccPackageResults(data, &err) : QVariantList());
+                m_s.uicc.insert(QStringLiteral("packageResultsError"), ok ? err : ErrorCodes::statusWordText(sw));
                 finishEuicc(channel, QString());
             });
         });

@@ -67,12 +67,25 @@ QVariantMap profile(const QVariant &profileInfo);
 QVariantList profiles(const QList<Record> &records);
 // `lpa config`: defaultDp, rootDs.
 QVariantMap configuredAddresses(const QList<Record> &records);
-// `lpa info`: EUICCInfo1 and EUICCInfo2 as nested maps.
+// `lpa info`: EUICCInfo1 and EUICCInfo2 as nested maps. `ipa info` adds
+// GetConnectivityParametersResponse, GetEimConfigurationDataResponse,
+// EuiccConfiguredAddressesResponse and GetCertsResponse.
 QVariantMap euiccInfo(const QList<Record> &records);
+// `ipa list`: the eIM configurations with the keys of
+// Euicc::decodeEimConfiguration (eimId, eimFqdn, eimIdType, eimIdTypeText,
+// counterValue, keyType, tlsKeyType, protocols, euiccCiPKId,
+// indirectProfileDownload).
+QVariantMap eim(const QVariant &eimConfigurationData);
+QVariantList eims(const QList<Record> &records);
+// The program that wrote the records ("lpa", "ipa"), from <request>.
+QString program(const QList<Record> &records);
 // `lpa discover`: [{index, eventId, server}].
 QVariantList events(const QList<Record> &records);
 // The decoded result of `command` (getEid: eid, listProfiles: profiles,
 // config: addresses, info: info, rat: rat, discover: events); empty otherwise.
+// For `ipa`: getEid: eid, list: eims, poll: packages, process: result (the
+// EimPackageResult, see Euicc::decodeEimPackageResult) and output (its JSON),
+// eis: file, and the SGP.32 result code of single operations: code, text.
 QVariantMap decode(const QString &command, const QList<Record> &records);
 
 } // namespace Ndxml

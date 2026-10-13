@@ -27,6 +27,13 @@ class QTcpSocket;
 // them are closed when it goes. Failures the TCP protocol cannot express
 // become status words: 6F00 (modem error), 6881 (channel not available),
 // 6A82 (application not found), 6982 (blocked in read-only mode).
+//
+// A REFRESH after a profile switch makes the modem reset the card, which
+// ends every logical channel; the protocol has no way to tell the client.
+// When the modem refuses an APDU on a channel, the bridge opens the
+// application again (retrying while the SIM restarts) and resends the APDU
+// if it starts a new command, so the client carries on (`ipa poll` delivers
+// the result of an enable to the eIM after the reset).
 class ApduBridge : public QObject
 {
     Q_OBJECT
@@ -62,6 +69,8 @@ signals:
     void exchanged(const QByteArray &command, const QByteArray &response, const QString &note);
     // An ES10 request began (first STORE DATA block), e.g. 0xBF2D.
     void es10Request(quint32 tag);
+    // The card was reset under a channel: the application was opened again.
+    void channelReopened(int virtualChannel, int realChannel);
     // Bytes of a Bound Profile Package sent so far, against its announced size.
     void bppProgress(qint64 sent, qint64 total);
     void blocked(const QString &reason);
@@ -72,6 +81,7 @@ private:
     {
         int real = 0;          // 0 while only reserved by MANAGE CHANNEL
         quint32 seriesTag = 0; // ES10 request of the STORE DATA series in progress
+        QByteArray aid;        // the application selected, to open it again after a card reset
     };
 
     void onNewConnection();
@@ -82,7 +92,10 @@ private:
     void handleApdu(const QByteArray &apdu);
     void manageChannel(const QByteArray &apdu, quint8 p1, quint8 p2);
     void select(int virtualChannel, const QByteArray &apdu, const QByteArray &aid);
-    void forward(int virtualChannel, const QByteArray &apdu);
+    void forward(int virtualChannel, const QByteArray &apdu, bool mayRecover = true);
+    // Closes the lost channel and opens the application again, retrying while
+    // the card restarts; `done(true)` once it is open.
+    void reopen(int virtualChannel, std::function<void(bool)> done, int attempt = 0);
     // Answers the frame in progress and moves on to the next one.
     void reply(const QByteArray &payload, const QByteArray &command = {}, const QString &note = {});
     void replySw(quint16 sw, const QByteArray &command, const QString &note);

@@ -1,5 +1,10 @@
 #include "uicc/Euicc.h"
 
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+
 namespace Tlv {
 
 const Node *Node::find(quint32 t) const
@@ -139,6 +144,21 @@ QString listNotificationApdu()
     return storeDataApdu(QByteArray::fromHex("BF2800"));
 }
 
+QString eimConfigurationApdu()
+{
+    return storeDataApdu(QByteArray::fromHex("BF5500"));
+}
+
+QString connectivityParametersApdu()
+{
+    return storeDataApdu(QByteArray::fromHex("BF5F00"));
+}
+
+QString euiccPackageResultsApdu()
+{
+    return storeDataApdu(QByteArray::fromHex("BF2B04A0028200"));
+}
+
 QString getResponseApdu(int le)
 {
     return QStringLiteral("00C00000%1").arg(le & 0xff, 2, 16, QLatin1Char('0')).toUpper();
@@ -228,6 +248,10 @@ QVariantList decodeProfiles(const QByteArray &es10Response, QString *error)
                 m.insert(QStringLiteral("class"), cls);
                 m.insert(QStringLiteral("classText"), profileClassText(cls));
             }
+            // SGP.32: emergency (eCall) profile, fallback profile, fallback allowed.
+            if (const Tlv::Node *ecall = p->find(0x9F7B)) m.insert(QStringLiteral("ecall"), intValue(ecall, 0) != 0);
+            if (const Tlv::Node *fallback = p->find(0x9F26)) m.insert(QStringLiteral("fallback"), intValue(fallback, 0) != 0);
+            if (const Tlv::Node *allowed = p->find(0x9F67)) m.insert(QStringLiteral("fallbackAllowed"), intValue(allowed, 0) != 0);
             out << m;
         }
     }
@@ -256,6 +280,19 @@ QVariantMap decodeEuiccInfo2(const QByteArray &es10Response)
         }
         if (const Tlv::Node *ppVersion = root.find(0x04)) m.insert(QStringLiteral("ppVersion"), version(ppVersion));
         m.insert(QStringLiteral("sasAcreditationNumber"), utf8(root.find(0x0C)));
+        // SGP.32: where the IPA runs, and the IoT version and features.
+        if (const Tlv::Node *mode = root.find(0x90)) {
+            const int v = intValue(mode);
+            m.insert(QStringLiteral("ipaMode"), v == 0 ? QStringLiteral("IPAd") : v == 1 ? QStringLiteral("IPAe") : QString::number(v));
+        }
+        if (const Tlv::Node *iot = root.find(0xB4)) {
+            QStringList versions;
+            if (const Tlv::Node *list = iot->find(0xA0))
+                for (const Tlv::Node *v : list->findAll(0x04)) versions << version(v);
+            m.insert(QStringLiteral("iotVersions"), versions);
+            m.insert(QStringLiteral("ecallSupported"), iot->find(0x81) != nullptr);
+            m.insert(QStringLiteral("fallbackSupported"), iot->find(0x82) != nullptr);
+        }
     }
     return m;
 }
@@ -357,6 +394,336 @@ QString profileClassText(int cls)
     case 2: return QStringLiteral("Operational");
     default: return QStringLiteral("Unknown");
     }
+}
+
+// ---- SGP.32
+
+namespace {
+
+QByteArray encodeTlv(quint32 tag, const QByteArray &value)
+{
+    QByteArray out;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        if ((tag >> shift) || shift == 0) out += char((tag >> shift) & 0xff);
+    const int n = int(value.size());
+    if (n < 0x80) {
+        out += char(n);
+    } else if (n < 0x100) {
+        out += char(0x81);
+        out += char(n);
+    } else {
+        out += char(0x82);
+        out += char(n >> 8);
+        out += char(n & 0xff);
+    }
+    return out + value;
+}
+
+// An IMPLICIT [n] SubjectPublicKeyInfo or Certificate back to its universal SEQUENCE.
+QByteArray asSequence(const Tlv::Node &n)
+{
+    return encodeTlv(0x30, n.value);
+}
+
+// ProfileInstallationResult errorReason.
+QString installErrorText(int reason)
+{
+    switch (reason) {
+    case 1: return QStringLiteral("incorrect input values");
+    case 2: return QStringLiteral("invalid signature");
+    case 3: return QStringLiteral("invalid transaction id");
+    case 4: return QStringLiteral("unsupported CRT values");
+    case 5: return QStringLiteral("unsupported remote operation type");
+    case 6: return QStringLiteral("unsupported profile class");
+    case 7: return QStringLiteral("SCP03t structure error");
+    case 8: return QStringLiteral("SCP03t security error");
+    case 9: return QStringLiteral("the ICCID is already on the eUICC");
+    case 10: return QStringLiteral("not enough memory for the profile");
+    case 11: return QStringLiteral("installation interrupted");
+    case 12: return QStringLiteral("profile element processing error");
+    case 13: return QStringLiteral("data mismatch");
+    case 14: return QStringLiteral("invalid NAA key in the test profile");
+    case 15: return QStringLiteral("profile policy rule not allowed");
+    case 31: return QStringLiteral("insufficient minimum security level");
+    case 32: return QStringLiteral("server address not in the eUICC allow list");
+    default: return QStringLiteral("unknown error (%1)").arg(reason);
+    }
+}
+
+QString packageErrorText(int code)
+{
+    switch (code) {
+    case 3: return QStringLiteral("invalid EID");
+    case 4: return QStringLiteral("replay error");
+    case 6: return QStringLiteral("counter value out of range");
+    case 15: return QStringLiteral("size overflow");
+    case 104: return QStringLiteral("eCall active");
+    case 127: return QStringLiteral("undefined error");
+    default: return QStringLiteral("error %1").arg(code);
+    }
+}
+
+} // namespace
+
+QString eimIdTypeText(int type)
+{
+    switch (type) {
+    case 1: return QStringLiteral("OID");
+    case 2: return QStringLiteral("FQDN");
+    case 3: return QStringLiteral("proprietary");
+    default: return {};
+    }
+}
+
+QStringList eimProtocols(const QByteArray &bitString)
+{
+    static const char *const names[] = { "https-retrieve", "coaps-retrieve", "https-inject", "coaps-inject", "proprietary" };
+    QStringList out;
+    if (bitString.size() < 2) return out;
+    const int bits = (int(bitString.size()) - 1) * 8 - quint8(bitString.at(0));
+    for (int i = 0; i < bits && i < 5; ++i)
+        if (quint8(bitString.at(1 + i / 8)) & (0x80 >> (i % 8))) out << QLatin1String(names[i]);
+    return out;
+}
+
+QVariantList decodeEimConfiguration(const QByteArray &es10Response, bool *ok)
+{
+    QVariantList out;
+    if (ok) *ok = false;
+    QList<Tlv::Node> nodes;
+    Tlv::parse(es10Response, &nodes);
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF55) continue;
+        if (ok) *ok = true;
+        const Tlv::Node *list = root.find(0xA0);
+        if (!list) continue;
+        for (const Tlv::Node *c : list->findAll(0x30)) {
+            QVariantMap m;
+            m.insert(QStringLiteral("eimId"), utf8(c->find(0x80)));
+            if (const Tlv::Node *fqdn = c->find(0x81)) m.insert(QStringLiteral("eimFqdn"), utf8(fqdn));
+            if (const Tlv::Node *type = c->find(0x82)) {
+                m.insert(QStringLiteral("eimIdType"), intValue(type));
+                m.insert(QStringLiteral("eimIdTypeText"), eimIdTypeText(intValue(type)));
+            }
+            if (const Tlv::Node *counter = c->find(0x83)) m.insert(QStringLiteral("counterValue"), intValue(counter));
+            if (const Tlv::Node *token = c->find(0x84)) m.insert(QStringLiteral("associationToken"), intValue(token));
+            auto keyData = [&m, c](quint32 tag, const QString &prefix, const char *keyName, const char *certName) {
+                const Tlv::Node *choice = c->find(tag);
+                if (!choice || choice->children.isEmpty()) return;
+                const Tlv::Node &k = choice->children.first();
+                const QByteArray der = asSequence(k);
+                m.insert(prefix + QStringLiteral("Type"), QLatin1String(k.tag == 0xA1 ? certName : keyName));
+                m.insert(prefix, hex(der));
+                m.insert(prefix + QStringLiteral("Fingerprint"),
+                         hex(QCryptographicHash::hash(der, QCryptographicHash::Sha256).left(8)));
+            };
+            keyData(0xA5, QStringLiteral("key"), "publicKey", "certificate");
+            keyData(0xA6, QStringLiteral("tlsKey"), "publicKey", "certificate");
+            if (const Tlv::Node *proto = c->find(0x87)) m.insert(QStringLiteral("protocols"), eimProtocols(proto->value));
+            if (const Tlv::Node *ci = c->find(0x88)) m.insert(QStringLiteral("euiccCiPKId"), hex(ci->value));
+            m.insert(QStringLiteral("indirectProfileDownload"), c->find(0x89) != nullptr);
+            out << m;
+        }
+    }
+    return out;
+}
+
+QVariantMap decodeConnectivityParameters(const QByteArray &es10Response)
+{
+    QVariantMap m;
+    QList<Tlv::Node> nodes;
+    Tlv::parse(es10Response, &nodes);
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF5F) continue;
+        if (const Tlv::Node *params = root.find(0xA0)) {
+            m.insert(QStringLiteral("available"), true);
+            if (const Tlv::Node *http = params->find(0x81)) m.insert(QStringLiteral("httpParams"), hex(http->value));
+        } else if (const Tlv::Node *err = root.find(0x81)) {
+            const int code = intValue(err);
+            m.insert(QStringLiteral("available"), false);
+            m.insert(QStringLiteral("error"), code);
+            m.insert(QStringLiteral("errorText"), code == 1 ? QStringLiteral("not available") : QStringLiteral("undefined error"));
+        }
+    }
+    return m;
+}
+
+QString euiccResultText(quint32 tag, int code)
+{
+    QString op;
+    switch (tag) {
+    case 0x83: op = QStringLiteral("enable"); break;
+    case 0x84: op = QStringLiteral("disable"); break;
+    case 0x85: op = QStringLiteral("delete"); break;
+    case 0xBF2D: return QStringLiteral("list profiles");
+    case 0xA6: case 0x86: return QStringLiteral("get RAT");
+    case 0x87: op = QStringLiteral("configure immediate enable"); break;
+    case 0xA8: op = QStringLiteral("add eIM"); break;
+    case 0x89: op = QStringLiteral("delete eIM"); break;
+    case 0x8A: op = QStringLiteral("update eIM"); break;
+    case 0xAB: return QStringLiteral("list eIMs");
+    case 0x8C: op = QStringLiteral("rollback"); break;
+    case 0x8D: op = QStringLiteral("set fallback attribute"); break;
+    case 0x8E: op = QStringLiteral("unset fallback attribute"); break;
+    case 0x02: op = QStringLiteral("processing terminated"); break;
+    case 0xBF65: op = QStringLiteral("set default SM-DP+"); break;
+    default: return Tlv::tagHex(tag);
+    }
+    if (code < 0) return op;
+    if (code == 0 && tag != 0x02) return op + QStringLiteral(": ok");
+    static const QMap<int, QString> reasons{
+        { 1, QStringLiteral("ICCID or AID not found") }, { 2, QStringLiteral("profile not in the expected state") },
+        { 3, QStringLiteral("disallowed by policy") }, { 5, QStringLiteral("CAT busy") },
+        { 7, QStringLiteral("command error") }, { 20, QStringLiteral("rollback not available") },
+        { 21, QStringLiteral("returns from fallback") }, { 127, QStringLiteral("undefined error") }
+    };
+    if (tag == 0x02) {
+        static const QMap<int, QString> terminated{ { 1, QStringLiteral("result size overflow") },
+                                                    { 2, QStringLiteral("unknown or damaged command") },
+                                                    { 3, QStringLiteral("interruption") } };
+        return op + QStringLiteral(": ") + terminated.value(code, QStringLiteral("undefined error"));
+    }
+    return op + QStringLiteral(": ") + reasons.value(code, QStringLiteral("error %1").arg(code));
+}
+
+QVariantList decodeEuiccPackageResults(const QByteArray &es10Response, QString *error)
+{
+    QVariantList out;
+    QList<Tlv::Node> nodes;
+    if (!Tlv::parse(es10Response, &nodes) && error) *error = QStringLiteral("truncated response");
+    for (const Tlv::Node &root : nodes) {
+        if (root.tag != 0xBF2B) continue;
+        if (const Tlv::Node *err = root.find(0x81); err && error)
+            *error = QStringLiteral("notificationsListResultError %1").arg(intValue(err));
+        const Tlv::Node *list = root.find(0xA2);
+        if (!list) continue;
+        for (const Tlv::Node *epr : list->findAll(0xBF51)) {
+            if (epr->children.isEmpty()) continue;
+            const Tlv::Node &choice = epr->children.first();
+            QVariantMap m;
+            const Tlv::Node *data = choice.tag == 0xA2 ? &choice : choice.find(0x30);
+            if (!data) continue;
+            m.insert(QStringLiteral("eimId"), utf8(data->find(0x80)));
+            if (const Tlv::Node *counter = data->find(0x81)) m.insert(QStringLiteral("counterValue"), intValue(counter));
+            if (const Tlv::Node *tid = data->find(0x82)) m.insert(QStringLiteral("eimTransactionId"), hex(tid->value));
+            if (choice.tag == 0xA0) {
+                m.insert(QStringLiteral("kind"), QStringLiteral("result"));
+                m.insert(QStringLiteral("seqNumber"), intValue(data->find(0x83)));
+                QStringList results;
+                if (const Tlv::Node *seq = data->find(0x30))
+                    for (const Tlv::Node &r : seq->children)
+                        results << euiccResultText(r.tag, r.constructed ? -1 : intValue(&r));
+                m.insert(QStringLiteral("results"), results);
+            } else {
+                const bool signedError = choice.tag == 0xA1;
+                m.insert(QStringLiteral("kind"), signedError ? QStringLiteral("error") : QStringLiteral("unsignedError"));
+                const int code = intValue(data->find(signedError ? 0x02 : 0x8F), 127);
+                m.insert(QStringLiteral("errorCode"), code);
+                m.insert(QStringLiteral("errorText"), packageErrorText(code));
+            }
+            out << m;
+        }
+    }
+    return out;
+}
+
+QByteArray profileDownloadTrigger(const QString &code, bool smds)
+{
+    QByteArray data;
+    if (smds) {
+        data = encodeTlv(0xA2, code.isEmpty() ? QByteArray() : encodeTlv(0x80, code.toUtf8()));
+    } else if (code.isEmpty()) {
+        data = encodeTlv(0x81, {});
+    } else {
+        QString ac = code.trimmed();
+        if (ac.startsWith(QLatin1String("LPA:"), Qt::CaseInsensitive)) ac = ac.mid(4);
+        data = encodeTlv(0x80, ac.toUtf8());
+    }
+    // profileDownloadData [0] EXPLICIT ProfileDownloadData
+    return encodeTlv(0xBF54, encodeTlv(0xA0, data));
+}
+
+QByteArray eimPackageJson(const QByteArray &der)
+{
+    const quint32 tag = es10Tag(der);
+    const QString field = tag == 0xBF51 ? QStringLiteral("euiccPackageRequest")
+                          : tag == 0xBF52 ? QStringLiteral("ipaEuiccDataRequest")
+                                          : QStringLiteral("profileDownloadTriggerRequest");
+    const QJsonObject json{
+        { QStringLiteral("header"),
+          QJsonObject{ { QStringLiteral("functionExecutionStatus"),
+                         QJsonObject{ { QStringLiteral("status"), QStringLiteral("Executed-Success") } } } } },
+        { field, QString::fromLatin1(der.toBase64()) }
+    };
+    return QJsonDocument(json).toJson(QJsonDocument::Compact);
+}
+
+QVariantMap decodeProfileInstallationResult(const Tlv::Node &pir)
+{
+    QVariantMap m;
+    const Tlv::Node *data = pir.find(0xBF27);
+    if (!data) return m;
+    if (const Tlv::Node *meta = data->find(0xBF2F))
+        if (const Tlv::Node *iccid = meta->find(0x5A)) m.insert(QStringLiteral("iccid"), decodeIccid(iccid->value));
+    const Tlv::Node *finalResult = data->find(0xA2);
+    if (!finalResult) return m;
+    if (const Tlv::Node *success = finalResult->find(0xA0)) {
+        m.insert(QStringLiteral("ok"), true);
+        if (const Tlv::Node *aid = success->find(0x4F)) m.insert(QStringLiteral("aid"), hex(aid->value));
+    } else if (const Tlv::Node *failure = finalResult->find(0xA1)) {
+        const int reason = intValue(failure->find(0x81));
+        m.insert(QStringLiteral("ok"), false);
+        m.insert(QStringLiteral("bppCommandId"), intValue(failure->find(0x80)));
+        m.insert(QStringLiteral("errorReason"), reason);
+        m.insert(QStringLiteral("errorText"), installErrorText(reason));
+    }
+    return m;
+}
+
+QVariantMap decodeEimPackageResult(const QByteArray &der)
+{
+    QVariantMap m;
+    QList<Tlv::Node> nodes;
+    Tlv::parse(der, &nodes);
+    if (nodes.isEmpty()) return m;
+    const Tlv::Node &root = nodes.first();
+    switch (root.tag) {
+    case 0xBF54: {
+        m.insert(QStringLiteral("type"), QStringLiteral("profileDownloadTriggerResult"));
+        if (const Tlv::Node *pir = root.find(0xBF37)) {
+            m.insert(decodeProfileInstallationResult(*pir));
+        } else if (const Tlv::Node *err = root.find(0x30)) {
+            m.insert(QStringLiteral("ok"), false);
+            const QString response = utf8(err->find(0x04));
+            const int reason = intValue(err->find(0x80));
+            m.insert(QStringLiteral("errorReason"), reason);
+            m.insert(QStringLiteral("errorText"), !response.isEmpty() ? response
+                                                   : reason == 104 ? QStringLiteral("eCall active")
+                                                                   : QStringLiteral("undefined error"));
+        }
+        break;
+    }
+    case 0xBF51: {
+        m.insert(QStringLiteral("type"), QStringLiteral("euiccPackageResult"));
+        const QVariantList results = decodeEuiccPackageResults(encodeTlv(0xBF2B, encodeTlv(0xA2, der)));
+        if (!results.isEmpty()) m.insert(results.first().toMap());
+        m.insert(QStringLiteral("ok"), m.value(QStringLiteral("kind")) == QLatin1String("result"));
+        break;
+    }
+    case 0xBF52:
+        m.insert(QStringLiteral("type"), QStringLiteral("ipaEuiccDataResponse"));
+        m.insert(QStringLiteral("ok"), root.find(0xA0) != nullptr);
+        break;
+    case 0x80:
+        m.insert(QStringLiteral("type"), QStringLiteral("eimPackageError"));
+        m.insert(QStringLiteral("ok"), false);
+        m.insert(QStringLiteral("errorReason"), intValue(&root));
+        break;
+    default:
+        m.insert(QStringLiteral("type"), Tlv::tagHex(root.tag));
+        break;
+    }
+    return m;
 }
 
 Apdu parseApdu(const QByteArray &bytes)
@@ -476,7 +843,7 @@ QString es10Name(quint32 tag)
     case 0xBF3E: return QStringLiteral("GetEID");
     case 0xBF3F: return QStringLiteral("SetDefaultDpAddress");
     case 0xBF41: return QStringLiteral("CancelSession");
-    case 0xBF42: return QStringLiteral("LpaeActivation");
+    case 0xBF42: return QStringLiteral("LpaeActivation/IpaeActivation");
     case 0xBF43: return QStringLiteral("GetRAT");
     case 0xBF51: return QStringLiteral("LoadEuiccPackage");
     case 0xBF52: return QStringLiteral("GetIpaEuiccData");

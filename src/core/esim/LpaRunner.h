@@ -46,6 +46,9 @@ public:
     static QString locate(const QString &tool);
     // "0.7.0" from `<program> --version`; the whole banner in `banner`.
     static QString versionOf(const QString &program, QString *banner = nullptr);
+    // Whether `<tool> <command>` takes --no-notifications: every lpa command,
+    // and the ipa commands that can deliver notifications.
+    static bool takesNoNotifications(const QString &tool, const QString &command);
 
     void setProgram(const QString &program) { m_program = program; }
     QString program() const { return m_program; }

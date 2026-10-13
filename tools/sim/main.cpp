@@ -2,7 +2,7 @@
 // pseudo terminals (AT + NMEA) for developing and testing qmodem without
 // hardware.
 //
-//   qmodem-sim [--model ec25|wp76] [--info FILE] [--lat L --lon L] [--fix-delay S]
+//   qmodem-sim [--model ec25|wp76] [--euicc sgp22|sgp32] [--info FILE] [--lat L --lon L] [--fix-delay S]
 //   qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M
 //
 // All identifiers are synthetic test values. The WP7607 answers come from
@@ -121,6 +121,8 @@ public:
     bool transcriptLoaded() const { return (!m_wp76 && !m_els61 && !m_eg91) || !m_transcript.isEmpty(); }
     QString nmeaPath() const { return m_nordic || m_els61 || m_eg91 ? QString() : m_nmea.slave; }
     bool ok() const { return m_at.master >= 0 && m_nmea.master >= 0; }
+    // An IoT eUICC (SGP.32) with an eIM, instead of a consumer one (SGP.22).
+    void setSgp32(bool on) { m_sgp32 = on; }
 
 private:
     void send(const QString &text)
@@ -899,7 +901,7 @@ private:
             response = tlv(QByteArray::fromHex("BF3E"), tlv(QByteArray::fromHex("5A"), QByteArray::fromHex("89049032123451234512345678901235")));
         } else if (apdu == QLatin1String("80E2910003BF2D00")) {
             auto profile = [](const QString &iccid, bool enabled, const QByteArray &nick, const QByteArray &provider,
-                              const QByteArray &name, int cls) {
+                              const QByteArray &name, int cls, bool fallback = false) {
                 QByteArray p;
                 p += tlv(QByteArray::fromHex("5A"), bcdSwap(iccid));
                 p += tlv(QByteArray::fromHex("4F"), QByteArray::fromHex("A0000005591010FFFFFFFF8900001000"));
@@ -908,10 +910,11 @@ private:
                 p += tlv(QByteArray::fromHex("91"), provider);
                 p += tlv(QByteArray::fromHex("92"), name);
                 p += tlv(QByteArray::fromHex("95"), QByteArray(1, char(cls)));
+                if (fallback) p += tlv(QByteArray::fromHex("9F26"), QByteArray::fromHex("FF")); // SGP.32 fallbackAttribute
                 return tlv(QByteArray::fromHex("E3"), p);
             };
             const QByteArray list = profile(QStringLiteral("8988211000000000001"), true, "work", "SimNet", "SimNet IoT", 2)
-                                  + profile(QStringLiteral("8988211000000000002"), false, "", "Bootstrap", "Provisioning", 1);
+                                  + profile(QStringLiteral("8988211000000000002"), false, "", "Bootstrap", "Provisioning", 1, m_sgp32);
             response = tlv(QByteArray::fromHex("BF2D"), tlv(QByteArray::fromHex("A0"), list));
         } else if (apdu == QLatin1String("80E2910003BF2000")) {
             const QByteArray ci = tlv(QByteArray::fromHex("04"), QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
@@ -933,9 +936,56 @@ private:
             info += tlv(QByteArray::fromHex("82"), QByteArray::fromHex("020202"));
             info += tlv(QByteArray::fromHex("83"), QByteArray::fromHex("010203"));
             info += tlv(QByteArray::fromHex("84"), QByteArray::fromHex("8101028203012340830200F0"));
+            if (m_sgp32) {
+                info += tlv(QByteArray::fromHex("90"), QByteArray::fromHex("00")); // ipaMode: IPAd
+                info += tlv(QByteArray::fromHex("B4"), tlv(QByteArray::fromHex("A0"), tlv(QByteArray::fromHex("04"), QByteArray::fromHex("010200")))
+                                                        + tlv(QByteArray::fromHex("82"), {})); // SGP.32 1.2, fallback supported
+            }
             response = tlv(QByteArray::fromHex("BF22"), info);
+        } else if (m_sgp32) {
+            response = iotResponse(apdu.mid(10));
         }
         return response;
+    }
+
+    // SGP.32 requests of an IoT eUICC with one eIM (synthetic test key).
+    QByteArray iotResponse(const QString &request) const
+    {
+        const QString tag = request.left(4);
+        auto result = [&tag](int code) { return tlv(QByteArray::fromHex(tag.toLatin1()), tlv(QByteArray::fromHex("80"), QByteArray(1, char(code)))); };
+        if (request == QLatin1String("BF5500")) {
+            // An EC P-256 SubjectPublicKeyInfo body: AlgorithmIdentifier + BIT STRING (uncompressed point).
+            const QByteArray spki = QByteArray::fromHex("301306072A8648CE3D020106082A8648CE3D030107")
+                                  + tlv(QByteArray::fromHex("03"), QByteArray::fromHex("0004") + QByteArray(32, '\x11') + QByteArray(32, '\x22'));
+            QByteArray eim;
+            eim += tlv(QByteArray::fromHex("80"), "eim.example.com");
+            eim += tlv(QByteArray::fromHex("82"), QByteArray::fromHex("02"));
+            eim += tlv(QByteArray::fromHex("83"), QByteArray::fromHex("05"));
+            eim += tlv(QByteArray::fromHex("A5"), tlv(QByteArray::fromHex("A0"), spki));
+            eim += tlv(QByteArray::fromHex("87"), QByteArray::fromHex("0780")); // HTTPS retrieve
+            eim += tlv(QByteArray::fromHex("88"), QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"));
+            eim += tlv(QByteArray::fromHex("89"), {});
+            return tlv(QByteArray::fromHex("BF55"), tlv(QByteArray::fromHex("A0"), tlv(QByteArray::fromHex("30"), eim)));
+        }
+        if (request == QLatin1String("BF5F00")) return tlv(QByteArray::fromHex("BF5F"), tlv(QByteArray::fromHex("81"), QByteArray::fromHex("01")));
+        if (request == QLatin1String("BF2B04A0028200")) {
+            // One result waiting for the eIM: an enable that went through.
+            QByteArray data;
+            data += tlv(QByteArray::fromHex("80"), "eim.example.com");
+            data += tlv(QByteArray::fromHex("81"), QByteArray::fromHex("05"));
+            data += tlv(QByteArray::fromHex("83"), QByteArray::fromHex("03"));
+            data += tlv(QByteArray::fromHex("30"), tlv(QByteArray::fromHex("83"), QByteArray::fromHex("00")));
+            const QByteArray signedResult = tlv(QByteArray::fromHex("30"), data) + tlv(QByteArray::fromHex("5F37"), QByteArray(64, '\x5A'));
+            return tlv(QByteArray::fromHex("BF2B"), tlv(QByteArray::fromHex("A2"), tlv(QByteArray::fromHex("BF51"), tlv(QByteArray::fromHex("A0"), signedResult))));
+        }
+        if (request.startsWith(QLatin1String("BF2B"))) return tlv(QByteArray::fromHex("BF2B"), tlv(QByteArray::fromHex("A0"), {}));
+        // Local operations: fallback and rollback work; no emergency profile (ecallNotAvailable), no IPAe.
+        if (tag == QLatin1String("BF5D") || tag == QLatin1String("BF5E") || tag == QLatin1String("BF64")) return result(0);
+        if (tag == QLatin1String("BF58")) return tlv(QByteArray::fromHex("BF58"), tlv(QByteArray::fromHex("02"), QByteArray(1, '\0')));
+        if (tag == QLatin1String("BF5B") || tag == QLatin1String("BF5C")) return result(8);
+        if (tag == QLatin1String("BF42")) return result(1);
+        if (tag == QLatin1String("BF57")) return tlv(QByteArray::fromHex("BF57"), tlv(QByteArray::fromHex("81"), QByteArray::fromHex("02"))); // eIM already there
+        return {};
     }
 
     // ---- dynamics
@@ -1052,6 +1102,7 @@ private:
     }
 
     bool m_wp76 = false;
+    bool m_sgp32 = false;
     bool m_els61 = false;
     bool m_eg91 = false;
     bool m_tempCtrl = false;
@@ -1111,7 +1162,8 @@ int main(int argc, char *argv[])
     const QCommandLineOption modelOpt(QStringLiteral("model"), QStringLiteral("Modem to simulate: ec25, wp76, nrf9151 (SLM), nrf9151-at (AT Client), nrf9151-sm (Serial Modem), els61, eg91."), QStringLiteral("model"), QStringLiteral("ec25"));
     const QCommandLineOption rejectOpt(QStringLiteral("reject-bands"), QStringLiteral("Reject Nordic band writes to exercise radio recovery."));
     const QCommandLineOption coldOpt(QStringLiteral("cold-boot"), QStringLiteral("Start Nordic at CFUN=0 with SIM and GNSS disabled."));
-    cli.addOptions({ infoOpt, latOpt, lonOpt, delayOpt, modelOpt, rejectOpt, coldOpt });
+    const QCommandLineOption euiccOpt(QStringLiteral("euicc"), QStringLiteral("eUICC to simulate: sgp22 (consumer) or sgp32 (IoT, with an eIM)."), QStringLiteral("kind"), QStringLiteral("sgp22"));
+    cli.addOptions({ infoOpt, latOpt, lonOpt, delayOpt, modelOpt, rejectOpt, coldOpt, euiccOpt });
     cli.process(app);
 
     const QString model = cli.value(modelOpt).toLower();
@@ -1119,8 +1171,14 @@ int main(int argc, char *argv[])
         fprintf(stderr, "qmodem-sim: unknown model %s\n", qPrintable(model));
         return 2;
     }
+    const QString euicc = cli.value(euiccOpt).toLower();
+    if (euicc != QLatin1String("sgp22") && euicc != QLatin1String("sgp32")) {
+        fprintf(stderr, "qmodem-sim: unknown eUICC %s\n", qPrintable(euicc));
+        return 2;
+    }
     Simulator sim(cli.value(latOpt).toDouble(), cli.value(lonOpt).toDouble(), cli.value(delayOpt).toInt(),
                   model, cli.isSet(rejectOpt), cli.isSet(coldOpt));
+    sim.setSgp32(euicc == QLatin1String("sgp32"));
     if (!sim.transcriptLoaded()) {
         fprintf(stderr, "qmodem-sim: recorded answers for %s missing\n", qPrintable(model));
         return 1;

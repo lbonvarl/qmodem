@@ -1,5 +1,7 @@
 #include "uicc/Euicc.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 namespace {
@@ -142,6 +144,151 @@ private slots:
     {
         QList<Tlv::Node> nodes;
         QVERIFY(!Tlv::parse(QByteArray::fromHex("BF3E125A10"), &nodes));
+    }
+
+    // ---- SGP.32
+
+    void eimConfiguration()
+    {
+        QCOMPARE(Euicc::eimConfigurationApdu(), QStringLiteral("80E2910003BF5500"));
+        // The layout of an IoT eUICC's answer (EC25, 2026-10-13), with test values.
+        const QByteArray spki = QByteArray::fromHex("301306072A8648CE3D020106082A8648CE3D030107")
+                              + tlv("03", QByteArray::fromHex("0004") + QByteArray(32, '\x11') + QByteArray(32, '\x22'));
+        QByteArray eim = tlv("80", "eim.example.com") + tlv("82", QByteArray::fromHex("02"))
+                       + tlv("A5", tlv("A0", spki)) + tlv("A6", tlv("A0", spki))
+                       + tlv("87", QByteArray::fromHex("06C0")) + tlv("88", QByteArray::fromHex("81370F5125D0B1D408D4C3B232E6D25E795BEBFB"))
+                       + tlv("89", {});
+        bool ok = false;
+        const QVariantList eims = Euicc::decodeEimConfiguration(tlv("BF55", tlv("A0", tlv("30", eim))), &ok);
+        QVERIFY(ok);
+        QCOMPARE(eims.size(), 1);
+        const QVariantMap e = eims.at(0).toMap();
+        QCOMPARE(e.value("eimId").toString(), QStringLiteral("eim.example.com"));
+        QCOMPARE(e.value("eimIdTypeText").toString(), QStringLiteral("FQDN"));
+        QCOMPARE(e.value("protocols").toStringList(), QStringList({ "https-retrieve", "coaps-retrieve" }));
+        QVERIFY(e.value("indirectProfileDownload").toBool());
+        QVERIFY(!e.contains("counterValue")); // the card leaves it out
+        QCOMPARE(e.value("keyType").toString(), QStringLiteral("publicKey"));
+        // The key comes back as a whole SubjectPublicKeyInfo.
+        QVERIFY(e.value("key").toString().startsWith(QLatin1String("3059301306072A8648CE3D0201")));
+        QCOMPARE(e.value("keyFingerprint").toString().size(), 16);
+        QCOMPARE(e.value("tlsKeyType").toString(), QStringLiteral("publicKey"));
+        QCOMPARE(Euicc::ciName(e.value("euiccCiPKId").toString()), QStringLiteral("GSMA CI (live)"));
+
+        // An SGP.22 eUICC has no answer; an IoT one without an eIM has an empty list.
+        QVERIFY(Euicc::decodeEimConfiguration(QByteArray::fromHex("6D00"), &ok).isEmpty());
+        QVERIFY(!ok);
+        QVERIFY(Euicc::decodeEimConfiguration(tlv("BF55", tlv("A0", {})), &ok).isEmpty());
+        QVERIFY(ok);
+    }
+
+    void connectivityParameters()
+    {
+        QCOMPARE(Euicc::connectivityParametersApdu(), QStringLiteral("80E2910003BF5F00"));
+        // What the IoT eUICC answers: parametersNotAvailable.
+        QVariantMap m = Euicc::decodeConnectivityParameters(QByteArray::fromHex("BF5F03810101"));
+        QCOMPARE(m.value("available").toBool(), false);
+        QCOMPARE(m.value("errorText").toString(), QStringLiteral("not available"));
+        m = Euicc::decodeConnectivityParameters(tlv("BF5F", tlv("A0", tlv("81", QByteArray::fromHex("0102")))));
+        QVERIFY(m.value("available").toBool());
+        QCOMPARE(m.value("httpParams").toString(), QStringLiteral("0102"));
+    }
+
+    void packageResults()
+    {
+        QCOMPARE(Euicc::euiccPackageResultsApdu(), QStringLiteral("80E2910007BF2B04A0028200"));
+        const QByteArray data = tlv("80", "eim.example.com") + tlv("81", QByteArray::fromHex("05")) + tlv("83", QByteArray::fromHex("03"))
+                              + tlv("30", tlv("83", QByteArray::fromHex("00")) + tlv("8C", QByteArray::fromHex("14")));
+        const QByteArray ok = tlv("BF51", tlv("A0", tlv("30", data) + tlv("5F37", QByteArray(64, 'S'))));
+        const QByteArray err = tlv("BF51", tlv("A1", tlv("30", tlv("80", "eim.example.com") + tlv("81", QByteArray::fromHex("06"))
+                                                           + tlv("02", QByteArray::fromHex("04")))
+                                                   + tlv("5F37", QByteArray(64, 'S'))));
+        const QByteArray unsignedErr = tlv("BF51", tlv("A2", tlv("80", "eim.example.com") + tlv("8F", QByteArray::fromHex("0F"))));
+        QString error;
+        const QVariantList list = Euicc::decodeEuiccPackageResults(tlv("BF2B", tlv("A2", ok + err + unsignedErr)), &error);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(list.size(), 3);
+        QVariantMap r = list.at(0).toMap();
+        QCOMPARE(r.value("kind").toString(), QStringLiteral("result"));
+        QCOMPARE(r.value("seqNumber").toInt(), 3);
+        QCOMPARE(r.value("counterValue").toInt(), 5);
+        QCOMPARE(r.value("results").toStringList(), QStringList({ "enable: ok", "rollback: rollback not available" }));
+        r = list.at(1).toMap();
+        QCOMPARE(r.value("kind").toString(), QStringLiteral("error"));
+        QCOMPARE(r.value("errorText").toString(), QStringLiteral("replay error"));
+        r = list.at(2).toMap();
+        QCOMPARE(r.value("kind").toString(), QStringLiteral("unsignedError"));
+        QCOMPARE(r.value("errorText").toString(), QStringLiteral("size overflow"));
+        QVERIFY(Euicc::decodeEuiccPackageResults(QByteArray::fromHex("BF2B02A200")).isEmpty());
+    }
+
+    void iotInfo()
+    {
+        const QByteArray info = tlv("81", QByteArray::fromHex("020300")) + tlv("82", QByteArray::fromHex("020300"))
+                              + tlv("90", QByteArray::fromHex("01"))
+                              + tlv("B4", tlv("A0", tlv("04", QByteArray::fromHex("010200"))) + tlv("81", {}));
+        const QVariantMap m = Euicc::decodeEuiccInfo2(tlv("BF22", info));
+        QCOMPARE(m.value("ipaMode").toString(), QStringLiteral("IPAe"));
+        QCOMPARE(m.value("iotVersions").toStringList(), QStringList({ "1.2.0" }));
+        QVERIFY(m.value("ecallSupported").toBool());
+        QVERIFY(!m.value("fallbackSupported").toBool());
+        // The IoT eUICC reports neither.
+        QVERIFY(!Euicc::decodeEuiccInfo2(tlv("BF22", tlv("81", QByteArray::fromHex("020301")))).contains("ipaMode"));
+
+        // ProfileInfo: eCall indication and fallback attribute.
+        const QByteArray p = tlv("5A", QByteArray::fromHex("98001032547698103214")) + tlv("9F70", QByteArray::fromHex("00"))
+                           + QByteArray::fromHex("9F7B01FF") + QByteArray::fromHex("9F2601FF");
+        const QVariantMap profile = Euicc::decodeProfiles(tlv("BF2D", tlv("A0", tlv("E3", p)))).value(0).toMap();
+        QCOMPARE(profile.value("iccid").toString(), QStringLiteral("89000123456789012341"));
+        QVERIFY(profile.value("ecall").toBool());
+        QVERIFY(profile.value("fallback").toBool());
+        QVERIFY(!profile.contains("fallbackAllowed"));
+    }
+
+    void downloadTrigger()
+    {
+        // ESipa ProfileDownloadTriggerRequest, as `ipa process` decodes it.
+        QCOMPARE(Euicc::profileDownloadTrigger(QStringLiteral("LPA:1$smdp.invalid$TEST")).toHex().toUpper(),
+                 QByteArray("BF5417A01580133124736D64702E696E76616C69642454455354"));
+        QCOMPARE(Euicc::profileDownloadTrigger({}).toHex().toUpper(), QByteArray("BF5404A0028100"));
+        QCOMPARE(Euicc::profileDownloadTrigger({}, true).toHex().toUpper(), QByteArray("BF5404A002A200"));
+        QCOMPARE(Euicc::profileDownloadTrigger(QStringLiteral("ds.example"), true).toHex().toUpper(),
+                 QByteArray("BF5410A00EA20C800A") + QByteArray("ds.example").toHex().toUpper());
+        // A long code takes a two-byte length.
+        const QString longCode = QStringLiteral("1$smdp.example.com$") + QString(150, u'A');
+        QCOMPARE(Euicc::profileDownloadTrigger(longCode).left(3), QByteArray::fromHex("BF5481"));
+
+        const QJsonObject json = QJsonDocument::fromJson(Euicc::eimPackageJson(Euicc::profileDownloadTrigger({}))).object();
+        QCOMPARE(json.value("header").toObject().value("functionExecutionStatus").toObject().value("status").toString(),
+                 QStringLiteral("Executed-Success"));
+        QCOMPARE(QByteArray::fromBase64(json.value("profileDownloadTriggerRequest").toString().toLatin1()).toHex().toUpper(),
+                 QByteArray("BF5404A0028100"));
+    }
+
+    void packageResult()
+    {
+        // What `ipa process` returned when the SM-DP+ could not be reached (eimPackageResult "v1QFMAOAAX8=").
+        QVariantMap m = Euicc::decodeEimPackageResult(QByteArray::fromBase64("v1QFMAOAAX8="));
+        QCOMPARE(m.value("type").toString(), QStringLiteral("profileDownloadTriggerResult"));
+        QCOMPARE(m.value("ok").toBool(), false);
+        QCOMPARE(m.value("errorReason").toInt(), 127);
+
+        // An installed profile: ProfileInstallationResult with a success result.
+        const QByteArray meta = tlv("BF2F", tlv("80", QByteArray::fromHex("07")) + tlv("81", QByteArray::fromHex("0780"))
+                                                + tlv("0C", "smdp.example.com") + tlv("5A", QByteArray::fromHex("988812010000000000F1")));
+        auto pir = [&meta](const QByteArray &finalResult) {
+            const QByteArray data = tlv("80", QByteArray(16, '\x01')) + meta + tlv("06", QByteArray::fromHex("2B0601"))
+                                  + tlv("A2", finalResult);
+            return tlv("BF37", tlv("BF27", data) + tlv("5F37", QByteArray(64, 'S')));
+        };
+        m = Euicc::decodeEimPackageResult(tlv("BF54", pir(tlv("A0", tlv("4F", QByteArray::fromHex("A0000005591010FFFFFFFF8900001200"))
+                                                                     + tlv("04", {})))));
+        QVERIFY(m.value("ok").toBool());
+        QCOMPARE(m.value("iccid").toString(), QStringLiteral("8988211000000000001"));
+        QCOMPARE(m.value("aid").toString(), QStringLiteral("A0000005591010FFFFFFFF8900001200"));
+        m = Euicc::decodeEimPackageResult(tlv("BF54", pir(tlv("A1", tlv("80", QByteArray::fromHex("05")) + tlv("81", QByteArray::fromHex("09"))))));
+        QVERIFY(!m.value("ok").toBool());
+        QCOMPARE(m.value("errorText").toString(), QStringLiteral("the ICCID is already on the eUICC"));
     }
 };
 

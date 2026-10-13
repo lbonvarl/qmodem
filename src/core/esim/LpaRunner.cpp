@@ -1,5 +1,6 @@
 #include "esim/LpaRunner.h"
 
+#include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -90,6 +91,15 @@ QString LpaRunner::versionOf(const QString &program, QString *banner)
     if (banner) *banner = out;
     static const QRegularExpression re(QStringLiteral("version\\s+(\\d+\\.\\d+(?:\\.\\d+)?)"));
     return re.match(out).captured(1);
+}
+
+bool LpaRunner::takesNoNotifications(const QString &tool, const QString &command)
+{
+    if (QFileInfo(tool).fileName() != QLatin1String("ipa")) return true;
+    static const QStringList commands = { QStringLiteral("listProfiles"), QStringLiteral("getEid"), QStringLiteral("poll"),
+                                          QStringLiteral("emergency"), QStringLiteral("fallback"),
+                                          QStringLiteral("rollback"), QStringLiteral("reset") };
+    return commands.contains(command);
 }
 
 bool LpaRunner::start(const QStringList &args, quint16 port, QString *error)

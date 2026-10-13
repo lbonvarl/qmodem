@@ -5,11 +5,12 @@ import Qmodem
 import Qmodem.Core
 
 // eSIM: the eUICC read through the modem session, and profile operations run
-// by the Kigen SDK's `lpa` through qmodem's APDU bridge.
+// by the Kigen SDK's `lpa` (SGP.22) and `ipa` (SGP.32, IoT eUICC with an eIM)
+// through qmodem's APDU bridge.
 Page {
     id: page
     title: qsTr("eSIM")
-    subtitle: qsTr("eUICC profiles, downloads and notifications (SGP.22)")
+    subtitle: page.sgp32 ? qsTr("IoT eUICC managed by an eIM (SGP.32)") : qsTr("eUICC profiles, downloads and notifications (SGP.22)")
     headerActions: [
         QButton {
             text: qsTr("Read eUICC")
@@ -29,6 +30,14 @@ Page {
     readonly property bool reading: App.modem.busyActions.indexOf("euicc") >= 0
     readonly property bool canRun: App.modem.ready && App.esim.toolAvailable && !App.esim.busy && !reading
     readonly property var job: App.esim.job
+    // SGP.32: the card answers GetEimConfigurationData.
+    readonly property bool sgp32: uicc.sgp32 === true
+    readonly property var eims: uicc.eims || []
+    readonly property var packageResults: uicc.packageResults || []
+    readonly property var connectivity: uicc.connectivity || ({})
+    readonly property bool canIpa: App.modem.ready && App.esim.ipaAvailable && !App.esim.busy && !reading
+    property int selectedEim: 0
+    readonly property var eim: eims.length ? eims[Math.min(selectedEim, eims.length - 1)] : null
 
     property string selectedIccid
     readonly property var selected: {
@@ -38,6 +47,19 @@ Page {
 
     function profileName(p) {
         return p ? (p.nickname || p.name || p.iccid) : ""
+    }
+    function eimServer(e) {
+        return e ? (e.eimFqdn || (e.eimIdType === 2 ? e.eimId : "")) : ""
+    }
+    // SGP.32 attributes of a profile: emergency (eCall), fallback.
+    function profileFlags(p) {
+        const f = []
+        if (p.ecall) f.push(qsTr("emergency"))
+        if (p.fallback) f.push(qsTr("fallback"))
+        return f.join(", ")
+    }
+    function saved(paths) {
+        Ui.toast(paths.length ? qsTr("Saved %1").arg(paths.join(", ")) : qsTr("Nothing saved"), paths.length ? "ok" : "error")
     }
     // "1$fqdn$matchingId[$oid[$ccRequired]]", optionally after "LPA:".
     function parseCode(text) {
@@ -104,7 +126,18 @@ Page {
                 onClicked: { App.copyToClipboard(page.uicc.eid); Ui.toast(qsTr("EID copied"), "ok") }
             }
         }
+        Field {
+            label: qsTr("Kind")
+            value: page.uicc.euicc ? (page.sgp32 ? qsTr("IoT eUICC (SGP.32), managed by an eIM") : qsTr("consumer eUICC (SGP.22)")) : undefined
+            hint: qsTr("An IoT eUICC answers GetEimConfigurationData: its profile changes come from its eIM (eSIM IoT remote Manager).")
+        }
         Field { label: qsTr("SGP.22 version"); value: page.info2.svn || page.info1.svn }
+        Field {
+            visible: !!page.info2.ipaMode || (page.info2.iotVersions || []).length > 0
+            label: qsTr("IoT")
+            value: [page.info2.ipaMode ? qsTr("IPA in the %1").arg(page.info2.ipaMode === "IPAe" ? qsTr("eUICC (IPAe)") : qsTr("device (IPAd)")) : "",
+                    (page.info2.iotVersions || []).length ? qsTr("SGP.32 %1").arg(page.info2.iotVersions.join(", ")) : ""].filter(s => s).join(" · ")
+        }
         Field { label: qsTr("Profile version"); value: page.info2.profileVersion }
         Field { label: qsTr("eUICC firmware"); value: page.info2.firmwareVersion }
         Field { label: qsTr("Free memory"); value: page.info2.freeNvmBytes !== undefined ? Fmt.bytes(page.info2.freeNvmBytes) : undefined }
@@ -139,16 +172,22 @@ Page {
             valueColor: App.esim.toolAvailable ? Theme.green : Theme.yellow
             hint: App.esim.toolPath
         }
+        Field {
+            label: qsTr("ipa")
+            value: App.esim.ipaAvailable ? qsTr("Kigen SDK %1").arg(App.esim.ipaVersion || "?") : qsTr("not installed")
+            valueColor: App.esim.ipaAvailable ? Theme.green : (page.sgp32 ? Theme.yellow : Theme.foreground)
+            hint: App.esim.ipaPath
+        }
         Label {
             visible: !App.esim.toolAvailable
-            text: qsTr("Profile changes run the Kigen SDK's lpa (package kigen-sdk). Reading the eUICC works without it.")
+            text: qsTr("Profile changes run the Kigen SDK's lpa and ipa (package kigen-sdk). Reading the eUICC works without them.")
             dim: true
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
         Label {
-            visible: App.esim.toolAvailable
-            text: qsTr("lpa reaches the eUICC through qmodem: its APDUs share the AT queue, on logical channels only. In read-only mode only reads pass.")
+            visible: App.esim.toolAvailable || App.esim.ipaAvailable
+            text: qsTr("lpa (SGP.22) and ipa (SGP.32) reach the eUICC through qmodem: their APDUs share the AT queue, on logical channels only. In read-only mode only reads pass.")
             dim: true
             font.pixelSize: Theme.bodySmall
             wrapMode: Text.WordWrap
@@ -201,7 +240,7 @@ Page {
             rows: App.esim.activity
             columns: [
                 { title: qsTr("TIME"), width: 0.16, format: r => r.time },
-                { title: qsTr("OPERATION"), width: 0.38, format: r => r.title },
+                { title: qsTr("OPERATION"), width: 0.38, format: r => r.title + (r.tool === "ipa" ? " (ipa)" : "") },
                 { title: qsTr("RESULT"), width: 0.34, format: r => r.summary, color: r => r.ok ? Theme.green : Theme.red },
                 { title: qsTr("S"), width: 0.12, align: "right", format: r => (r.durationMs / 1000).toFixed(1) }
             ]
@@ -225,12 +264,12 @@ Page {
             onRowClicked: (row) => page.selectedIccid = row.iccid === page.selectedIccid ? "" : row.iccid
             columns: [
                 { title: "", width: 0.04, format: r => r.iccid === page.selectedIccid ? "▸" : "", color: r => Theme.accent },
-                { title: qsTr("STATE"), width: 0.11, format: r => r.stateText, color: r => r.enabled ? Theme.green : Theme.darkForeground },
-                { title: qsTr("ICCID"), width: 0.25, format: r => App.redact("iccid", r.iccid) },
-                { title: qsTr("NAME"), width: 0.24, format: r => Fmt.dash(r.name) },
-                { title: qsTr("NICKNAME"), width: 0.14, format: r => Fmt.dash(r.nickname) },
-                { title: qsTr("PROVIDER"), width: 0.12, format: r => Fmt.dash(r.provider) },
-                { title: qsTr("CLASS"), width: 0.1, format: r => Fmt.dash(r.classText) }
+                { title: qsTr("STATE"), width: 0.1, format: r => r.stateText, color: r => r.enabled ? Theme.green : Theme.darkForeground },
+                { title: qsTr("ICCID"), width: 0.22, format: r => App.redact("iccid", r.iccid) },
+                { title: qsTr("NAME"), width: 0.22, format: r => Fmt.dash(r.name) },
+                { title: qsTr("NICKNAME"), width: 0.11, format: r => Fmt.dash(r.nickname) },
+                { title: qsTr("PROVIDER"), width: 0.11, format: r => Fmt.dash(r.provider) },
+                { title: qsTr("CLASS"), width: 0.2, format: r => Fmt.dash(r.classText) + (page.profileFlags(r) ? " · " + page.profileFlags(r) : "") }
             ]
         }
         Label {
@@ -238,6 +277,14 @@ Page {
             text: qsTr("Select a profile to enable, disable, rename or delete it.")
             dim: true
             font.pixelSize: Theme.caption
+        }
+        Label {
+            visible: page.sgp32
+            text: qsTr("On an IoT eUICC the eIM changes profiles (Poll the eIM). Enable, disable, rename and delete here are SGP.22 operations run by lpa: the card may refuse them.")
+            dim: true
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
         ColumnLayout {
             visible: !!page.selected
@@ -314,6 +361,327 @@ Page {
         }
     }
 
+    // ---- eIM (SGP.32)
+
+    Card {
+        id: eimCard
+        visible: page.sgp32
+        title: qsTr("eIM")
+        glyph: Icons.server
+        subtitle: page.eims.length ? qsTr("%n configured", "", page.eims.length) : qsTr("none configured")
+        Layout.fillWidth: true
+        Layout.columnSpan: Math.min(2, page.columns)
+        Layout.alignment: Qt.AlignTop
+        actions: [
+            QButton {
+                text: qsTr("Read with ipa")
+                compact: true
+                enabled: page.canIpa
+                tooltip: qsTr("ipa info: the eUICC information, eIM configuration, connectivity parameters and certificates as the Kigen SDK decodes them (Recent, and qmodemctl esim)")
+                onClicked: App.esim.readIotInfo()
+            }
+        ]
+
+        Label {
+            text: qsTr("The eIM (eSIM IoT remote Manager) manages this eUICC. Polling asks it for pending eUICC packages, signed by the eIM, and runs them: profile download, enable, disable, delete, eIM changes. The results and notifications go back to the eIM.")
+            dim: true
+            font.pixelSize: Theme.bodySmall
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        DataTable {
+            Layout.fillWidth: true
+            rows: page.eims
+            emptyText: qsTr("No eIM is configured: add the first one below.")
+            onRowClicked: (row) => page.selectedEim = Math.max(0, page.eims.findIndex(e => e.eimId === row.eimId))
+            columns: [
+                { title: "", width: 0.04, format: r => page.eim && r.eimId === page.eim.eimId ? "▸" : "", color: r => Theme.accent },
+                { title: qsTr("EIM ID"), width: 0.34, format: r => r.eimId },
+                { title: qsTr("TYPE"), width: 0.1, format: r => Fmt.dash(r.eimIdTypeText) },
+                { title: qsTr("PROTOCOLS"), width: 0.24, format: r => (r.protocols || []).join(", ") || "–" },
+                { title: qsTr("DOWNLOAD"), width: 0.12, format: r => r.indirectProfileDownload ? qsTr("indirect") : qsTr("direct") },
+                { title: qsTr("KEY"), width: 0.16, format: r => r.keyFingerprint ? (r.keyType === "certificate" ? qsTr("cert ") : "") + r.keyFingerprint.slice(0, 8) : "–" }
+            ]
+        }
+        Field {
+            visible: !!page.eim
+            label: qsTr("Server")
+            value: page.eimServer(page.eim) || qsTr("not in the configuration (give it below)")
+        }
+        Field {
+            visible: !!page.eim && page.eim.counterValue !== undefined
+            label: qsTr("Counter")
+            value: page.eim ? page.eim.counterValue : undefined
+            hint: qsTr("Replay protection: the eUICC accepts only packages with a higher counter.")
+        }
+        Field {
+            visible: !!page.eim
+            label: qsTr("Certificate issuer")
+            value: page.eim && page.eim.euiccCiPKId ? (App.esim.ciName(page.eim.euiccCiPKId) || page.eim.euiccCiPKId.slice(0, 8) + "…") : undefined
+            hint: qsTr("The eUICC certificate the eUICC signs package results with.")
+        }
+        Field {
+            label: qsTr("Connectivity")
+            value: page.connectivity.available === undefined ? undefined
+                   : page.connectivity.available ? (page.connectivity.httpParams ? qsTr("HTTP parameters %1").arg(page.connectivity.httpParams) : qsTr("available"))
+                   : qsTr("no parameters on the card")
+            hint: qsTr("Connectivity parameters the eUICC holds for the IPA (GetConnectivityParameters).")
+        }
+        Field {
+            label: qsTr("Pending results")
+            value: page.uicc.packageResults === undefined ? undefined
+                   : page.packageResults.length ? qsTr("%n eUICC package result(s) for the eIM", "", page.packageResults.length) : qsTr("none")
+            valueColor: page.packageResults.length ? Theme.yellow : Theme.foreground
+            hint: qsTr("Results the eUICC keeps until the eIM acknowledges them; the next poll delivers them.")
+        }
+        DataTable {
+            visible: page.packageResults.length > 0
+            Layout.fillWidth: true
+            maxRows: 10
+            rows: page.packageResults
+            columns: [
+                { title: qsTr("SEQ"), width: 0.1, format: r => r.seqNumber !== undefined ? r.seqNumber : "–" },
+                { title: qsTr("EIM"), width: 0.36, format: r => r.eimId },
+                { title: qsTr("RESULT"), width: 0.54, format: r => r.kind === "result" ? (r.results || []).join(", ") : r.errorText,
+                  color: r => r.kind === "result" ? Theme.foreground : Theme.red }
+            ]
+        }
+        Label {
+            visible: (page.uicc.packageResultsError || "").length > 0
+            text: page.uicc.packageResultsError || ""
+            color: Theme.red
+            font.pixelSize: Theme.caption
+        }
+
+        // Poll
+        RowLayout {
+            visible: page.eims.length > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 6
+            QField {
+                id: rplmn
+                Layout.preferredWidth: 150
+                maximumLength: 6
+                placeholderText: qsTr("rPLMN (optional)")
+                C.ToolTip.visible: hovered
+                C.ToolTip.delay: 400
+                C.ToolTip.text: qsTr("The last registered network (MCC and MNC, 5 or 6 digits) reported to the eIM, e.g. 23415.")
+            }
+            QField {
+                id: eimFqdn
+                visible: !!page.eim && !page.eimServer(page.eim)
+                Layout.fillWidth: true
+                placeholderText: qsTr("eIM address (the configuration has none)")
+            }
+            QCheck {
+                id: directDownload
+                text: qsTr("Direct download (ES9+)")
+                onToggled: (on) => checked = on
+            }
+            Item { Layout.fillWidth: true; visible: !eimFqdn.visible }
+            QButton {
+                text: qsTr("Poll the eIM")
+                glyph: Icons.refresh
+                primary: true
+                enabled: page.canIpa && !!page.eim && (/^([0-9]{5,6})?$/).test(rplmn.text) && (!eimFqdn.visible || /^[A-Za-z0-9.-]{1,253}$/.test(eimFqdn.text))
+                onClicked: {
+                    const e = page.eim
+                    const options = { directDownload: directDownload.checked }
+                    if (rplmn.text.length) options.rplmn = rplmn.text
+                    if (eimFqdn.visible) options.fqdn = eimFqdn.text
+                    Ui.guarded(qsTr("Poll the eIM"),
+                               qsTr("Ask %1 for pending eUICC packages and run them? They can download, enable, disable or delete profiles and change the eIM configuration without asking again; a profile switch resets the card and the modem registers again.")
+                                   .arg(page.eimServer(e) || options.fqdn || e.eimId),
+                               "!", () => App.esim.pollEim(page.eims.length > 1 ? e.eimId : "", options))
+                }
+            }
+        }
+        Flow {
+            visible: page.eims.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+            QButton {
+                text: qsTr("Save eIM keys")
+                glyph: Icons.save
+                compact: true
+                enabled: !!page.eim && !!page.eim.key
+                tooltip: qsTr("The eIM's signing key and TLS key as PEM, in %1").arg(App.esim.exportDir)
+                onClicked: page.saved(App.esim.saveEimKeys(Math.min(page.selectedEim, page.eims.length - 1)))
+            }
+        }
+
+        // Add the first eIM
+        ColumnLayout {
+            visible: page.eims.length === 0
+            Layout.fillWidth: true
+            spacing: 6
+            Label { text: qsTr("Add the first eIM"); strong: true; Layout.topMargin: 4 }
+            Label {
+                text: qsTr("Only an eUICC without an eIM accepts this; later eIMs are added by the eIM itself. The keys are DER in hex or PEM: the eIM's public key or certificate, and optionally its TLS key.")
+                dim: true
+                font.pixelSize: Theme.caption
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                QField { id: newEimId; Layout.fillWidth: true; placeholderText: qsTr("eIM ID, e.g. eim.example.com"); maximumLength: 128 }
+                QCombo {
+                    id: newEimType
+                    selectedValue: 2
+                    items: [{ value: 1, label: qsTr("OID") }, { value: 2, label: qsTr("FQDN") }, { value: 3, label: qsTr("proprietary") }]
+                    onPicked: (value) => selectedValue = value
+                    implicitWidth: 130
+                }
+                QField { id: newEimCounter; Layout.preferredWidth: 90; text: "1"; placeholderText: qsTr("counter") }
+            }
+            QField { id: newEimFqdn; Layout.fillWidth: true; placeholderText: qsTr("eIM address (FQDN), if not the ID") }
+            QField { id: newEimKey; Layout.fillWidth: true; placeholderText: qsTr("eIM public key or certificate (hex or PEM)") }
+            QField { id: newEimTls; Layout.fillWidth: true; placeholderText: qsTr("eIM TLS public key or certificate (optional)") }
+            RowLayout {
+                Layout.fillWidth: true
+                QCheck { id: newEimIndirect; text: qsTr("Indirect profile download (through the eIM)"); onToggled: (on) => checked = on }
+                Item { Layout.fillWidth: true }
+                QButton {
+                    text: qsTr("Add eIM")
+                    glyph: Icons.plus
+                    enabled: page.canIpa && newEimId.text.trim().length > 0 && newEimKey.text.trim().length > 0 && /^[0-9]+$/.test(newEimCounter.text)
+                    onClicked: {
+                        const config = { eimId: newEimId.text.trim(), eimIdType: newEimType.selectedValue, counterValue: parseInt(newEimCounter.text),
+                                         eimFqdn: newEimFqdn.text.trim(), key: newEimKey.text, tlsKey: newEimTls.text,
+                                         indirectProfileDownload: newEimIndirect.checked }
+                        Ui.guarded(qsTr("Add eIM"),
+                                   qsTr("Make %1 the eIM of this eUICC? From then on it can change the eUICC's profiles and configuration.").arg(config.eimId),
+                                   "!", () => { if (!App.esim.addInitialEim(config)) Ui.toast(qsTr("The eIM configuration is not valid: check the key and the address."), "error") })
+                    }
+                }
+            }
+        }
+
+        // An eIM package from a file
+        Label { text: qsTr("eIM package"); strong: true; Layout.topMargin: 6 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            QField {
+                id: packageInput
+                Layout.fillWidth: true
+                placeholderText: qsTr("JSON of ESipa.GetEimPackage, or the path of a .json file")
+            }
+            QButton {
+                text: qsTr("Process")
+                enabled: page.canIpa && page.eims.length > 0 && packageInput.text.trim().length > 0
+                tooltip: qsTr("ipa process: runs the package as if the eIM had sent it, without contacting the eIM")
+                onClicked: Ui.guarded(qsTr("Process an eIM package"),
+                                      qsTr("Run this eIM package on the eUICC? A signed eUICC package can enable, disable or delete profiles; a download trigger installs a profile."),
+                                      "!", () => { if (!App.esim.processPackage(packageInput.text)) Ui.toast(qsTr("Not a JSON package or a readable file"), "error") })
+            }
+        }
+        Label {
+            visible: App.esim.lastResult.action === "process" && !!App.esim.lastResult.decoded
+            text: visible ? JSON.stringify((App.esim.lastResult.decoded || {}).output || {}) : ""
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WrapAnywhere
+            Layout.fillWidth: true
+        }
+
+        // Exports
+        Label { text: qsTr("Exports"); strong: true; Layout.topMargin: 6 }
+        Label {
+            text: qsTr("The eUICC Information Set (EIS) registers this eUICC with an eIM. Files go to %1.").arg(App.esim.exportDir)
+            dim: true
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            QField { id: eisOwner; Layout.fillWidth: true; placeholderText: qsTr("owner ID (eIM account)"); maximumLength: 128 }
+            QCheck { id: eisAutoEnable; text: qsTr("auto-enable"); onToggled: (on) => checked = on }
+            QCheck { id: eisAutoDelete; text: qsTr("auto-delete"); onToggled: (on) => checked = on }
+            QButton {
+                text: qsTr("Export EIS")
+                glyph: Icons.save
+                enabled: page.canIpa && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(eisOwner.text)
+                onClicked: App.esim.exportEis(eisOwner.text, eisAutoEnable.checked, eisAutoDelete.checked)
+            }
+        }
+        QButton {
+            text: qsTr("Export certificates")
+            glyph: Icons.save
+            enabled: page.canIpa && !!page.uicc.eid
+            tooltip: qsTr("The eUICC and EUM certificates as PEM")
+            onClicked: App.esim.exportCertificates()
+        }
+    }
+
+    // ---- Fallback and emergency (SGP.32)
+
+    Card {
+        id: iotSwitchCard
+        visible: page.sgp32
+        title: qsTr("Fallback and emergency")
+        glyph: Icons.warning
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        readonly property var emergency: page.profiles.find(p => p.ecall)
+        readonly property var fallbackProfile: page.profiles.find(p => p.fallback)
+
+        Label {
+            text: qsTr("Local profile switches an IoT eUICC allows without its eIM. Each one switches the enabled profile: the modem resets the card and registers again.")
+            dim: true
+            font.pixelSize: Theme.bodySmall
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        Field { label: qsTr("Emergency profile"); value: iotSwitchCard.emergency ? page.profileName(iotSwitchCard.emergency) : qsTr("none") }
+        Field { label: qsTr("Fallback profile"); value: iotSwitchCard.fallbackProfile ? page.profileName(iotSwitchCard.fallbackProfile) : qsTr("none") }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            QButton {
+                text: qsTr("Enable emergency")
+                enabled: page.canIpa
+                onClicked: Ui.guarded(qsTr("Emergency profile"),
+                                      qsTr("Enable the emergency (eCall) profile? The profile enabled now is disabled until the emergency profile is disabled again.")
+                                          + page.connectivityWarning(page.profiles.find(q => q.enabled)),
+                                      "!", () => App.esim.emergencyProfile(true))
+            }
+            QButton {
+                text: qsTr("Disable emergency")
+                enabled: page.canIpa
+                onClicked: Ui.guarded(qsTr("Emergency profile"), qsTr("Disable the emergency profile and enable the profile it replaced?"),
+                                      "!", () => App.esim.emergencyProfile(false))
+            }
+            QButton {
+                text: qsTr("Switch to fallback")
+                enabled: page.canIpa
+                onClicked: Ui.guarded(qsTr("Fallback"),
+                                      qsTr("Enable the fallback profile, for when the enabled profile has no service?")
+                                          + page.connectivityWarning(page.profiles.find(q => q.enabled)),
+                                      "!", () => App.esim.fallback(true))
+            }
+            QButton {
+                text: qsTr("Return from fallback")
+                enabled: page.canIpa
+                onClicked: Ui.guarded(qsTr("Fallback"), qsTr("Enable again the profile that was enabled before the fallback?"),
+                                      "!", () => App.esim.fallback(false))
+            }
+            QButton {
+                text: qsTr("Roll back")
+                enabled: page.canIpa
+                tooltip: qsTr("Back to the profile enabled before the last eIM package, if the eIM allowed it")
+                onClicked: Ui.guarded(qsTr("Rollback"),
+                                      qsTr("Enable again the profile that was enabled before the last eIM package? The eIM must have allowed a rollback.")
+                                          + page.connectivityWarning(page.profiles.find(q => q.enabled)),
+                                      "!", () => App.esim.rollback())
+            }
+        }
+    }
+
     // ---- Download
 
     Card {
@@ -323,6 +691,30 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         readonly property var code: page.parseCode(activation.text)
+        // SGP.32: ipa downloads directly (ES9+) when asked locally; it needs an eIM on the card.
+        readonly property bool ipaRoute: page.sgp32 && App.esim.ipaAvailable && page.eims.length > 0 && route.selectedValue !== "lpa"
+        readonly property bool runnable: ipaRoute ? page.canIpa : page.canRun
+
+        RowLayout {
+            visible: page.sgp32
+            Layout.fillWidth: true
+            spacing: 8
+            Label { text: qsTr("Through"); dim: true }
+            QCombo {
+                id: route
+                selectedValue: "ipa"
+                items: [{ value: "ipa", label: qsTr("ipa (SGP.32 IPA)") }, { value: "lpa", label: qsTr("lpa (SGP.22 LPA)") }]
+                onPicked: (value) => selectedValue = value
+            }
+        }
+        Label {
+            visible: page.sgp32 && route.selectedValue !== "lpa" && !(App.esim.ipaAvailable && page.eims.length > 0)
+            text: App.esim.ipaAvailable ? qsTr("ipa needs an eIM on the card: the download goes through lpa.") : qsTr("ipa is not installed: the download goes through lpa.")
+            color: Theme.yellow
+            font.pixelSize: Theme.caption
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
 
         QField {
             id: activation
@@ -344,6 +736,7 @@ Page {
         }
         QField {
             id: confirmationCode
+            visible: !addCard.ipaRoute
             Layout.fillWidth: true
             echoMode: TextInput.Password
             placeholderText: addCard.code && addCard.code.ccRequired ? qsTr("Confirmation code (required)") : qsTr("Confirmation code, if the operator gave one")
@@ -355,30 +748,37 @@ Page {
                 text: qsTr("Download")
                 glyph: Icons.download
                 primary: true
-                enabled: page.canRun && !!addCard.code
+                enabled: addCard.runnable && !!addCard.code
                 onClicked: {
                     const code = addCard.code
-                    Ui.guarded(qsTr("Download profile"),
-                               qsTr("Download a profile from %1 and install it on the eUICC? You confirm the profile before it is installed.").arg(code.smdp),
-                               "W", () => App.esim.download(activation.text, confirmationCode.text, false))
+                    if (addCard.ipaRoute)
+                        Ui.guarded(qsTr("Download profile"),
+                                   qsTr("Download a profile from %1 and install it on the eUICC? ipa installs it without showing it first, and cannot send a confirmation code.").arg(code.smdp),
+                                   "W", () => App.esim.downloadIot(activation.text, false))
+                    else
+                        Ui.guarded(qsTr("Download profile"),
+                                   qsTr("Download a profile from %1 and install it on the eUICC? You confirm the profile before it is installed.").arg(code.smdp),
+                                   "W", () => App.esim.download(activation.text, confirmationCode.text, false))
                 }
             }
             QButton {
                 text: qsTr("From default SM-DP+")
-                enabled: page.canRun && !!page.addresses.defaultDp
+                enabled: addCard.runnable && !!page.addresses.defaultDp
                 tooltip: page.addresses.defaultDp || qsTr("No default SM-DP+ is configured")
                 onClicked: Ui.guarded(qsTr("Download profile"),
                                       qsTr("Ask the default SM-DP+ (%1) for a profile reserved for this EID?").arg(page.addresses.defaultDp),
-                                      "W", () => App.esim.download("", confirmationCode.text, true))
+                                      "W", () => addCard.ipaRoute ? App.esim.downloadIot("", false) : App.esim.download("", confirmationCode.text, true))
             }
             QButton {
                 text: qsTr("Discover (SM-DS)")
                 glyph: Icons.search
-                enabled: page.canRun
+                enabled: addCard.runnable
                 onClicked: Ui.guarded(qsTr("Discover profiles"),
-                                      qsTr("Ask the SM-DS (%1) for pending events? lpa downloads and installs every profile it finds without asking again.")
+                                      (addCard.ipaRoute
+                                       ? qsTr("Ask the SM-DS (%1) for a pending event? ipa downloads and installs the profile it finds without asking again.")
+                                       : qsTr("Ask the SM-DS (%1) for pending events? lpa downloads and installs every profile it finds without asking again."))
                                           .arg(page.addresses.rootDs || "lpa.ds.gsma.com"),
-                                      "!", () => App.esim.discover())
+                                      "!", () => addCard.ipaRoute ? App.esim.downloadIot("", true) : App.esim.discover())
             }
         }
         Label {
@@ -402,14 +802,22 @@ Page {
             QButton {
                 text: qsTr("Send")
                 glyph: Icons.send
-                enabled: page.canRun && page.notifications.length > 0
-                onClicked: Ui.guarded(qsTr("Send notifications"),
-                                      qsTr("Deliver the %n pending notification(s) to their servers? Each one is removed from the eUICC once delivered.", "", page.notifications.length),
-                                      "W", () => App.esim.sendNotifications())
+                enabled: (page.sgp32 && page.eims.length ? page.canIpa : page.canRun) && page.notifications.length > 0
+                onClicked: {
+                    if (page.sgp32 && page.eims.length)
+                        Ui.guarded(qsTr("Send notifications"),
+                                   qsTr("An IoT eUICC reports through its eIM: poll %1? The eIM also gets the chance to send eUICC packages, which run at once.").arg(page.eimServer(page.eim) || page.eim.eimId),
+                                   "!", () => App.esim.pollEim(page.eim.eimId, {}))
+                    else
+                        Ui.guarded(qsTr("Send notifications"),
+                                   qsTr("Deliver the %n pending notification(s) to their servers? Each one is removed from the eUICC once delivered.", "", page.notifications.length),
+                                   "W", () => App.esim.sendNotifications())
+                }
             }
         ]
         Label {
-            text: qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the operator's server.")
+            text: page.sgp32 ? qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the server; an IoT eUICC sends them through its eIM when it is polled.")
+                             : qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the operator's server.")
             dim: true
             font.pixelSize: Theme.bodySmall
             wrapMode: Text.WordWrap
@@ -458,37 +866,72 @@ Page {
             }
         }
         QButton {
+            visible: !page.sgp32
             text: qsTr("Request LPAe activation")
             enabled: page.canRun
             onClicked: Ui.guarded(qsTr("LPAe activation"), qsTr("Ask the eUICC to activate its own LPA (LPAe)? Only eUICCs with an LPAe support this."),
                                   "W", () => App.esim.activateLpae())
         }
+        QButton {
+            visible: page.sgp32
+            text: qsTr("Request IPAe activation")
+            enabled: page.canIpa
+            onClicked: Ui.guarded(qsTr("IPAe activation"),
+                                  qsTr("Ask the eUICC to activate its own IPA (IPAe)? It then polls the eIM by itself, through the modem: polling from qmodem as well can conflict with it. Only eUICCs with an IPAe support this."),
+                                  "!", () => App.esim.activateIpae())
+        }
 
         Label { text: qsTr("Memory reset"); strong: true; color: Theme.red; Layout.topMargin: 6 }
         Label {
-            text: qsTr("Deletes profiles regardless of their state and policy rules. It cannot be undone.")
+            text: page.sgp32 ? qsTr("Deletes profiles regardless of their state and policy rules, and can remove the eIM configuration. It cannot be undone.")
+                             : qsTr("Deletes profiles regardless of their state and policy rules. It cannot be undone.")
             dim: true
             font.pixelSize: Theme.bodySmall
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        QCheck { id: resetOperational; text: qsTr("Operational profiles") }
-        QCheck { id: resetTest; text: qsTr("Test profiles") }
-        QCheck { id: resetDefaultDp; text: qsTr("Default SM-DP+ address") }
+        // SGP.22 (lpa reset)
+        QCheck { id: resetOperational; visible: !page.sgp32; onToggled: (on) => checked = on; text: qsTr("Operational profiles") }
+        QCheck { id: resetTest; visible: !page.sgp32; onToggled: (on) => checked = on; text: qsTr("Test profiles") }
+        QCheck { id: resetDefaultDp; visible: !page.sgp32; onToggled: (on) => checked = on; text: qsTr("Default SM-DP+ address") }
+        // SGP.32 (ipa reset)
+        Repeater {
+            id: iotReset
+            model: [{ key: "operational", text: qsTr("Operational profiles") },
+                    { key: "fieldTest", text: qsTr("Field-loaded test profiles") },
+                    { key: "preloadedTest", text: qsTr("Pre-loaded test profiles") },
+                    { key: "provisioning", text: qsTr("Provisioning profiles") },
+                    { key: "defaultDp", text: qsTr("Default SM-DP+ address") },
+                    { key: "eim", text: qsTr("eIM configuration (the eUICC can no longer be managed)") },
+                    { key: "immediateEnable", text: qsTr("Immediate enable configuration") }]
+            property var chosen: []
+            delegate: QCheck {
+                required property var modelData
+                visible: page.sgp32
+                text: modelData.text
+                checked: iotReset.chosen.indexOf(modelData.key) >= 0
+                onToggled: (on) => iotReset.chosen = on ? iotReset.chosen.concat([modelData.key]) : iotReset.chosen.filter(k => k !== modelData.key)
+            }
+        }
         QButton {
             text: qsTr("Reset eUICC memory")
             glyph: Icons.trash
             danger: true
-            enabled: page.canRun && (resetOperational.checked || resetTest.checked || resetDefaultDp.checked)
+            enabled: page.sgp32 ? page.canIpa && iotReset.chosen.length > 0
+                                : page.canRun && (resetOperational.checked || resetTest.checked || resetDefaultDp.checked)
             onClicked: {
                 const options = []
-                if (resetOperational.checked) options.push("operational")
-                if (resetTest.checked) options.push("test")
-                if (resetDefaultDp.checked) options.push("defaultDp")
+                if (page.sgp32) {
+                    for (const k of iotReset.chosen) options.push(k)
+                } else {
+                    if (resetOperational.checked) options.push("operational")
+                    if (resetTest.checked) options.push("test")
+                    if (resetDefaultDp.checked) options.push("defaultDp")
+                }
                 Ui.guarded(qsTr("eUICC memory reset"),
                            qsTr("Erase %1 on the eUICC with EID %2? This cannot be undone.")
                                .arg(options.join(", ")).arg(App.redact("eid", page.uicc.eid)),
-                           "!", () => App.esim.memoryReset(options))
+                           "!", () => page.sgp32 ? App.esim.memoryResetIot(options) : App.esim.memoryReset(options))
             }
         }
     }

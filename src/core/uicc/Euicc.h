@@ -43,6 +43,10 @@ QString profilesInfoApdu();       // BF2D 00
 QString configuredAddressesApdu(); // BF3C 00
 QString listNotificationApdu();   // BF28 00
 QString getResponseApdu(int le);  // 00 C0 00 00 Le
+// SGP.32 (IoT eUICC with an eIM)
+QString eimConfigurationApdu();     // BF55 00
+QString connectivityParametersApdu(); // BF5F 00
+QString euiccPackageResultsApdu();  // BF2B 04 A0 02 82 00: RetrieveNotificationsList of eUICC package results
 
 // AT+CSIM path (modems without AT+CCHO/AT+CGLA): logical channels are opened
 // with MANAGE CHANNEL and every APDU carries the channel in its class byte.
@@ -79,6 +83,43 @@ QString ciName(const QString &keyId);
 
 QString profileStateText(int state);
 QString profileClassText(int cls);
+
+// ---- SGP.32: the eIM (eSIM IoT remote Manager) and its eUICC packages
+
+// GetEimConfigurationData: [{eimId, eimFqdn, eimIdType, eimIdTypeText,
+// counterValue, associationToken, keyType ("publicKey"/"certificate"),
+// key (DER hex: SubjectPublicKeyInfo or Certificate), keyFingerprint,
+// tlsType, tlsKey, protocols (["https-retrieve", …]), euiccCiPKId,
+// indirectProfileDownload}]. `ok` is false when the card does not answer one
+// (an SGP.22 eUICC).
+QVariantList decodeEimConfiguration(const QByteArray &es10Response, bool *ok = nullptr);
+// GetConnectivityParameters: available, httpParams (hex) or error, errorText.
+QVariantMap decodeConnectivityParameters(const QByteArray &es10Response);
+// RetrieveNotificationsList of eUICC package results, for the eIM:
+// [{kind ("result", "error", "unsignedError"), eimId, counterValue,
+// seqNumber, results (["enable: ok", …]), errorCode, errorText}].
+QVariantList decodeEuiccPackageResults(const QByteArray &es10Response, QString *error = nullptr);
+// "enable", "rollback", … for an EuiccResultData tag, with its result code.
+QString euiccResultText(quint32 tag, int code);
+QString eimIdTypeText(int type);
+// eimSupportedProtocol bits: https-retrieve, coaps-retrieve, https-inject,
+// coaps-inject, proprietary.
+QStringList eimProtocols(const QByteArray &bitString);
+
+// ESipa ProfileDownloadTriggerRequest (BF54) for `ipa process`: a download
+// from an activation code ("1$fqdn$matchingId…"), from the default SM-DP+
+// (empty code, smds false) or by SM-DS discovery (smds true, optional
+// address in `code`).
+QByteArray profileDownloadTrigger(const QString &code, bool smds = false);
+// The JSON `ipa process` takes: a GetEimPackageResponse holding `der`
+// (an EuiccPackageRequest, IpaEuiccDataRequest or ProfileDownloadTriggerRequest).
+QByteArray eimPackageJson(const QByteArray &der);
+// An EimPackageResult as `ipa process` returns it (DER): type
+// (profileDownloadTriggerResult, euiccPackageResult, ipaEuiccDataResponse,
+// eimPackageError), ok, and for a download iccid, errorText.
+QVariantMap decodeEimPackageResult(const QByteArray &der);
+// ProfileInstallationResult (BF37): ok, iccid, aid, bppCommandId, errorReason, errorText.
+QVariantMap decodeProfileInstallationResult(const Tlv::Node &pir);
 
 // ---- Command APDUs as the eSIM bridge sees them (ISO/IEC 7816-4, short form)
 

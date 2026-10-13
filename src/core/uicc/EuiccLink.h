@@ -26,7 +26,9 @@ public:
 
     // One command APDU, class byte without channel bits, on `channel`. The
     // response is data + status word; 61xx is returned as is (the caller
-    // sends GET RESPONSE). `error` is set when the modem did not deliver one.
+    // sends GET RESPONSE). `error` is set when the modem did not deliver one;
+    // `refused` then says the modem turned the command down at once (ERROR,
+    // +CME ERROR), so the card never saw it, unlike a timeout.
     virtual void transmitApdu(int channel, const QByteArray &apdu,
-                              std::function<void(const QByteArray &response, const QString &error)> done) = 0;
+                              std::function<void(const QByteArray &response, const QString &error, bool refused)> done) = 0;
 };

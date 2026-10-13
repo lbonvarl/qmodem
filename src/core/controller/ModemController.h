@@ -164,7 +164,7 @@ public:
                             std::function<void(int, const QByteArray &, const QString &)> done) override;
     void closeLogicalChannel(int channel, std::function<void()> done) override;
     void transmitApdu(int channel, const QByteArray &apdu,
-                      std::function<void(const QByteArray &, const QString &)> done) override;
+                      std::function<void(const QByteArray &, const QString &, bool)> done) override;
 
     // Raw access for the terminal.
     quint64 sendRaw(const QString &command, const QString &tag, int timeoutMs,
@@ -248,6 +248,7 @@ private:
     void euiccTransmit(int channel, const QString &apdu, QByteArray accumulated,
                        std::function<void(bool ok, const QByteArray &data, quint16 sw)> done, int depth = 0);
     void readEuiccDetails(int channel);
+    void readEuiccIot(int channel);
     void finishEuicc(int channel, const QString &error);
 
     Settings *m_settings;

@@ -8,6 +8,7 @@
 #include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 
 #include <memory>
 
@@ -17,6 +18,20 @@ namespace {
 
 // A short APDU is at most 261 bytes; anything far larger is not this protocol.
 constexpr int kMaxPayload = 4096;
+// After a REFRESH the EC25 has the SIM back in about 8 s.
+constexpr int kReopenAttempts = 25;
+constexpr int kReopenIntervalMs = 1000;
+
+// A command the card can take again from the start after a reset: the first
+// block of an ES10 request (STORE DATA, P2 counts blocks from 0), SELECT or
+// GET DATA. Not GET RESPONSE: the answer it fetches went with the reset.
+bool startsCommand(const QByteArray &apdu)
+{
+    const Euicc::Apdu a = Euicc::parseApdu(apdu);
+    if (!a.valid) return false;
+    if (a.ins == 0xE2) return a.p2 == 0;
+    return a.ins == 0xA4 || a.ins == 0xCA || a.ins == 0xCB;
+}
 
 QByteArray swBytes(quint16 sw)
 {
@@ -309,7 +324,7 @@ void ApduBridge::manageChannel(const QByteArray &apdu, quint8 p1, quint8 p2)
 void ApduBridge::select(int virtualChannel, const QByteArray &apdu, const QByteArray &aid)
 {
     const quint64 gen = m_generation;
-    m_link->openLogicalChannel(aid, [this, gen, virtualChannel, apdu](int ch, const QByteArray &response, const QString &error) {
+    m_link->openLogicalChannel(aid, [this, gen, virtualChannel, apdu, aid](int ch, const QByteArray &response, const QString &error) {
         if (gen != m_generation || !m_channels.contains(virtualChannel)) {
             if (ch > 0) m_link->closeLogicalChannel(ch, {}); // the client went away meanwhile
             return;
@@ -320,26 +335,85 @@ void ApduBridge::select(int virtualChannel, const QByteArray &apdu, const QByteA
             return;
         }
         m_channels[virtualChannel].real = ch;
+        m_channels[virtualChannel].aid = aid;
         // AT+CCHO returns no SELECT answer; a bare 9000 is what the SDK's own AT driver reports.
         reply(response.size() >= 2 ? response : swBytes(0x9000), apdu, tr("opened channel %1").arg(ch));
     });
 }
 
-void ApduBridge::forward(int virtualChannel, const QByteArray &apdu)
+void ApduBridge::forward(int virtualChannel, const QByteArray &apdu, bool mayRecover)
 {
     QByteArray command = apdu;
     command[0] = char(Euicc::claWithChannel(quint8(apdu.at(0)), 0));
     const quint64 gen = m_generation;
     m_link->transmitApdu(m_channels.value(virtualChannel).real, command,
-                         [this, gen, apdu](const QByteArray &response, const QString &error) {
+                         [this, gen, apdu, virtualChannel, mayRecover](const QByteArray &response, const QString &error, bool refused) {
         if (gen != m_generation) return;
-        if (!error.isEmpty() || response.size() < 2) {
-            const QString why = error.isEmpty() ? tr("no response") : error;
-            emit linkFailed(why);
+        if (error.isEmpty() && response.size() >= 2) {
+            reply(response, apdu);
+            return;
+        }
+        const QString why = error.isEmpty() ? tr("no response") : error;
+        emit linkFailed(why);
+        // Refused on an open channel: the card was most likely reset and the
+        // channel went with it. The client cannot be told, so open the
+        // application again and resend what the card never saw.
+        if (!refused || !mayRecover || !m_link->linkReady() || m_channels.value(virtualChannel).aid.isEmpty()) {
             replySw(0x6F00, apdu, tr("modem error: %1").arg(why));
             return;
         }
-        reply(response, apdu);
+        const bool resend = startsCommand(apdu);
+        reopen(virtualChannel, [this, gen, apdu, virtualChannel, resend, why](bool reopened) {
+            if (gen != m_generation) return;
+            if (reopened && resend) {
+                forward(virtualChannel, apdu, false);
+                return;
+            }
+            replySw(0x6F00, apdu, reopened ? tr("modem error: %1 (channel opened again)").arg(why)
+                                           : tr("modem error: %1").arg(why));
+        });
+    });
+}
+
+void ApduBridge::reopen(int virtualChannel, std::function<void(bool)> done, int attempt)
+{
+    auto it = m_channels.find(virtualChannel);
+    if (it == m_channels.end() || !m_link->linkReady()) {
+        done(false);
+        return;
+    }
+    const quint64 gen = m_generation;
+    if (attempt == 0 && it->real > 0) {
+        // Gone with the reset, or about to be replaced: closing it also ends its tracking.
+        const int lost = it->real;
+        it->real = 0;
+        it->seriesTag = 0;
+        m_link->closeLogicalChannel(lost, [this, gen, virtualChannel, done] {
+            if (gen != m_generation) return;
+            reopen(virtualChannel, done, 1);
+        });
+        return;
+    }
+    m_link->openLogicalChannel(it->aid, [this, gen, virtualChannel, done, attempt](int ch, const QByteArray &, const QString &) {
+        if (gen != m_generation || !m_channels.contains(virtualChannel)) {
+            if (ch > 0) m_link->closeLogicalChannel(ch, {});
+            return;
+        }
+        if (ch > 0) {
+            m_channels[virtualChannel].real = ch;
+            emit channelReopened(virtualChannel, ch);
+            done(true);
+            return;
+        }
+        if (attempt >= kReopenAttempts) {
+            done(false);
+            return;
+        }
+        // The SIM is restarting: try again shortly.
+        QTimer::singleShot(kReopenIntervalMs, this, [this, gen, virtualChannel, done, attempt] {
+            if (gen != m_generation) return;
+            reopen(virtualChannel, done, attempt + 1);
+        });
     });
 }
 

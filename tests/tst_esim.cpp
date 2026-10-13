@@ -13,6 +13,9 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QStandardPaths>
@@ -32,6 +35,8 @@ QByteArray hex(const char *h)
 }
 
 // A link that answers asynchronously, like the modem queue, and records calls.
+// A card reset (resetCard) ends its channels: APDUs on them are refused, as
+// the EC25 answers ERROR, and opening fails `failOpens` times while it restarts.
 class FakeLink : public EuiccLink
 {
 public:
@@ -39,28 +44,41 @@ public:
     int nextChannel = 7;
     QList<QByteArray> opened;
     QList<int> closed;
+    QSet<int> live;
     QList<QPair<int, QByteArray>> sent;
     QString failWith;
+    bool failRefused = false;
+    int failOpens = 0;
     std::function<QByteArray(const QByteArray &)> respond = [](const QByteArray &) { return hex("9000"); };
 
+    void resetCard() { live.clear(); }
     bool linkReady() const override { return ready; }
     void openLogicalChannel(const QByteArray &aid, std::function<void(int, const QByteArray &, const QString &)> done) override
     {
         opened << aid;
-        const int ch = aid == kIsdr ? nextChannel++ : 0;
+        int ch = 0;
+        if (failOpens > 0) --failOpens;
+        else if (aid == kIsdr) ch = nextChannel++;
+        if (ch) live.insert(ch);
         QTimer::singleShot(0, [done, ch] { done(ch, {}, ch ? QString() : QStringLiteral("not present")); });
     }
     void closeLogicalChannel(int channel, std::function<void()> done) override
     {
         closed << channel;
+        live.remove(channel);
         QTimer::singleShot(0, [done] { if (done) done(); });
     }
-    void transmitApdu(int channel, const QByteArray &apdu, std::function<void(const QByteArray &, const QString &)> done) override
+    void transmitApdu(int channel, const QByteArray &apdu, std::function<void(const QByteArray &, const QString &, bool)> done) override
     {
         sent << qMakePair(channel, apdu);
-        const QByteArray r = failWith.isEmpty() ? respond(apdu) : QByteArray();
-        const QString err = failWith;
-        QTimer::singleShot(0, [done, r, err] { done(r, err); });
+        QString err = failWith;
+        bool refused = failRefused;
+        if (err.isEmpty() && !live.contains(channel)) {
+            err = QStringLiteral("ERROR");
+            refused = true;
+        }
+        const QByteArray r = err.isEmpty() ? respond(apdu) : QByteArray();
+        QTimer::singleShot(0, [done, r, err, refused] { done(r, err, refused); });
     }
 };
 
@@ -386,6 +404,68 @@ private slots:
         QCOMPARE(first.frame('C').size(), 1);
     }
 
+    // A REFRESH resets the card: the modem refuses APDUs on the lost channel.
+    // The bridge opens the ISD-R again and resends what starts a new command.
+    void bridgeResetRecovery()
+    {
+        FakeLink link;
+        ApduBridge bridge(&link);
+        bridge.setReadOnly(false);
+        QVERIFY(bridge.listen());
+        SdkClient c;
+        QVERIFY(c.connectTo(bridge.port()));
+        const int ch = c.openIsdr();
+        QCOMPARE(ch, 1);
+        QSignalSpy reopened(&bridge, &ApduBridge::channelReopened);
+
+        // The card resets; the SIM needs two tries to come back.
+        link.resetCard();
+        link.failOpens = 2;
+        QCOMPARE(c.es10(ch, hex("BF2B04A0028200")), hex("9000"));
+        QCOMPARE(reopened.count(), 1);
+        QCOMPARE(reopened.at(0).at(1).toInt(), 8);
+        QVERIFY(link.closed.contains(7)); // the lost channel leaves the tracking
+        QCOMPARE(link.opened.size(), 4);   // the first SELECT, two failures, the new channel
+        QCOMPARE(link.sent.last().first, 8);
+        QCOMPARE(link.sent.last().second, hex("80E2910007BF2B04A002820000"));
+
+        // A GET RESPONSE fetched an answer that went with the reset: 6F00, but the channel is back.
+        link.resetCard();
+        QCOMPARE(c.apdu(QByteArray(1, char(ch)) + hex("C0000010")), hex("6F00"));
+        QCOMPARE(reopened.count(), 2);
+        QCOMPARE(c.es10(ch, hex("BF2D00")), hex("9000"));
+        QCOMPARE(link.sent.last().first, 9);
+
+        // A timeout may have reached the card: no resend, no reopening.
+        link.failWith = QStringLiteral("Timeout");
+        link.failRefused = false;
+        const qsizetype opens = link.opened.size();
+        QCOMPARE(c.es10(ch, hex("BF2D00")), hex("6F00"));
+        QCOMPARE(link.opened.size(), opens);
+        link.failWith.clear();
+
+        // The client's close reaches the channel it has now.
+        QCOMPARE(c.apdu(hex("007080") + QByteArray(1, char(ch)) + hex("00")), hex("9000"));
+        QTRY_VERIFY(link.live.isEmpty());
+        QCOMPARE(bridge.channelCount(), 0);
+    }
+
+    // SGP.32: the eIM and IPA data are reads; packages and local switches are writes.
+    void bridgeReadOnlySgp32()
+    {
+        FakeLink link;
+        ApduBridge bridge(&link);
+        QVERIFY(bridge.listen());
+        SdkClient c;
+        QVERIFY(c.connectTo(bridge.port()));
+        const int ch = c.openIsdr();
+        QVERIFY(ch > 0);
+        for (const char *read : { "BF5500", "BF5F00", "BF2B04A0028200", "BF5600", "BF5203DF1C00" })
+            QVERIFY2(c.es10(ch, hex(read)) == hex("9000"), read);
+        for (const char *write : { "BF510400000000", "BF5703A00100", "BF5B03800101", "BF5D03800101", "BF58038001FF",
+                                   "BF6403820100", "BF4204800207" })
+            QVERIFY2(c.es10(ch, hex(write)) == hex("6982"), write);
+    }
 
     // ---- NDXML and the runner
 
@@ -459,6 +539,93 @@ private slots:
         const QVariantList cis = Ndxml::list(info1.value("euiccCiPKIdListForVerification").toMap().value("SubjectKeyIdentifier"));
         QCOMPARE(cis, (QVariantList{ QStringLiteral("81370F51"), QStringLiteral("F54172BD") }));
         QCOMPARE(info.value("EUICCInfo2").toMap().value("profileVersion").toString(), QStringLiteral("020301"));
+    }
+
+    // What `ipa` 0.7.0 prints (recorded on the EC25's IoT eUICC, with test values).
+    void ndxmlIpa()
+    {
+        auto records = [](const QByteArray &text) {
+            Ndxml::Reader r;
+            return r.feed(text) + r.finish();
+        };
+        // getEid: the EID is the response message.
+        QList<Ndxml::Record> recs = records(
+            "<request program=\"ipa\" command=\"getEid\" sdkVersion=\"0.7.0\"/>\n"
+            "<response result=\"OK\" message=\"89049032123451234512345678901235\"/>\n"
+            "<log level=\"INFO\">Operation took 0 ms</log>\n<exit code=\"0\" description=\"OK\"/>\n");
+        QCOMPARE(Ndxml::program(recs), QStringLiteral("ipa"));
+        QCOMPARE(Ndxml::decode(QStringLiteral("getEid"), recs).value("eid").toString(), kEid);
+
+        // list: one EimConfigurationData per <data>; a NULL is an empty element.
+        recs = records(
+            "<request program=\"ipa\" command=\"list\" sdkVersion=\"0.7.0\"/>\n"
+            "<data index=\"1\"><EimConfigurationData><eimId>eim.example.com</eimId><eimIdType>2</eimIdType><eimPublicKeyData>"
+            "<eimPublicKey><ANY>3013</ANY><ANY>0342</ANY></eimPublicKey></eimPublicKeyData><trustedPublicKeyDataTls><trustedEimPkTls>"
+            "<ANY>3013</ANY><ANY>0342</ANY></trustedEimPkTls></trustedPublicKeyDataTls><eimSupportedProtocol>11</eimSupportedProtocol>"
+            "<euiccCiPKId>81370F5125D0B1D408D4C3B232E6D25E795BEBFB</euiccCiPKId><indirectProfileDownload></indirectProfileDownload>"
+            "</EimConfigurationData></data>\n<response result=\"OK\"/>\n<exit code=\"0\" description=\"OK\"/>\n");
+        const QVariantList eims = Ndxml::decode(QStringLiteral("list"), recs).value("eims").toList();
+        QCOMPARE(eims.size(), 1);
+        const QVariantMap e = eims.at(0).toMap();
+        QCOMPARE(e.value("eimId").toString(), QStringLiteral("eim.example.com"));
+        QCOMPARE(e.value("eimIdTypeText").toString(), QStringLiteral("FQDN"));
+        QCOMPARE(e.value("protocols").toStringList(), QStringList({ "https-retrieve", "coaps-retrieve" }));
+        QCOMPARE(e.value("keyType").toString(), QStringLiteral("publicKey"));
+        QVERIFY(e.value("indirectProfileDownload").toBool());
+
+        // info: six blocks in one <data>, a missing one left out.
+        recs = records(
+            "<request program=\"ipa\" command=\"info\" sdkVersion=\"0.7.0\"/>\n"
+            "<data><EUICCInfo1><svn>020300</svn></EUICCInfo1><EUICCInfo2><svn>020300</svn></EUICCInfo2>"
+            "<GetEimConfigurationDataResponse><eimConfigurationDataList><EimConfigurationData><eimId>e</eimId></EimConfigurationData>"
+            "</eimConfigurationDataList></GetEimConfigurationDataResponse><EuiccConfiguredAddressesResponse><defaultDpAddress>"
+            "smdp.example.com</defaultDpAddress></EuiccConfiguredAddressesResponse><GetCertsResponse><certs><eumCertificate>"
+            "<ANY>3082</ANY></eumCertificate></certs></GetCertsResponse></data>\n<response result=\"OK\"/>\n");
+        const QVariantMap info = Ndxml::decode(QStringLiteral("info"), recs).value("info").toMap();
+        QCOMPARE(info.keys(), QStringList({ "EUICCInfo1", "EUICCInfo2", "EuiccConfiguredAddressesResponse", "GetCertsResponse",
+                                            "GetEimConfigurationDataResponse" }));
+
+        // poll: the package count.
+        recs = records("<request program=\"ipa\" command=\"poll\" sdkVersion=\"0.7.0\"/>\n"
+                       "<response result=\"OK\" message=\"2 packages received from eIM\" value=\"2\"/>\n");
+        QCOMPARE(Ndxml::decode(QStringLiteral("poll"), recs).value("packages").toInt(), 2);
+
+        // process: the connection helper reports twice before the result.
+        recs = records(
+            "<request program=\"ipa\" command=\"process\" sdkVersion=\"0.7.0\"/>\n"
+            "<log level=\"INFO\">Starting direct download over ES9+</log>\n"
+            "<error code=\"-0x00000804\" strerrLow=\"NETWORK - Network connection to server failed\"/>\n"
+            "<response result=\"FAIL\" message=\"Failed to connect to server\"/>\n"
+            "<error code=\"-0x00000804\" strerrLow=\"NETWORK - Network connection to server failed\"/>\n"
+            "<response result=\"FAIL\" message=\"Failed to connect to server\"/>\n"
+            "<data>{\"eimPackageResult\":\"v1QFMAOAAX8=\"}</data>\n<response result=\"OK\" message=\"OK\"/>\n"
+            "<exit code=\"0\" description=\"OK\"/>\n");
+        const QVariantMap process = Ndxml::decode(QStringLiteral("process"), recs);
+        QCOMPARE(process.value("output").toMap().value("eimPackageResult").toString(), QStringLiteral("v1QFMAOAAX8="));
+        QCOMPARE(process.value("result").toMap().value("type").toString(), QStringLiteral("profileDownloadTriggerResult"));
+        QCOMPARE(process.value("result").toMap().value("ok").toBool(), false);
+
+        // A local operation refused by the eUICC: its SGP.32 result code.
+        recs = records(
+            "<request program=\"ipa\" command=\"emergency\" sdkVersion=\"0.7.0\"/>\n"
+            "<error code=\"-0x01080000\" strerrHigh=\"ES10 - ISD-R responded with an error\"/>\n"
+            "<response result=\"FAIL\" message=\"ECALL not available\" value=\"8\"/>\n<exit code=\"22\" description=\"APDU\"/>\n");
+        const QVariantMap emergency = Ndxml::decode(QStringLiteral("emergency"), recs);
+        QCOMPARE(emergency.value("code").toInt(), 8);
+        QCOMPARE(emergency.value("text").toString(), QStringLiteral("ECALL not available"));
+
+        // addInitialEim: an association token when the eIM asked for one.
+        recs = records("<request program=\"ipa\" command=\"addInitialEim\" sdkVersion=\"0.7.0\"/>\n"
+                       "<data index=\"1\">1:[OK, 42]</data>\n<response result=\"OK\"/>\n");
+        QCOMPARE(Ndxml::decode(QStringLiteral("addInitialEim"), recs).value("associationToken").toInt(), 42);
+
+        // lpa's getEid is unchanged: the EID is <data>.
+        recs = records("<request program=\"lpa\" command=\"getEid\" sdkVersion=\"0.7.0\"/>\n<data>" + kEid.toLatin1()
+                       + "</data>\n<response result=\"OK\"/>\n");
+        QCOMPARE(Ndxml::decode(QStringLiteral("getEid"), recs).value("eid").toString(), kEid);
+        QVERIFY(LpaRunner::takesNoNotifications(QStringLiteral("/usr/bin/lpa"), QStringLiteral("info")));
+        QVERIFY(!LpaRunner::takesNoNotifications(QStringLiteral("/usr/bin/ipa"), QStringLiteral("info")));
+        QVERIFY(LpaRunner::takesNoNotifications(QStringLiteral("ipa"), QStringLiteral("listProfiles")));
     }
 
     void runnerPrompts()
@@ -625,6 +792,122 @@ private slots:
         sim.waitForFinished(2000);
     }
 
+    // SGP.32 jobs against a stand-in ipa that prints its arguments and the file it got.
+    void serviceIpa()
+    {
+        QTemporaryDir bin;
+        script(bin, QStringLiteral("ipa"),
+            "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
+            "echo \"<request program=\\\"ipa\\\" command=\\\"$1\\\" sdkVersion=\\\"9.9.9\\\"/>\"\n"
+            "for a in \"$@\"; do case \"$a\" in /*.json) echo \"<data>$(cat \"$a\")</data>\";; esac; done\n"
+            "case \"$1\" in\n"
+            "  process) echo '<response result=\"FAIL\" message=\"Failed to connect to server\"/>'\n"
+            "           echo '<data>{\"eimPackageResult\":\"v1QFMAOAAX8=\"}</data>'; echo '<response result=\"OK\" message=\"OK\"/>';;\n"
+            "  poll) echo '<response result=\"OK\" message=\"1 packages received from eIM\" value=\"1\"/>';;\n"
+            "  *) echo '<response result=\"OK\" message=\"OK\" value=\"0\"/>';;\n"
+            "esac\n"
+            "echo '<exit code=\"0\" description=\"OK\"/>'\n");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", bin.path().toLocal8Bit() + ':' + path);
+
+        QProcess sim;
+        const QString at = simPort(sim, { QStringLiteral("--euicc"), QStringLiteral("sgp32") });
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        settings.setReadOnly(true);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!modem.identity().value("imei").toString().isEmpty(), 5000);
+
+        EsimService service(&modem, &settings);
+        qputenv("PATH", path);
+        QVERIFY(service.ipaAvailable());
+        QCOMPARE(service.ipaVersion(), QStringLiteral("9.9.9"));
+        QSignalSpy finished(&service, &EsimService::finished);
+        auto runJob = [&](std::function<bool()> start) {
+            const qsizetype before = finished.size();
+            if (!start()) return false;
+            return QTest::qWaitFor([&] { return finished.size() > before; }, 10000);
+        };
+        auto args = [&] { return service.lastResult().value("arguments").toStringList(); };
+
+        // Reads run in read-only mode; `ipa info` takes no --no-notifications.
+        QVERIFY(runJob([&] { return service.readIotInfo(); }));
+        QVERIFY(finished.last().at(1).toBool());
+        QCOMPARE(args().first(), QStringLiteral("info"));
+        QVERIFY(!args().contains(QStringLiteral("--no-notifications")));
+        QVERIFY(runJob([&] { return service.exportEis(QStringLiteral("owner.example")); }));
+        QVERIFY(args().contains(QStringLiteral("--output=%1").arg(EsimService::exportDir())));
+
+        // Writes are refused in read-only mode, and bad input never reaches ipa.
+        QVERIFY(!service.pollEim({}));
+        QVERIFY(finished.last().at(2).toString().contains(QLatin1String("Read-only")));
+        settings.setReadOnly(false);
+        QVERIFY(!service.pollEim(QStringLiteral("--fqdn=evil")));
+        QVERIFY(!service.pollEim({}, { { "rplmn", "2341" } }));
+        QVERIFY(!service.addInitialEim({ { "eimId", "eim.example.com" }, { "key", "not a key" } }));
+        QVERIFY(!service.downloadIot(QStringLiteral("not a code")));
+        QVERIFY(!service.processPackage(QStringLiteral("/no/such/file.json")));
+
+        // Poll: the TAC of the modem's IMEI, the rPLMN; the package count.
+        QVERIFY(runJob([&] { return service.pollEim({}, { { "rplmn", "23415" } }); }));
+        QVERIFY2(finished.last().at(1).toBool(), qPrintable(finished.last().at(2).toString()));
+        QCOMPARE(finished.last().at(2).toString(), QStringLiteral("1 eIM package(s) received"));
+        QVERIFY(args().contains(QStringLiteral("--rplmn=23415")));
+        QVERIFY(!args().contains(QStringLiteral("--no-notifications"))); // the eIM gets the notifications
+        const QString imei = args().filter(QStringLiteral("--imei=")).value(0);
+        QCOMPARE(imei.size(), 7 + 8);
+
+        // The first eIM: JSON in a private file, removed after the run; a PEM key becomes hex DER.
+        const QByteArray spki = QByteArray::fromHex("3059301306072A8648CE3D020106082A8648CE3D03010703420004") + QByteArray(64, '\x33');
+        const QString pemKey = QStringLiteral("-----BEGIN PUBLIC KEY-----\n%1\n-----END PUBLIC KEY-----\n").arg(QString::fromLatin1(spki.toBase64()));
+        QVERIFY(runJob([&] {
+            return service.addInitialEim({ { "eimId", "eim.example.com" }, { "eimIdType", 2 }, { "counterValue", 7 },
+                                           { "indirectProfileDownload", true }, { "key", pemKey } });
+        }));
+        const QString file = args().value(1);
+        QVERIFY(file.endsWith(QLatin1String("eim.json")));
+        QVERIFY(!QFileInfo::exists(file));
+        QString json;
+        for (const QVariant &r : service.lastResult().value("records").toList())
+            if (r.toMap().value("element") == QLatin1String("data")) json = r.toMap().value("content").toString();
+        const QJsonObject eim = QJsonDocument::fromJson(json.toUtf8()).object();
+        QCOMPARE(eim.value("eimId").toString(), QStringLiteral("eim.example.com"));
+        QCOMPARE(eim.value("counterValue").toInt(), 7);
+        QCOMPARE(eim.value("indirectProfileDownload").toBool(), true);
+        QCOMPARE(eim.value("eimPublicKey").toString(), QString::fromLatin1(spki.toHex().toUpper()));
+
+        // A local download: a ProfileDownloadTriggerRequest for `ipa process`; its result decides.
+        QVERIFY(runJob([&] { return service.downloadIot(QStringLiteral("LPA:1$smdp.example.com$MATCH")); }));
+        QCOMPARE(args().first(), QStringLiteral("process"));
+        QCOMPARE(finished.last().at(1).toBool(), false);
+        QCOMPARE(finished.last().at(2).toString(), QStringLiteral("Download failed: Failed to connect to server"));
+        QVERIFY(service.lastResult().value("decoded").toMap().contains("result"));
+
+        // Local switches ask for a REFRESH and leave the notifications.
+        QVERIFY(runJob([&] { return service.fallback(true); }));
+        QCOMPARE(args().mid(0, 4), QStringList({ "fallback", "execute", "--refresh", "--no-notifications" }));
+        QVERIFY(runJob([&] { return service.memoryResetIot({ QStringLiteral("fieldTest"), QStringLiteral("eim") }); }));
+        QCOMPARE(args().mid(0, 4), QStringList({ "reset", "--ftp", "--eim", "--no-notifications" }));
+        QCOMPARE(service.activity().size(), 7);
+        QCOMPARE(service.activity().at(0).toMap().value("tool").toString(), QStringLiteral("ipa"));
+
+        // A write re-reads the card: an IoT eUICC with its eIM.
+        QTRY_VERIFY_WITH_TIMEOUT(modem.uicc().value("sgp32").toBool(), 15000);
+        QCOMPARE(modem.uicc().value("eims").toList().value(0).toMap().value("eimId").toString(), QStringLiteral("eim.example.com"));
+        const QStringList keys = service.saveEimKeys(0);
+        QCOMPARE(keys.size(), 1);
+        QFile pemFile(keys.first());
+        QVERIFY(pemFile.open(QIODevice::ReadOnly));
+        QVERIFY(pemFile.readAll().startsWith("-----BEGIN PUBLIC KEY-----\nMFkw"));
+        QTRY_VERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
     // The real lpa through the service: `info` decoded from the SDK.
     void serviceRealLpa()
     {
@@ -682,6 +965,100 @@ private slots:
         const QString at = simPort(sim, { QStringLiteral("--model"), QStringLiteral("els61") });
         QVERIFY(!at.isEmpty());
         runSession(at, QStringLiteral("cinterion-els61"));
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    // qmodem's own read-out tells an IoT eUICC from a consumer one.
+    void sessionSgp32()
+    {
+        for (const bool iot : { true, false }) {
+            QProcess sim;
+            const QString at = simPort(sim, iot ? QStringList{ QStringLiteral("--euicc"), QStringLiteral("sgp32") } : QStringList{});
+            QVERIFY(!at.isEmpty());
+            Settings settings;
+            ModemController modem(&settings);
+            modem.setPortOverrides(at, QString());
+            modem.start();
+            QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+            modem.readEuicc();
+            QTRY_VERIFY_WITH_TIMEOUT(!modem.uicc().value("readAt").toString().isEmpty(), 10000);
+            const QVariantMap uicc = modem.uicc();
+            QCOMPARE(uicc.value("sgp32").toBool(), iot);
+            if (iot) {
+                QCOMPARE(uicc.value("eims").toList().size(), 1);
+                QCOMPARE(uicc.value("connectivity").toMap().value("available").toBool(), false);
+                const QVariantList results = uicc.value("packageResults").toList();
+                QCOMPARE(results.size(), 1);
+                QCOMPARE(results.at(0).toMap().value("results").toStringList(), QStringList{ QStringLiteral("enable: ok") });
+                QCOMPARE(uicc.value("info2").toMap().value("ipaMode").toString(), QStringLiteral("IPAd"));
+                QVERIFY(uicc.value("profiles").toList().value(1).toMap().value("fallback").toBool());
+            } else {
+                QVERIFY(!uicc.contains("eims"));
+            }
+            QVERIFY(uicc.value("error").toString().isEmpty());
+            QTRY_VERIFY(modem.openChannels().isEmpty());
+            modem.shutdown();
+            sim.kill();
+            sim.waitForFinished(2000);
+        }
+    }
+
+    // The real Kigen ipa through the bridge, against the simulated IoT eUICC.
+    void realIpa()
+    {
+        const QString ipa = QStandardPaths::findExecutable(QStringLiteral("ipa"));
+        if (ipa.isEmpty()) QSKIP("ipa (kigen-sdk) is not installed");
+        QProcess sim;
+        const QString at = simPort(sim, { QStringLiteral("--euicc"), QStringLiteral("sgp32") });
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        auto run = [&](const QStringList &args, bool write = false) {
+            ApduBridge bridge(&modem);
+            bridge.setReadOnly(!write);
+            bridge.setSingleClient(true);
+            LpaRunner runner;
+            runner.setProgram(ipa);
+            LpaResult result;
+            bool done = false;
+            connect(&runner, &LpaRunner::started, this, [&](qint64 pid) { bridge.setExpectedPid(pid); });
+            connect(&runner, &LpaRunner::finished, this, [&](const LpaResult &r) { result = r; done = true; });
+            if (!bridge.listen() || !runner.start(args, bridge.port())) return result;
+            if (!QTest::qWaitFor([&] { return done; }, 30000)) runner.cancel();
+            bridge.stop();
+            return result;
+        };
+        LpaResult r = run({ QStringLiteral("getEid"), QStringLiteral("--no-notifications") });
+        QVERIFY2(r.ok, qPrintable(r.summary()));
+        QCOMPARE(Ndxml::decode(r.command, r.records).value("eid").toString(), kEid);
+        r = run({ QStringLiteral("list") });
+        QVERIFY2(r.ok, qPrintable(r.summary()));
+        QCOMPARE(Ndxml::decode(r.command, r.records).value("eims").toList().value(0).toMap().value("eimId").toString(),
+                 QStringLiteral("eim.example.com"));
+        r = run({ QStringLiteral("listProfiles"), QStringLiteral("--all"), QStringLiteral("--no-notifications") });
+        QVERIFY2(r.ok, qPrintable(r.summary()));
+        const QVariantList profiles = Ndxml::decode(r.command, r.records).value("profiles").toList();
+        QCOMPARE(profiles.size(), 2);
+        QVERIFY(profiles.at(1).toMap().value("fallback").toBool());
+        r = run({ QStringLiteral("info") });
+        QVERIFY2(r.ok, qPrintable(r.summary()));
+        QVERIFY(Ndxml::decode(r.command, r.records).value("info").toMap().contains("GetEimConfigurationDataResponse"));
+        // A local switch: the simulated card has a fallback profile, but no emergency one.
+        r = run({ QStringLiteral("fallback"), QStringLiteral("execute"), QStringLiteral("--no-notifications") }, true);
+        QVERIFY2(r.ok, qPrintable(r.summary()));
+        r = run({ QStringLiteral("emergency"), QStringLiteral("enable"), QStringLiteral("--no-notifications") }, true);
+        QVERIFY(!r.ok);
+        QCOMPARE(Ndxml::decode(r.command, r.records).value("code").toInt(), 8);
+        // Read-only: the switch never reaches the card.
+        r = run({ QStringLiteral("fallback"), QStringLiteral("execute"), QStringLiteral("--no-notifications") });
+        QVERIFY(!r.ok);
+        QTRY_VERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
         sim.kill();
         sim.waitForFinished(2000);
     }
