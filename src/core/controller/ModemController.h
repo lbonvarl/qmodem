@@ -165,6 +165,8 @@ public:
     void closeLogicalChannel(int channel, std::function<void()> done) override;
     void transmitApdu(int channel, const QByteArray &apdu,
                       std::function<void(const QByteArray &, const QString &, bool)> done) override;
+    // Whether a failed APDU command was turned down before reaching the card.
+    static bool apduRefused(const AtResult &r);
 
     // Raw access for the terminal.
     quint64 sendRaw(const QString &command, const QString &tag, int timeoutMs,

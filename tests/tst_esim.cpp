@@ -450,6 +450,23 @@ private slots:
         QCOMPARE(bridge.channelCount(), 0);
     }
 
+    // Only an error at once means the card never saw the command. The EC25
+    // answers ERROR after about 6 s when the card is slow: that one reached it.
+    void apduRefusal()
+    {
+        AtResult r;
+        r.status = AtResult::Status::Error;
+        r.elapsedMs = 20;
+        QVERIFY(ModemController::apduRefused(r));
+        r.status = AtResult::Status::CmeError;
+        QVERIFY(ModemController::apduRefused(r));
+        r.elapsedMs = 6000;
+        QVERIFY(!ModemController::apduRefused(r));
+        r.status = AtResult::Status::Timeout;
+        r.elapsedMs = 20;
+        QVERIFY(!ModemController::apduRefused(r));
+    }
+
     // SGP.32: the eIM and IPA data are reads; packages and local switches are writes.
     void bridgeReadOnlySgp32()
     {

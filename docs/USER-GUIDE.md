@@ -278,7 +278,8 @@ eIM (eSIM IoT remote Manager) manages its profiles. The page then adds:
 - **Add a profile** goes through `ipa` (a direct download from the activation code, the
   default SM-DP+ or the SM-DS) or, when chosen, `lpa`. `ipa` installs without showing the
   profile first and cannot send a confirmation code.
-- **Notifications:** **Send** polls the eIM, which receives them.
+- **Notifications:** **Send** delivers them with `lpa`, straight to the server each one names;
+  a poll of the eIM delivers them through the eIM.
 - **Configuration:** IPAe activation, and the SGP.32 memory reset (operational, field-loaded
   and pre-loaded test, provisioning profiles, default SM-DP+, eIM configuration, immediate
   enable configuration).

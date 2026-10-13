@@ -802,21 +802,17 @@ Page {
             QButton {
                 text: qsTr("Send")
                 glyph: Icons.send
-                enabled: (page.sgp32 && page.eims.length ? page.canIpa : page.canRun) && page.notifications.length > 0
-                onClicked: {
-                    if (page.sgp32 && page.eims.length)
-                        Ui.guarded(qsTr("Send notifications"),
-                                   qsTr("An IoT eUICC reports through its eIM: poll %1? The eIM also gets the chance to send eUICC packages, which run at once.").arg(page.eimServer(page.eim) || page.eim.eimId),
-                                   "!", () => App.esim.pollEim(page.eim.eimId, {}))
-                    else
-                        Ui.guarded(qsTr("Send notifications"),
-                                   qsTr("Deliver the %n pending notification(s) to their servers? Each one is removed from the eUICC once delivered.", "", page.notifications.length),
-                                   "W", () => App.esim.sendNotifications())
-                }
+                enabled: page.canRun && page.notifications.length > 0
+                // lpa sends each notification to the server it names; ipa (a poll)
+                // reads them all in one response, which the EC25 cannot carry
+                // once a few signed ones are pending.
+                onClicked: Ui.guarded(qsTr("Send notifications"),
+                                      qsTr("Deliver the %n pending notification(s) to their servers? Each one is removed from the eUICC once delivered.", "", page.notifications.length),
+                                      "W", () => App.esim.sendNotifications())
             }
         ]
         Label {
-            text: page.sgp32 ? qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the server; an IoT eUICC sends them through its eIM when it is polled.")
+            text: page.sgp32 ? qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the server. Send delivers them with lpa, straight to the server each one names; a poll of the eIM delivers them through the eIM.")
                              : qsTr("The eUICC keeps a notification for each install, enable, disable and delete until it reaches the operator's server.")
             dim: true
             font.pixelSize: Theme.bodySmall

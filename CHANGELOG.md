@@ -27,11 +27,13 @@ through qmodem's APDU bridge like `lpa`.
     default SM-DP+ or the SM-DS, as an ESipa profile download trigger run by `ipa process`;
     `lpa` stays available.
   - The SGP.32 memory reset (seven options, including the eIM configuration) and IPAe
-    activation; **Send** notifications polls the eIM.
+    activation.
 - **The bridge carries on after a card reset.** When the modem refuses an APDU on an open
-  channel, as after the REFRESH of a profile switch, the bridge opens the ISD-R again (for
-  about 25 s while the SIM restarts) and resends the APDU when it starts a new command. `ipa
-  poll` therefore delivers the result of an enable to the eIM after the switch.
+  channel at once, as after the REFRESH of a profile switch, the bridge opens the ISD-R again
+  (for about 25 s while the SIM restarts) and resends the APDU when it starts a new command.
+  `ipa poll` therefore delivers the result of an enable to the eIM after the switch. The
+  `ERROR` the EC25 gives after about 6 s when the card is slow is not taken for a reset: that
+  command reached the card.
 - **`qmodemctl esim --tool ipa`** decodes `getEid`, `listProfiles`, `info` (with the eIM
   configuration, connectivity parameters, addresses and certificates), `list`, `poll`,
   `process`, `eis`, `addInitialEim`, and the SGP.32 result code of `emergency`, `fallback`,
@@ -41,6 +43,9 @@ through qmodem's APDU bridge like `lpa`.
 - `qmodem-sim --euicc sgp32`: an IoT eUICC with an eIM, a fallback profile, a pending eUICC
   package result and the SGP.32 result codes of the local operations; the real `ipa` runs
   against it. `tools/screenshots.sh` takes `EUICC` and `SIZE`.
+
+  - a download from an activation code installed an operational profile, and enabling it
+    switched the card to it (`lpa` enable: this IoT eUICC takes the SGP.22 operation).
 
   An eUICC package that changes profiles, and so the recovery after the card reset, still needs
   packages queued for this eUICC at the eIM.

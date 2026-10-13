@@ -28,7 +28,8 @@ public:
     // response is data + status word; 61xx is returned as is (the caller
     // sends GET RESPONSE). `error` is set when the modem did not deliver one;
     // `refused` then says the modem turned the command down at once (ERROR,
-    // +CME ERROR), so the card never saw it, unlike a timeout.
+    // +CME ERROR), so the card never saw it, unlike a timeout or an ERROR
+    // after a long wait.
     virtual void transmitApdu(int channel, const QByteArray &apdu,
                               std::function<void(const QByteArray &response, const QString &error, bool refused)> done) = 0;
 };

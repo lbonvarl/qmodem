@@ -103,9 +103,10 @@ EsimPage ─► EsimService ─► lpa|ipa <command> --tcp=127.0.0.1:<port> --no
   the modem resets the card: every logical channel ends. `ipa` only recovers from that with
   its own terminal emulation, which must stay off next to a modem, and the TCP protocol has
   no way to say it. So the bridge takes it on: when the modem refuses an APDU on an open
-  channel (`ERROR` at once), it opens the ISD-R again, retrying for about 25 s while the SIM
-  restarts, and resends the APDU if it starts a new command (the first STORE DATA block of an
-  ES10 request, a SELECT or GET DATA). `ipa poll` then removes the acknowledged result and
+  channel (`ERROR` within 1.5 s), it opens the ISD-R again, retrying for about 25 s while the
+  SIM restarts, and resends the APDU if it starts a new command (the first STORE DATA block of
+  an ES10 request, a SELECT or GET DATA). The EC25 also answers a bare `ERROR` when the card
+  takes more than about 6 s; that command reached the card, so it only gets `6F00`. `ipa poll` then removes the acknowledged result and
   carries on. A GET RESPONSE lost with the reset, or a command that timed out (it may have
   reached the card), still gets `6F00`.
 - **Local download.** `ipa` has no download command: qmodem builds an ESipa

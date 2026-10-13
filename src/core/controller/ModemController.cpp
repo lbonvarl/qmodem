@@ -1387,6 +1387,17 @@ void ModemController::closeLogicalChannel(int channel, std::function<void()> don
     closeChannel(channel, std::move(done));
 }
 
+// ERROR or +CME ERROR at once: the modem could not pass the command on (a
+// channel lost to a card reset, no SIM), so the card never saw it. The EC25
+// also answers a bare ERROR when the card takes more than about 6 s (a long
+// notification list): that command reached the card.
+bool ModemController::apduRefused(const AtResult &r)
+{
+    const bool error = r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError
+                       || r.status == AtResult::Status::CmsError;
+    return error && r.elapsedMs < 1500;
+}
+
 void ModemController::transmitApdu(int channel, const QByteArray &apdu,
                                    std::function<void(const QByteArray &, const QString &, bool)> done)
 {
@@ -1406,11 +1417,7 @@ void ModemController::transmitApdu(int channel, const QByteArray &apdu,
     const bool storeData = apdu.size() > 2 && quint8(apdu.at(1)) == 0xE2;
     m_engine->send(cmd, AtRequest::Action, [this, channel, apdu, done, csim, storeData](const AtResult &r) {
         if (!r.ok()) {
-            // ERROR / +CME ERROR come back at once when the modem cannot pass
-            // the command on (a channel lost to a card reset, no SIM).
-            const bool refused = r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError
-                                 || r.status == AtResult::Status::CmsError;
-            done({}, failureText(r), refused);
+            done({}, failureText(r), apduRefused(r));
             return;
         }
         const QString field = AtParse::firstFields(r.lines, csim ? QStringLiteral("+CSIM") : QStringLiteral("+CGLA")).value(1);
