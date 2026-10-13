@@ -229,9 +229,11 @@ The page reads the eUICC when it is first shown, and again with **Read eUICC**:
   and closes them on the next start.
 
 It shows:
-- **eUICC:** the EID (with a copy button), the SGP.22, profile and firmware versions, free
-  memory, the certificate issuers the card trusts (the GSMA CI for live profiles, the SGP.26 test
-  CI for test servers), the default SM-DP+ and the root SM-DS.
+- **eUICC:** the EID (with a copy button), the kind of eUICC (consumer, SGP.22, or IoT,
+  SGP.32), the SGP.22, profile and firmware versions, free memory, the certificate issuers the
+  card trusts (the GSMA CI for live profiles, the SGP.26 test CI for test servers), the default
+  SM-DP+ and the root SM-DS. An IoT eUICC also shows where its IPA runs and its SGP.32 version,
+  when the card reports them.
 - **Profiles:** state, ICCID, name, nickname, provider and class. Select a row for:
   - **Enable**: the enabled profile is disabled, and the modem resets the card and registers
     again with the new one.
@@ -251,12 +253,42 @@ It shows:
   connection) and removes them from the card.
 - **Configuration:** the default SM-DP+ address, LPAe activation, and the **memory reset** of
   operational profiles, test profiles and/or the default SM-DP+ address.
-- **Operations:** whether `lpa` is installed, the running operation (stage, profile install
-  progress, APDUs, **Cancel**) and the recent ones with their result.
+- **Operations:** whether `lpa` and `ipa` are installed, the running operation (stage, profile
+  install progress, APDUs, **Cancel**) and the recent ones with their result.
 
-Changes run the Kigen SDK's `lpa` (package `kigen-sdk`) through qmodem, so it uses the modem
-without taking its port; reading works without it. See [eSIM](ESIM.md) for how this works and
-its limits.
+**IoT eUICC (SGP.32).** A card that answers with an eIM configuration is an IoT eUICC: its
+eIM (eSIM IoT remote Manager) manages its profiles. The page then adds:
+- **eIM:** the configured eIMs (ID, type, protocols, direct or indirect download, key
+  fingerprint), the server, the counter, the connectivity parameters and the eUICC package
+  results still waiting for the eIM.
+  - **Poll the eIM** asks it for pending eUICC packages and runs them: profile download,
+    enable, disable, delete, eIM changes. Their results and the notifications go back to the
+    eIM. Give the last registered network (rPLMN) if the eIM wants it; **Direct download
+    (ES9+)** fetches profiles from the SM-DP+ instead of through the eIM.
+  - **Add the first eIM** on a card that has none: its ID, address, type, counter, the eIM's
+    public key or certificate (hex or PEM) and optionally its TLS key.
+  - **eIM package:** runs a package you have as JSON (ESipa.GetEimPackage), pasted or from a
+    file, without contacting the eIM.
+  - **Exports:** the eUICC Information Set (EIS, to register the eUICC with an eIM, for an
+    owner ID), the eUICC and EUM certificates and the eIM's keys, as files in
+    `~/.local/state/qmodem/esim/`.
+- **Fallback and emergency:** the profile switches an IoT eUICC allows without its eIM:
+  enable or disable the emergency profile, switch to the fallback profile and back, and roll
+  back to the profile enabled before the last eIM package.
+- **Add a profile** goes through `ipa` (a direct download from the activation code, the
+  default SM-DP+ or the SM-DS) or, when chosen, `lpa`. `ipa` installs without showing the
+  profile first and cannot send a confirmation code.
+- **Notifications:** **Send** polls the eIM, which receives them.
+- **Configuration:** IPAe activation, and the SGP.32 memory reset (operational, field-loaded
+  and pre-loaded test, provisioning profiles, default SM-DP+, eIM configuration, immediate
+  enable configuration).
+
+Enable, disable, rename and delete stay available: they are SGP.22 operations, which an IoT
+eUICC may refuse.
+
+Changes run the Kigen SDK's `lpa` and `ipa` (package `kigen-sdk`) through qmodem, so they use
+the modem without taking its port; reading works without them. See [eSIM](ESIM.md) for how
+this works and its limits.
 
 ### Data (`Ctrl+5`)
 
@@ -505,8 +537,9 @@ port.
 | `qmodemctl profiles` | Every modem profile (bundled and yours) and your profile directory |
 | `qmodemctl status` | The modem's state as the driver reads it: identity, SIM, network, serving cell, signal, neighbours, radio configuration, PDP contexts, health, GNSS engine |
 | `qmodemctl at 'AT+QENG="servingcell"' [--timeout MS]` | Raw response lines and the final result |
-| `qmodemctl eid` | eUICC EID, EuiccInfo1/2, profiles, configured addresses and pending notifications |
-| `qmodemctl esim LPA-COMMAND [OPTIONS]` | Any Kigen `lpa` command through qmodem, as JSON (decoded for `getEid`, `listProfiles`, `config`, `info`, `rat`, `discover`). Read-only unless `--write`; `--tool ipa`, `--trace` |
+| `qmodemctl eid` | eUICC EID, EuiccInfo1/2, profiles, configured addresses and pending notifications; for an IoT eUICC (`sgp32`) also its eIMs, connectivity parameters and pending eUICC package results |
+| `qmodemctl esim LPA-COMMAND [OPTIONS]` | Any Kigen `lpa` command through qmodem, as JSON (decoded for `getEid`, `listProfiles`, `config`, `info`, `rat`, `discover`). Read-only unless `--write`; `--trace` |
+| `qmodemctl esim --tool ipa IPA-COMMAND [OPTIONS]` | The same with the SGP.32 `ipa` (decoded for `getEid`, `listProfiles`, `info`, `list`, `poll`, `process`, `eis`, `addInitialEim`, and the result code of `emergency`, `fallback`, `rollback`, `reset`, `activate`) |
 | `qmodemctl bridge [--listen PORT] [--write] [--trace]` | Serve the eUICC to the Kigen tools you run yourself (`lpa … --tcp --no-terminal-emulation`) until Ctrl+C |
 | `qmodemctl gnss` | Engine state; on the EC25 also the current fix (exit code 1 without a fix) |
 | `qmodemctl data` | NetworkManager state and gsm profiles |

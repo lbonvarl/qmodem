@@ -11,7 +11,7 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
 | | |
 |---|---|
 | ![Radio](docs/screenshots/radio.png) | ![GNSS](docs/screenshots/gnss.png) |
-| ![eSIM](docs/screenshots/esim.png) | ![Commands](docs/screenshots/commands.png) |
+| ![eSIM: an IoT eUICC (SGP.32) and its eIM](docs/screenshots/esim.png) | ![Commands](docs/screenshots/commands.png) |
 | ![Sierra WP76xx radio: band presets](docs/screenshots/wp76-radio.png) | ![Sierra WP76xx device: modem profile](docs/screenshots/wp76-device.png) |
 | ![nRF9151 simulator: radio](docs/screenshots/nrf9151-radio.png) | ![nRF9151 simulator: GNSS on the AT port](docs/screenshots/nrf9151-gnss.png) |
 
@@ -30,7 +30,9 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
   and closed (EC25 and Cinterion use CCHO/CGLA; Sierra and Nordic use MANAGE CHANNEL through
   CSIM), and **profile management** (enable, disable, rename, delete, download from an
   activation code or SM-DS, notifications, memory reset) by the Kigen SDK's `lpa`, which reaches
-  the eUICC through qmodem ([eSIM](docs/ESIM.md)).
+  the eUICC through qmodem. **IoT eUICCs (SGP.32)** get their eIM: poll it for eUICC packages,
+  add the first eIM, local downloads, fallback, emergency and rollback, EIS and certificate
+  exports, by the SDK's `ipa` ([eSIM](docs/ESIM.md)).
 - **Data:** NetworkManager gsm profiles (create, edit, connect, metric), IP/DNS, throughput,
   module PDP contexts, and module-side ping/DNS (EC25, Nordic serial firmware, Cinterion),
   NTP (EC25), and Nordic PSM/eDRX and connectivity statistics.
@@ -74,7 +76,7 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-2.0.0-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-2.1.0-1-x86_64.pkg.tar.zst`.
 
 From source:
 
@@ -120,11 +122,13 @@ qmodemctl status                      # identity, registration, signal, serving 
 qmodemctl at 'AT+QENG="servingcell"'
 qmodemctl eid                         # eUICC EID and profiles
 qmodemctl esim listProfiles --all     # the Kigen lpa through qmodem (JSON)
+qmodemctl esim --tool ipa list        # the SGP.32 ipa: the eUICC's eIMs
 qmodemctl bridge                      # serve the eUICC to lpa/ipa --tcp
 qmodemctl profiles                    # known modem profiles
 qmodemctl --cmux status               # Nordic AT/GNSS through CMUX
 qmodemctl connect "My profile"        # through NetworkManager
 qmodem-sim --model els61              # simulated ec25 (default), eg91, wp76, nrf9151*, els61
+qmodem-sim --euicc sgp32              # with an IoT eUICC (SGP.32) and its eIM
 qmodem-sim --model nrf9151-sm          # Nordic Serial Modem on the AT PTY
 qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 ```

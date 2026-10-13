@@ -1,8 +1,9 @@
 # eSIM in qmodem
 
-qmodem 2.0 manages the eSIM of the modem's eUICC (GSMA SGP.22, consumer RSP; SGP.32 to come)
-with the **Kigen SDK for Embedded C** tools. qmodem does not build or link the SDK: it runs the
-installed `lpa` (package `kigen-sdk`) and gives it the eUICC through its own AT session.
+qmodem manages the eSIM of the modem's eUICC with the **Kigen SDK for Embedded C** tools:
+consumer eUICCs (GSMA SGP.22) since 2.0, through `lpa`, and IoT eUICCs managed by an eIM
+(GSMA SGP.32) since 2.1, through `ipa`. qmodem does not build or link the SDK: it runs the
+installed tools (package `kigen-sdk`) and gives them the eUICC through its own AT session.
 
 ## What you get
 
@@ -18,7 +19,20 @@ installed `lpa` (package `kigen-sdk`) and gives it the eUICC through its own AT 
   - **Configuration:** the default SM-DP+ address, LPAe activation and the eUICC memory reset.
   - **Operations:** the running operation with its stage, the install progress of a profile
     package, the APDU count and **Cancel**, and the recent operations.
-- **`qmodemctl esim <lpa command>`:** any `lpa` command through qmodem, as JSON.
+  - On an **IoT eUICC (SGP.32)**:
+    - **eIM:** the eIMs configured on the card, its connectivity parameters and the eUICC
+      package results still waiting for the eIM. **Poll the eIM** runs the eUICC packages it
+      has for this EID (download, enable, disable, delete, eIM changes) and reports their
+      results and the notifications to it. **Add the first eIM** on a card without one, run an
+      **eIM package** you have as JSON, and **export** the EIS (eUICC Information Set, to
+      register the eUICC with an eIM), the eUICC and EUM certificates and the eIM's keys.
+    - **Fallback and emergency:** enable or disable the emergency profile, switch to the
+      fallback profile and back, roll back to the profile enabled before the last eIM package.
+    - **Add a profile** downloads through `ipa` (from an activation code, the default SM-DP+
+      or the SM-DS), or through `lpa` on request.
+    - The SGP.32 memory reset and IPAe activation.
+- **`qmodemctl esim <command>`:** any `lpa` command through qmodem, as JSON; `--tool ipa` for
+  the `ipa` ones.
 - **`qmodemctl bridge`:** serves the eUICC to the Kigen tools you run yourself
   (`lpa`, `ipa`, `kigen`, `loader` with `--tcp`).
 
@@ -26,14 +40,14 @@ The card state on the page comes from qmodem's own eUICC read-out, so reading wo
 `kigen-sdk`. Changes need it:
 
 ```sh
-sudo pacman -U kigen-sdk-0.7.0-1-x86_64.pkg.tar.zst   # provides /usr/bin/lpa
+sudo pacman -U kigen-sdk-0.7.0-1-x86_64.pkg.tar.zst   # provides /usr/bin/lpa and /usr/bin/ipa
 lpa --version
 ```
 
 ## How it works
 
 ```
-EsimPage ─► EsimService ─► lpa <command> --tcp=127.0.0.1:<port> --no-terminal-emulation
+EsimPage ─► EsimService ─► lpa|ipa <command> --tcp=127.0.0.1:<port> --no-terminal-emulation
                 │              │  (KDM_OUTPUT_FORMAT=xml: results, prompts)
                 │              ▼
                 └──────► ApduBridge (the SDK's TCP eUICC transport, on 127.0.0.1)
@@ -59,16 +73,47 @@ EsimPage ─► EsimService ─► lpa <command> --tcp=127.0.0.1:<port> --no-ter
   - SGP.32: IPA and eIM data, certificates, connectivity parameters.
 
   Reading jobs also get `--no-notifications`: delivering a notification removes it from the
-  card.
+  card. (`ipa` takes it only on the commands that can deliver notifications; `info` and `list`
+  refuse it.)
 - **The tool's process only.** The bridge listens on 127.0.0.1, on a new port per operation.
-  It accepts one connection, from this user, owned by the `lpa` it started (checked through
-  `/proc`).
+  It accepts one connection, from this user, owned by the `lpa` or `ipa` it started (checked
+  through `/proc`).
 - **Progress.** The tools report only their result. The bridge sees the ES10 requests, so the
   page names the stage (authenticating, preparing, installing…) and counts the bytes of the
   profile package being loaded.
 - **After a change.** Enable, disable and delete run with `--refresh`: the eUICC asks the modem
   to reset it, and qmodem waits for the SIM to be back before reading the card again.
   Notifications are left for **Send**: the reset breaks the session that would deliver them.
+
+### SGP.32 (IoT eUICC)
+
+- **Which card.** qmodem's own read-out asks the eUICC for its eIM configuration
+  (GetEimConfigurationData). An IoT eUICC answers, even with no eIM; a consumer one does not.
+  The page then shows the eIM sections and runs `ipa`. The read-out also gets the connectivity
+  parameters, the eUICC package results waiting for the eIM (RetrieveNotificationsList), and
+  the SGP.32 fields of EuiccInfo2 (IPA mode, SGP.32 version) and of each profile (emergency,
+  fallback) when the card has them.
+- **Poll.** `ipa poll` connects to the eIM (ESipa over HTTPS), delivers the package results
+  still on the card, then asks for eUICC packages until there are none, and runs each one: a
+  signed eUICC package (PSMOs: enable, disable, delete, list…; eCOs: eIM changes), a profile
+  download trigger, or a request for eUICC data. It sends the results and the notifications
+  back. qmodem gives `ipa` the modem's TAC (the first 8 digits of the IMEI, which name the
+  model, not the device) and, when you give it, the last registered network (rPLMN).
+- **A card reset in the middle.** An enable makes the eUICC ask the modem for a REFRESH, and
+  the modem resets the card: every logical channel ends. `ipa` only recovers from that with
+  its own terminal emulation, which must stay off next to a modem, and the TCP protocol has
+  no way to say it. So the bridge takes it on: when the modem refuses an APDU on an open
+  channel (`ERROR` at once), it opens the ISD-R again, retrying for about 25 s while the SIM
+  restarts, and resends the APDU if it starts a new command (the first STORE DATA block of an
+  ES10 request, a SELECT or GET DATA). `ipa poll` then removes the acknowledged result and
+  carries on. A GET RESPONSE lost with the reset, or a command that timed out (it may have
+  reached the card), still gets `6F00`.
+- **Local download.** `ipa` has no download command: qmodem builds an ESipa
+  ProfileDownloadTriggerRequest (an activation code, the default SM-DP+ or the SM-DS) and
+  runs it with `ipa process`, which downloads directly from the SM-DP+ (ES9+) and returns the
+  profile installation result. `ipa process` needs an eIM configuration on the card.
+- **Files.** `addInitialEim` and `process` read JSON files: qmodem writes them in a private
+  temporary directory (mode 0600) and deletes it after the run.
 
 ## Safety
 
@@ -82,7 +127,12 @@ EsimPage ─► EsimService ─► lpa <command> --tcp=127.0.0.1:<port> --no-ter
   - `lpa` waits 60 seconds for the answer, and the dialog counts down.
 - SM-DS discovery downloads and installs every pending profile without asking again; the
   confirmation says so.
-- Activation and confirmation codes are passed on to `lpa` only, never logged.
+- Activation and confirmation codes are passed on to the tool only, never logged (2.0.0 wrote
+  the whole `lpa` command line, codes included, to the event log).
+- SGP.32: polling the eIM, processing an eIM package, adding the first eIM, the fallback,
+  emergency and rollback switches, IPAe activation and the memory reset ask for a dangerous
+  confirmation: an eIM package runs without asking again, and the switches reset the card.
+  `ipa` downloads without showing the profile first.
 
 ## Command line
 
@@ -95,6 +145,14 @@ qmodemctl esim --write setNick 8988211000000000002 "spare"   # changes need --wr
 qmodemctl esim --write download 'LPA:1$smdp.example.com$ABC'  # prompts on the terminal
 qmodemctl bridge --trace &                                     # read-only unless --write
 lpa listProfiles --tcp --no-terminal-emulation --no-notifications
+
+# SGP.32
+qmodemctl eid | jq '{sgp32, eims, packageResults}'             # qmodem's own read-out
+qmodemctl esim --tool ipa list | jq .decoded.eims
+qmodemctl esim --tool ipa info | jq '.decoded.info | keys'
+qmodemctl esim --tool ipa --write poll --rplmn=23415            # runs the eIM's packages
+qmodemctl esim --tool ipa --write fallback execute --refresh --no-notifications
+qmodemctl esim --tool ipa eis my-owner-id --output=.            # read-only: writes <EID>.xml
 ```
 
 `qmodemctl` opens the AT port itself: close the qmodem window first.

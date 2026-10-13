@@ -2,6 +2,61 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.1.0] — 2026-10-13
+
+SGP.32: IoT eUICCs managed by an eIM, through the Kigen SDK's `ipa`, which reaches the eUICC
+through qmodem's APDU bridge like `lpa`.
+
+### Added
+- **IoT eUICC (SGP.32) on the eSIM page.** qmodem's own read-out tells an IoT eUICC from a
+  consumer one (it answers GetEimConfigurationData) and reads its eIMs, connectivity
+  parameters, the eUICC package results still waiting for the eIM, and the SGP.32 fields of
+  EuiccInfo2 (IPA mode, SGP.32 version) and of the profiles (emergency, fallback). The page
+  then adds:
+  - **eIM:** the configured eIMs (ID, type, protocols, direct or indirect download, key
+    fingerprint, counter, certificate issuer), the connectivity parameters and the pending
+    package results. **Poll the eIM** runs `ipa poll`: the eUICC packages it has for this
+    eUICC (download, enable, disable, delete, eIM changes) run, and their results and the
+    notifications go back to it, with the modem's TAC and an optional rPLMN. **Add the first
+    eIM** (key or certificate in hex or PEM), run an **eIM package** from JSON or a file
+    (`ipa process`), **Read with ipa**, and **exports**: the EIS (eUICC Information Set),
+    the eUICC and EUM certificates and the eIM's keys, in `~/.local/state/qmodem/esim/`.
+  - **Fallback and emergency:** enable or disable the emergency profile, switch to the
+    fallback profile and back, roll back after an eIM package.
+  - **Add a profile** through `ipa`: a direct download (ES9+) from an activation code, the
+    default SM-DP+ or the SM-DS, as an ESipa profile download trigger run by `ipa process`;
+    `lpa` stays available.
+  - The SGP.32 memory reset (seven options, including the eIM configuration) and IPAe
+    activation; **Send** notifications polls the eIM.
+- **The bridge carries on after a card reset.** When the modem refuses an APDU on an open
+  channel, as after the REFRESH of a profile switch, the bridge opens the ISD-R again (for
+  about 25 s while the SIM restarts) and resends the APDU when it starts a new command. `ipa
+  poll` therefore delivers the result of an enable to the eIM after the switch.
+- **`qmodemctl esim --tool ipa`** decodes `getEid`, `listProfiles`, `info` (with the eIM
+  configuration, connectivity parameters, addresses and certificates), `list`, `poll`,
+  `process`, `eis`, `addInitialEim`, and the SGP.32 result code of `emergency`, `fallback`,
+  `rollback`, `reset` and `activate`. Read-only runs give `--no-notifications` only to the
+  `ipa` commands that take it (`info` and `list` refused it). `qmodemctl eid` adds `sgp32`,
+  `eims`, `connectivity` and `packageResults`.
+- `qmodem-sim --euicc sgp32`: an IoT eUICC with an eIM, a fallback profile, a pending eUICC
+  package result and the SGP.32 result codes of the local operations; the real `ipa` runs
+  against it. `tools/screenshots.sh` takes `EUICC` and `SIZE`.
+
+  An eUICC package that changes profiles, and so the recovery after the card reset, still needs
+  packages queued for this eUICC at the eIM.
+
+### Changed
+- The eSIM page names the kind of eUICC (consumer SGP.22, IoT SGP.32) and the `ipa` version;
+  the profile class shows the emergency and fallback attributes.
+- `EuiccLink::transmitApdu` says whether the modem refused the command (it never reached the
+  card), so the bridge only resends those.
+
+### Fixed
+- The memory reset options of the eSIM page could not be ticked, so **Reset eUICC memory**
+  stayed disabled (2.0.0).
+- The event log got the whole `lpa` command line of an operation, activation and
+  confirmation codes included (2.0.0); codes are now masked.
+
 ## [2.0.0] — 2026-10-08
 
 eSIM profile management: a dedicated eSIM page that runs the Kigen SDK's `lpa` through qmodem,
@@ -480,6 +535,7 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[2.1.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.1.0
 [2.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.0.0
 [1.5.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.2
 [1.5.1]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.1

@@ -1,4 +1,4 @@
-.TH QMODEMCTL 1 "2026-10-08" "qmodem 2.0.0" "User Commands"
+.TH QMODEMCTL 1 "2026-10-13" "qmodem 2.1.0" "User Commands"
 .SH NAME
 qmodemctl \- command-line access to the modem (JSON output)
 .SH SYNOPSIS
@@ -42,7 +42,7 @@ neighbours, radio configuration, PDP contexts, health and GNSS engine.
 Send one AT command and print the response lines and the final result.
 .TP
 .B eid
-Read the eUICC: EID, EuiccInfo2 and profile list.
+Read the eUICC: EID, EuiccInfo1/2, profiles, configured addresses and pending notifications; for an IoT eUICC (SGP.32) also its eIMs, connectivity parameters and pending eUICC package results.
 .TP
 .B gnss
 GNSS engine state; on the EC25 also the current fix (exits with status 1 when there is none).
@@ -90,7 +90,33 @@ a decoded form. Options after the command go to the tool. Read-only by default (
 .B \-\-write
 allows changes, and prompts (download confirmation, confirmation code) are asked on the terminal.
 .B \-\-tool ipa
-runs the SGP.32 tool instead. Note: the SDK's XML output drops spaces inside names.
+runs the SGP.32 tool instead, for an IoT eUICC managed by an eIM: decoded for
+.BR getEid ,
+.BR listProfiles ,
+.BR info ,
+.B list
+(the eIMs),
+.B poll
+(the number of eIM packages),
+.B process
+(the eIM package result),
+.B eis
+and
+.BR addInitialEim ,
+and the SGP.32 result code of
+.BR emergency ,
+.BR fallback ,
+.BR rollback ,
+.B reset
+and
+.BR activate .
+Only the
+.B ipa
+commands that take it get
+.BR \-\-no\-notifications .
+When the eUICC is reset by a profile switch, the bridge opens its channel again, so
+.B ipa poll
+delivers the results to the eIM. Note: the SDK's XML output drops spaces inside names.
 .SH OPTIONS
 .TP
 .BI \-\-port " device"
@@ -142,6 +168,8 @@ qmodemctl connect "Omarchy Cellular"
 qmodemctl bridge --trace &
 lpa listProfiles --tcp --no-terminal-emulation --no-notifications
 qmodemctl esim listProfiles --all | jq .decoded.profiles
+qmodemctl esim --tool ipa list | jq .decoded.eims
+qmodemctl esim --tool ipa --write poll
 .fi
 .SH SEE ALSO
 .BR qmodem (1),

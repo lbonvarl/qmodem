@@ -40,7 +40,7 @@ qmodem/
 │   ├── shaders/maptint.frag  map tile recolouring (compiled with qt_add_shaders)
 │   └── qml/                  Main, Fmt/Icons/Ui singletons, components/, pages/
 ├── src/cli/                  qmodemctl
-├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|eg91|wp76|nrf9151*|els61), wp76.at, els61.at and eg91.at (recorded answers)
+├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|eg91|wp76|nrf9151*|els61, --euicc sgp22|sgp32), wp76.at, els61.at and eg91.at (recorded answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tests/                    QtTest suites
 ├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example
@@ -281,7 +281,7 @@ ctest --test-dir build --output-on-failure
 |---|---|
 | `tst_parsers` | Every EC25 parser against real captures, plus radio tables and error codes |
 | `tst_nmea` | Checksums, coordinates, GGA/RMC/GSA/GSV (NMEA 4.10 signal ids), GnssController track, TTFF, GPX |
-| `tst_euicc` | BER-TLV, APDU builders, EID, ICCID BCD, profile list, EuiccInfo2 |
+| `tst_euicc` | BER-TLV, APDU builders, EID, ICCID BCD, profile list, EuiccInfo2; SGP.32: eIM configuration, connectivity parameters, eUICC package results, IoT fields, the profile download trigger and its result |
 | `tst_toml` | Theme file parsing |
 | `tst_library` | Library loading, risk classification, build, completion, user overrides |
 | `tst_atengine` | The engine on a PTY: echo, CME errors, URC routing, URC completion, timeout and resync, priorities, activity states, PIN masking |
@@ -290,14 +290,14 @@ ctest --test-dir build --output-on-failure
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
 | `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
-| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter, peer check, package progress), the NDXML reader and decoders, LpaRunner with stand-in tools, EsimService, end to end on qmodem-sim (CCHO, CSIM, ELS61), and the real `lpa` when installed |
+| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.
 
-**Without hardware:** `qmodem-sim [--model wp76]` prints its PTYs. Run
+**Without hardware:** `qmodem-sim [--model wp76] [--euicc sgp32]` prints its PTYs. Run
 `qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
-`screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm` or `MODEL=nrf9151-at`, `PAGES="radio gnss"`, `DELAY=ms` and `OUT=dir` to narrow it down, and
+`screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm` or `MODEL=nrf9151-at`, `EUICC=sgp32`, `PAGES="radio gnss"`, `SIZE=1440x2400`, `DELAY=ms` and `OUT=dir` to narrow it down, and
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
 rendering when available (the map tint needs it). CI forces the software renderer. Offscreen GPU
 rendering does not start on every machine (it aborts on a MacBook Pro A1708 with Intel graphics,
