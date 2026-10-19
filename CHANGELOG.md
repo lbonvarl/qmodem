@@ -2,6 +2,50 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.2.0] — 2026-10-20
+
+macOS: qmodem runs on macOS 12+ (Apple silicon and Intel) with USB CDC-ACM modems such as the
+nRF9151 on Thingy:91 X. The release has a universal `qmodem.app`. It is built and tested in CI
+against the simulator, not yet on hardware ([macOS](docs/MACOS.md)).
+
+### Added
+- macOS USB discovery through the I/O Registry: a modem with a profile is found on its
+  `/dev/cu.*` ports, the CDC data interface mapped back to the profile's interface number.
+  `qmodemctl ports` lists every USB serial port with its USB ids and interfaces.
+- `qmodem.app` for macOS 12+ (`arm64` and `x86_64`), with `qmodemctl` and `qmodem-sim`, built
+  by `packaging/macos/make-app.sh`. It is signed ad hoc, not notarized.
+- The bundled Font Awesome 4.7 (SIL OFL 1.1) draws the icons when no Nerd Font is installed
+  (Qt 6.8+). Without fontconfig, the text uses Menlo instead of the proportional UI font.
+
+### Changed
+- Outside Linux, ModemManager, NetworkManager, udev and polkit integration is off, as with
+  `--no-system`, and Setup shows only the modem and session checks.
+- The state directory honours `XDG_STATE_HOME` on every platform (Qt ignores it on macOS), so
+  the session tests stay isolated there; Qt's test mode keeps its own location.
+- Shared raw PTY allocation for CMUX, the simulator and the transport tests: `posix_openpt`
+  with atomic close-on-exec on Linux (libutil is no longer linked), `openpty` on macOS.
+- Generated QML moves to `build/qml/Qmodem`, the import root for qmllint and qmlls: a
+  `Qmodem/` directory next to the `qmodem` executable collides on case-insensitive disks.
+- CI: macOS (Qt 6.8.3 universal, packaged and smoke-tested with Qt hidden), minimum Qt 6.5 and
+  Clang ASan/UBSan jobs, JUnit and failure artifacts, and screenshots of the eSIM pages
+  (SGP.22/SGP.32), EG91, Cinterion and the three Nordic firmware modes. Only pull-request runs
+  cancel superseded ones.
+- `tst_esim` runs on macOS, skipping the 12 cases that connect to the APDU bridge.
+- The screenshot driver fails on simulator, application or capture errors instead of
+  accepting stale images; saving a screenshot that fails exits nonzero. It can run the
+  binaries inside `qmodem.app` (`QMODEM_BIN`, `QMODEM_SIM_BIN`).
+- Refreshed development instructions and hardware-validation notes.
+
+### Fixed
+- The screenshot driver works with macOS's `/bin/bash` 3.2, whose `source` read an empty
+  pipe for the simulator's port list.
+- The Sierra single-band test explicitly constructs a QVariant, avoiding Qt 6.12's
+  single-integer QList size-constructor ambiguity.
+- State-directory lookup supports Qt 6.5/6.6, before Qt added GenericStateLocation.
+- The eSIM service's inline busy check no longer needs a complete bridge type on Qt 6.5.
+- Pages load on Qt 6.5 without the Qt 6.6-only uniform grid cell property.
+- An empty `XDG_STATE_HOME` no longer points Omarchy theme lookup at `/omarchy`.
+
 ## [2.1.0] — 2026-10-13
 
 SGP.32: IoT eUICCs managed by an eIM, through the Kigen SDK's `ipa`, which reaches the eUICC
@@ -539,6 +583,7 @@ Validated on an EC25-E (`EC25EFAR08A07M4G`) with ModemManager 1.24 and NetworkMa
 - CI in an Arch container: build, tests, an installed-binary smoke test and screenshots.
 - Arch package (PKGBUILD), desktop entry, man pages, a user guide and a developer guide.
 
+[2.2.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.2.0
 [2.1.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.1.0
 [2.0.0]: https://github.com/lbonvarl/qmodem/releases/tag/v2.0.0
 [1.5.2]: https://github.com/lbonvarl/qmodem/releases/tag/v1.5.2

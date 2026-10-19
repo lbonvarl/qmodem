@@ -5,6 +5,7 @@ Nordic nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a gene
 for other modems. It covers radio, SIM/eSIM, the data
 connection, GNSS and an AT terminal in one window. It takes its ideas from Quectel
 QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarchy.org).
+It also runs on macOS with CDC-ACM modems such as the Thingy:91 X ([macOS](docs/MACOS.md)).
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -65,6 +66,7 @@ QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarc
     and the ECM host data interfaces; [feature scope and test status](docs/CINTERION.md))
   - other 3GPP modems with a profile of your own (generic commands only)
 - Linux with Qt 6.5+ (base, declarative, wayland) and polkit. Omarchy has all of these.
+  Or macOS 12+: the release's `qmodem.app` includes Qt ([macOS](docs/MACOS.md)).
 - Optional: ModemManager + NetworkManager (data connection), gpsd, kigen-sdk (eSIM profile changes).
 
 ## Install
@@ -76,7 +78,8 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-2.1.0-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U qmodem-2.2.0-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
+`qmodem-2.2.0-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
 
 From source:
 
@@ -84,6 +87,8 @@ From source:
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ./build/src/app/qmodem
 ```
+
+On macOS, build with Homebrew's Qt as described in the [macOS guide](docs/MACOS.md#building-from-source).
 
 ## First run
 
@@ -136,9 +141,9 @@ qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M   # run against qmodem-sim
 ## Status
 
 Integrated: Quectel EC25 and EG91, Sierra Wireless WP76xx, Nordic nRF9151 and Cinterion ELS61-E R2.
-The Cinterion USB identity was seen as `1e2d:005b`; ModemManager reported model ELS61-E R2
-and firmware `02.000`. Its direct qmodem AT polling and ECM data connection still need UI
-validation after installing the updated port rule; see [Cinterion guide](docs/CINTERION.md).
+The Cinterion ELS61-E R2 (`1e2d:005b`, firmware `02.000`) has hardware-validated AT
+telemetry, eUICC read-out and module-side ping/DNS. Host ECM connectivity remains a separate
+validation item; see [Cinterion guide](docs/CINTERION.md).
 Nordic USB discovery
 and native read-only telemetry were checked on a connected Thingy:91 X. It now runs
 modem firmware 2.0.4 and Serial Modem 1.0.1 with GNSS/CMUX/PPP enabled. Since 1.3.0,
@@ -152,4 +157,6 @@ cellular PPP connectivity remains unverified (see [Nordic guide](docs/NORDIC.md)
 Other modems get generic 3GPP support through a profile. SMS/USSD screens are not included; the
 commands are in the library and work from the terminal. eSIM profile management (2.0) runs the
 Kigen SDK's `lpa` through qmodem: reads, nickname and profile switching are validated on the
-EC25; a profile download on hardware is not validated yet ([eSIM](docs/ESIM.md)).
+EC25.
+macOS support (2.2) is built and tested in CI against the simulator; it has not been validated
+on hardware yet ([macOS](docs/MACOS.md)).
