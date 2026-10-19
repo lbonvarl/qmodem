@@ -3,13 +3,11 @@
 #include "at/AtEngine.h"
 #include "controller/ModemController.h"
 #include "ec25/Ec25Parsers.h"
+#include "serial/Pty.h"
 
 #include <QSocketNotifier>
 #include <QtTest>
 
-#include <fcntl.h>
-#include <pty.h>
-#include <termios.h>
 #include <unistd.h>
 
 class FakeModem : public QObject
@@ -18,16 +16,7 @@ class FakeModem : public QObject
 public:
     FakeModem()
     {
-        int slave = -1;
-        char name[128] = {};
-        if (::openpty(&m_master, &slave, name, nullptr, nullptr) == 0) {
-            termios tio{};
-            tcgetattr(slave, &tio);
-            cfmakeraw(&tio);
-            tcsetattr(slave, TCSANOW, &tio);
-            m_slaveFd = slave;
-            path = QString::fromLatin1(name);
-            fcntl(m_master, F_SETFL, fcntl(m_master, F_GETFL) | O_NONBLOCK);
+        if (openRawPty(m_master, m_slaveFd, path)) {
             auto *n = new QSocketNotifier(m_master, QSocketNotifier::Read, this);
             connect(n, &QSocketNotifier::activated, this, &FakeModem::readable);
         }

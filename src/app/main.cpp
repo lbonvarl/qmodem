@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption atOpt(QStringLiteral("at"), QStringLiteral("AT port (skips discovery)."), QStringLiteral("device"));
     const QCommandLineOption nmeaOpt(QStringLiteral("nmea"), QStringLiteral("NMEA port."), QStringLiteral("device"));
     const QCommandLineOption replayOpt(QStringLiteral("replay"), QStringLiteral("Replay an NMEA log instead of the live GNSS port."), QStringLiteral("file"));
-    const QCommandLineOption noSystemOpt(QStringLiteral("no-system"), QStringLiteral("Do not talk to ModemManager/NetworkManager (simulator)."));
+    const QCommandLineOption noSystemOpt(QStringLiteral("no-system"), QStringLiteral("Do not talk to ModemManager/NetworkManager (simulator; always on outside Linux)."));
     const QCommandLineOption pageOpt(QStringLiteral("page"), QStringLiteral("Page to open (overview, radio, sim, esim, data, gnss, terminal, commands, device, setup, settings)."), QStringLiteral("name"));
     const QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Use this Omarchy theme instead of the active one (not saved)."), QStringLiteral("name"));
     const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the window and exit."), QStringLiteral("file"));
@@ -49,7 +49,12 @@ int main(int argc, char *argv[])
     options.atPort = cli.value(atOpt);
     options.nmeaPort = cli.value(nmeaOpt);
     options.replayNmea = cli.value(replayOpt);
+#ifdef Q_OS_LINUX
     options.noSystem = cli.isSet(noSystemOpt);
+#else
+    // ModemManager, NetworkManager, udev and polkit are Linux services.
+    options.noSystem = true;
+#endif
     options.profile = cli.value(profileOpt);
     AppContext ctx(options, &theme, &settings);
 
@@ -82,9 +87,11 @@ int main(int argc, char *argv[])
     if (cli.isSet(shotOpt)) {
         const QString file = cli.value(shotOpt);
         QTimer::singleShot(cli.value(delayOpt).toInt(), &app, [&engine, file] {
-            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
-                const QImage image = window->grabWindow();
-                if (!image.save(file)) qWarning("qmodem: could not save screenshot to %s", qPrintable(file));
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            if (!window || !window->grabWindow().save(file)) {
+                qWarning("qmodem: could not save screenshot to %s", qPrintable(file));
+                QCoreApplication::exit(1);
+                return;
             }
             QCoreApplication::quit();
         });

@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFontDatabase>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -18,8 +19,36 @@ QString home()
 
 QString omarchyStateDir()
 {
-    const QString state = qEnvironmentVariable("XDG_STATE_HOME", home() + QStringLiteral("/.local/state"));
+    // Relative (or empty) XDG paths are invalid.
+    const QString xdg = qEnvironmentVariable("XDG_STATE_HOME");
+    const QString state = QDir::isAbsolutePath(xdg) ? xdg : home() + QStringLiteral("/.local/state");
     return state + QStringLiteral("/omarchy/current");
+}
+
+// Without fontconfig (macOS): a monospace family that exists, so QML does not
+// fall back to the proportional UI font.
+QString fixedPitchFamily()
+{
+    const QStringList installed = QFontDatabase::families();
+    for (const QString &family : { QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("Menlo"), QStringLiteral("Monaco") })
+        if (installed.contains(family)) return family;
+    return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+}
+
+// Icons are Font Awesome 4 code points, which every Nerd Font carries. Where the
+// theme font has none (macOS, plain Linux fonts), Qt 6.8+ falls back to the bundled
+// Font Awesome 4.7 for them.
+void registerIconFont()
+{
+    const int id = QFontDatabase::addApplicationFont(QStringLiteral(":/qmodem/fonts/fontawesome-webfont.ttf"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    for (const QString &family : QFontDatabase::applicationFontFamilies(id)) {
+        QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Common, family);
+        QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Unknown, family);
+    }
+#else
+    Q_UNUSED(id)
+#endif
 }
 
 QString omarchyCurrentTheme()
@@ -54,7 +83,8 @@ Theme::Theme(Settings *settings, QObject *parent)
 {
     const ProcessResult fc = Process::runSync(QStringLiteral("fc-match"),
                                               { QStringLiteral("-f"), QStringLiteral("%{family[0]}"), QStringLiteral("monospace") }, 2000);
-    m_systemMonospace = fc.ok() ? QString::fromUtf8(fc.out).trimmed() : QStringLiteral("monospace");
+    m_systemMonospace = fc.ok() ? QString::fromUtf8(fc.out).trimmed() : fixedPitchFamily();
+    registerIconFont();
 
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(200);

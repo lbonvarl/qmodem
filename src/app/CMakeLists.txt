@@ -26,6 +26,13 @@ qt_add_qml_module(qmodem
     QML_FILES ${QMODEM_QML_FILES}
 )
 
+# Icon fallback where no Nerd Font is installed (see Theme.cpp).
+qt_add_resources(qmodem "qmodem_fonts"
+    PREFIX "/qmodem"
+    BASE ${PROJECT_SOURCE_DIR}/data
+    FILES ${PROJECT_SOURCE_DIR}/data/fonts/fontawesome-webfont.ttf
+)
+
 qt_add_shaders(qmodem "qmodem_shaders"
     PREFIX "/qmodem"
     FILES shaders/maptint.frag

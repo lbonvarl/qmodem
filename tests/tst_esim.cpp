@@ -24,6 +24,14 @@
 #include <QTimer>
 #include <QtTest>
 
+// ApduBridge authenticates its TCP clients through Linux /proc (and fails closed
+// elsewhere), so tests that connect a client run on Linux only.
+#ifdef Q_OS_LINUX
+#define REQUIRE_PEER_CHECK()
+#else
+#define REQUIRE_PEER_CHECK() QSKIP("the APDU bridge authenticates TCP peers through Linux /proc")
+#endif
+
 namespace {
 
 const QByteArray kIsdr = QByteArray::fromHex("A0000005591010FFFFFFFF8900000100");
@@ -270,6 +278,7 @@ private slots:
 
     void bridgeChannels()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         link.respond = [](const QByteArray &apdu) {
             return apdu.mid(5, 2) == hex("BF3E") ? hex("BF3E125A1089049032123451234512345678901235") + hex("9000") : hex("9000");
@@ -329,6 +338,7 @@ private slots:
 
     void bridgeReadOnly()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         ApduBridge bridge(&link);
         QVERIFY(bridge.readOnly());
@@ -359,6 +369,7 @@ private slots:
 
     void bridgeBppProgress()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         ApduBridge bridge(&link);
         bridge.setReadOnly(false);
@@ -384,6 +395,7 @@ private slots:
 
     void bridgePeerCheck()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         ApduBridge bridge(&link);
         bridge.setExpectedPid(1); // not us
@@ -408,6 +420,7 @@ private slots:
     // The bridge opens the ISD-R again and resends what starts a new command.
     void bridgeResetRecovery()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         ApduBridge bridge(&link);
         bridge.setReadOnly(false);
@@ -470,6 +483,7 @@ private slots:
     // SGP.32: the eIM and IPA data are reads; packages and local switches are writes.
     void bridgeReadOnlySgp32()
     {
+        REQUIRE_PEER_CHECK();
         FakeLink link;
         ApduBridge bridge(&link);
         QVERIFY(bridge.listen());
@@ -928,6 +942,7 @@ private slots:
     // The real lpa through the service: `info` decoded from the SDK.
     void serviceRealLpa()
     {
+        REQUIRE_PEER_CHECK();
         if (LpaRunner::locate(QStringLiteral("lpa")).isEmpty()) QSKIP("lpa (kigen-sdk) is not installed");
         QProcess sim;
         const QString at = simPort(sim, {});
@@ -957,6 +972,7 @@ private slots:
 
     void sessionCcho()
     {
+        REQUIRE_PEER_CHECK();
         QProcess sim;
         const QString at = simPort(sim, {});
         QVERIFY(!at.isEmpty());
@@ -967,6 +983,7 @@ private slots:
 
     void sessionCsim()
     {
+        REQUIRE_PEER_CHECK();
         QProcess sim;
         const QString at = simPort(sim, { QStringLiteral("--model"), QStringLiteral("wp76") });
         QVERIFY(!at.isEmpty());
@@ -978,6 +995,7 @@ private slots:
     // ELS61: opaque session 257 and STORE DATA answered by a bare 9000.
     void sessionCinterion()
     {
+        REQUIRE_PEER_CHECK();
         QProcess sim;
         const QString at = simPort(sim, { QStringLiteral("--model"), QStringLiteral("els61") });
         QVERIFY(!at.isEmpty());
@@ -1024,6 +1042,7 @@ private slots:
     // The real Kigen ipa through the bridge, against the simulated IoT eUICC.
     void realIpa()
     {
+        REQUIRE_PEER_CHECK();
         const QString ipa = QStandardPaths::findExecutable(QStringLiteral("ipa"));
         if (ipa.isEmpty()) QSKIP("ipa (kigen-sdk) is not installed");
         QProcess sim;
@@ -1083,6 +1102,7 @@ private slots:
     // The real Kigen tool through the bridge, when installed.
     void realLpa()
     {
+        REQUIRE_PEER_CHECK();
         const QString lpa = QStandardPaths::findExecutable(QStringLiteral("lpa"));
         if (lpa.isEmpty()) QSKIP("lpa (kigen-sdk) is not installed");
         QProcess sim;

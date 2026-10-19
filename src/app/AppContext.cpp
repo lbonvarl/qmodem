@@ -10,6 +10,7 @@
 #include "system/Notifier.h"
 #include "system/SystemStatus.h"
 #include "terminal/TerminalModel.h"
+#include "util/Paths.h"
 #include "util/Settings.h"
 
 #include <QClipboard>
@@ -18,7 +19,6 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QUrl>
 
 AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settings, QObject *parent)
@@ -249,7 +249,7 @@ void AppContext::openUrl(const QString &url) const
 
 QString AppContext::stateDirectory() const
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/qmodem");
+    const QString dir = Paths::genericStateLocation() + QStringLiteral("/qmodem");
     QDir().mkpath(dir);
     return dir;
 }

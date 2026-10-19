@@ -1,11 +1,9 @@
 #include "serial/Cmux.h"
+#include "serial/Pty.h"
 
 #include <QSocketNotifier>
 #include <QVariantMap>
 #include <cerrno>
-#include <cstdlib>
-#include <fcntl.h>
-#include <termios.h>
 #include <unistd.h>
 
 namespace {
@@ -232,15 +230,7 @@ QVariantMap Cmux::status() const
 
 bool Cmux::openPty()
 {
-    m_master = posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    char name[256];
-    if (m_master < 0 || grantpt(m_master) || unlockpt(m_master) || ptsname_r(m_master, name, sizeof name)) { closePty(); return false; }
-    m_slave = ::open(name, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    termios attrs{};
-    if (m_slave < 0 || tcgetattr(m_slave, &attrs)) { closePty(); return false; }
-    cfmakeraw(&attrs);
-    if (tcsetattr(m_slave, TCSANOW, &attrs)) { closePty(); return false; }
-    m_pty = QString::fromLocal8Bit(name);
+    if (!openRawPty(m_master, m_slave, m_pty)) return false;
     m_read = new QSocketNotifier(m_master, QSocketNotifier::Read, this);
     m_write = new QSocketNotifier(m_master, QSocketNotifier::Write, this); m_write->setEnabled(false);
     connect(m_read, &QSocketNotifier::activated, this, &Cmux::readPty);

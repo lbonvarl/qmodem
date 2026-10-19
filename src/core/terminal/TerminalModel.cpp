@@ -3,11 +3,11 @@
 #include "at/AtEngine.h"
 #include "controller/ModemController.h"
 #include "library/CommandLibrary.h"
+#include "util/Paths.h"
 #include "util/Settings.h"
 
 #include <QDir>
 #include <QFile>
-#include <QStandardPaths>
 #include <QTextStream>
 
 namespace {
@@ -17,7 +17,7 @@ constexpr int kMaxHistory = 300;
 
 QString stateDir()
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/qmodem");
+    const QString dir = Paths::genericStateLocation() + QStringLiteral("/qmodem");
     QDir().mkpath(dir);
     return dir;
 }

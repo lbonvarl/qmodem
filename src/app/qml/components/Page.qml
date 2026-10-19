@@ -62,7 +62,10 @@ C.ScrollView {
             columns: page.columns
             columnSpacing: page.gutter
             rowSpacing: page.gutter
-            uniformCellWidths: true
+            // Added in Qt 6.6: keep the page loadable on the supported Qt 6.5.
+            Component.onCompleted: {
+                if ("uniformCellWidths" in grid) grid["uniformCellWidths"] = true
+            }
         }
     }
 }

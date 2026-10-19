@@ -1,10 +1,10 @@
 #include "controller/GnssController.h"
 
 #include "serial/SerialPort.h"
+#include "util/Paths.h"
 
 #include <QDateTime>
 #include <QDir>
-#include <QStandardPaths>
 #include <QTcpSocket>
 #include <QTextStream>
 #include <QTimeZone>
@@ -18,7 +18,7 @@ constexpr qint64 kStaleMs = 5000;
 
 QString tracksDir()
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)
+    const QString dir = Paths::genericStateLocation()
                         + QStringLiteral("/qmodem/tracks");
     QDir().mkpath(dir);
     return dir;

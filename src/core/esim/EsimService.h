@@ -51,7 +51,7 @@ public:
     bool ipaAvailable() const { return !m_ipaPath.isEmpty(); }
     QString ipaPath() const { return m_ipaPath; }
     QString ipaVersion() const { return m_ipaVersion; }
-    bool busy() const { return m_runner.isRunning() || m_bridge; }
+    bool busy() const { return m_runner.isRunning() || !m_bridge.isNull(); }
     QVariantMap job() const;
     QVariantMap prompt() const { return m_prompt; }
     QVariantList activity() const { return m_activity; }

@@ -202,7 +202,11 @@ int main(int argc, char *argv[])
 
     const ModemPorts ports = cli.isSet(portOpt) ? ModemPorts() : Discovery::find();
     if (command == QLatin1String("ports")) {
-        printJson(ports.toMap());
+        QVariantMap out = ports.toMap();
+        // macOS: what the I/O Registry reports, to check the interface mapping.
+        const QVariantList serial = Discovery::usbSerialPorts();
+        if (!serial.isEmpty()) out.insert(QStringLiteral("usbSerialPorts"), serial);
+        printJson(out);
         return ports.found ? 0 : 1;
     }
     if (command == QLatin1String("profiles")) {

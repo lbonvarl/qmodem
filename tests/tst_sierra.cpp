@@ -158,7 +158,7 @@ private slots:
         QCOMPARE(europe.value("label").toString(), QStringLiteral("Europe"));
         QCOMPARE(europe.value("lteBands").toList(), QVariantList({ 1, 3, 7, 8, 20 }));
         QCOMPARE(presets.at(5).toMap().value("label").toString(), QStringLiteral("North America"));
-        QCOMPARE(presets.at(5).toMap().value("lteBands").toList(), QVariantList({ 7 }));
+        QCOMPARE(presets.at(5).toMap().value("lteBands").toList(), QVariantList{ QVariant(7) });
         QCOMPARE(presets.at(7).toMap().value("gwBands").toStringList(), QStringList());
         QCOMPARE(list.value("lteBands").toList(), QVariantList({ 1, 3, 7, 8, 20, 28 }));
         QCOMPARE(list.value("gwBands").toStringList(), QStringList({ "B8 (900)", "B1 (2100)", "G900E", "G1800" }));

@@ -62,7 +62,7 @@ AtEngine::AtEngine(QObject *parent)
         send(QStringLiteral("AT"), AtRequest::Action, [this](const AtResult &r) {
             m_cmuxRecover = false;
             m_cmuxStarting = false;
-            const auto done = std::move(m_cmuxDone);
+            const auto done = std::exchange(m_cmuxDone, nullptr); // exchange: libc++ leaves a moved-from small std::function set
             emit transportChanged();
             // Closed by the user (reconnect, hold) while verifying: not a lost port.
             const bool interrupted = r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted;
@@ -80,7 +80,7 @@ AtEngine::AtEngine(QObject *parent)
                 // Zephyr ignores SABM on an already connected control channel.
                 // CLD resets that retained link; enable CMUX again on plain AT.
                 m_cmuxRecover = false;
-                const auto done = std::move(m_cmuxDone);
+                const auto done = std::exchange(m_cmuxDone, nullptr);
                 m_closing = true; stopCmux(); m_closing = false;
                 m_cmuxStarting = false; m_needResync = false;
                 startCmux(QStringLiteral("AT#XCMUX=%1").arg(m_cmuxAt), m_cmuxAt, m_cmuxChannels, done);
@@ -93,7 +93,7 @@ AtEngine::AtEngine(QObject *parent)
     connect(m_port, &SerialPort::lost, this, [this](const QString &reason) {
         m_cmux->reset();
         m_cmuxStarting = false;
-        const auto done = std::move(m_cmuxDone);
+        const auto done = std::exchange(m_cmuxDone, nullptr);
         if (done) done(false, reason);
         failAll(AtResult::Status::PortClosed);
         emit openChanged();
@@ -132,7 +132,7 @@ void AtEngine::close()
     stopCmux();
     m_cmuxRecover = false;
     m_cmuxStarting = false;
-    const auto done = std::move(m_cmuxDone);
+    const auto done = std::exchange(m_cmuxDone, nullptr);
     if (done) done(false, m_transportError.isEmpty() ? QStringLiteral("CMUX connection closed") : m_transportError);
     m_port->close();
     m_closing = false;

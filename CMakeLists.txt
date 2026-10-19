@@ -13,11 +13,30 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network DBus Gui Qml Quick QuickCo
 qt_standard_project_setup(REQUIRES 6.5)
 
 option(QMODEM_BUILD_TESTS "Build the test suite" ON)
+option(QMODEM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 # Shown after the version by the programs; empty for a release.
 set(QMODEM_VERSION_SUFFIX "" CACHE STRING "Suffix of the version string (\"-dev\" on development builds)")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+endif()
+
+if(QMODEM_ENABLE_SANITIZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "QMODEM_ENABLE_SANITIZERS requires GCC or Clang")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+# Generated QML modules go to <build>/qml (Qmodem/ next to the qmodem executable would
+# collide on case-insensitive macOS disks); Qt's tools use it as their import root.
+set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
+
+# Qt's macOS frameworks load through @rpath: an install outside a bundle keeps the Qt
+# library directory (qmodem.app carries its own frameworks, see packaging/macos).
+if(APPLE)
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 endif()
 
 add_subdirectory(src/core)
@@ -37,6 +56,7 @@ install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmod
 install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
 install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/ESIM.md docs/NORDIC.md docs/CINTERION.md docs/AT-COMMANDS.md docs/DESIGN.md
+        docs/MACOS.md data/fonts/FontAwesome-OFL.txt
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(FILES tools/nordic/qmodem.conf tools/nordic/serial-modem-1.0.1-nmea.patch
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)

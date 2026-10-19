@@ -78,12 +78,13 @@ does not establish that this modem can produce GNSS fixes or NMEA. qmodem theref
 GNSS controls for this profile. There is no native module NTP integration; qmodem displays
 the module clock and leaves network time-zone updates to standard AT commands.
 
-The USB ID and reported model/firmware were observed on the connected modem. ModemManager
-owned the AT interfaces during integration, so qmodem's live polling and write actions
-could not be exercised without changing ownership. Release 1.4.0 has automated profile,
-discovery, parser, action, and UI-build coverage; the first direct UI run on the modem is
-still needed to validate polling and the ECM data path. Install/update the qmodem udev rule
-from Setup before testing, then close ModemManager's claim on if02 if it is still present.
+The initial 1.4.0 integration was blocked by ModemManager owning the AT interfaces.
+Release 1.4.1 subsequently validated direct qmodem telemetry, SIM retry counters,
+temperature and the eUICC read-out on firmware `02.000`; module-side ping/DNS were also
+validated later as described above. Host ECM connectivity and eSIM profile changes are
+separate validation items, not established by those AT checks. Install/update the qmodem
+udev rule from Setup before testing, then close ModemManager's claim on if02 if it is still
+present.
 
 ## Vendor documents
 

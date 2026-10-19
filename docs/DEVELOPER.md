@@ -283,21 +283,66 @@ ctest --test-dir build --output-on-failure
 | `tst_nmea` | Checksums, coordinates, GGA/RMC/GSA/GSV (NMEA 4.10 signal ids), GnssController track, TTFF, GPX |
 | `tst_euicc` | BER-TLV, APDU builders, EID, ICCID BCD, profile list, EuiccInfo2; SGP.32: eIM configuration, connectivity parameters, eUICC package results, IoT fields, the profile download trigger and its result |
 | `tst_toml` | Theme file parsing |
+| `tst_paths` | State directory: `XDG_STATE_HOME` on every platform, relative paths, Qt test mode, Qt < 6.7 |
 | `tst_library` | Library loading, risk classification, build, completion, user overrides |
+| `tst_pty` | Portable PTY allocation, raw binary round trips, descriptor flags and slave reconnects |
+| `tst_cmux` | CMUX framing, channel negotiation, AT/GNSS/PPP, flow control and recovery on PTYs |
 | `tst_atengine` | The engine on a PTY: echo, CME errors, URC routing, URC completion, timeout and resync, priorities, activity states, PIN masking |
 | `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, Cinterion, unknown device) on fake trees, udev rule vs profiles and helper |
 | `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
 | `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
-| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed |
+| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed (cases that connect to the bridge run on Linux only) |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
+| `tst_screenshots` | Screenshot driver success and failure handling with stand-in simulator/app processes, including stale and missing images |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.
 
+**macOS:** Linux remains the platform for system integration; macOS runs qmodem on CDC-ACM
+modems ([macOS guide](MACOS.md)). The platform differences are few:
+- `device/Discovery` reads the I/O Registry on macOS (`/dev/cu.*`, USB ids, interface numbers,
+  mapping a CDC data interface back to its communication interface); an explicit sysfs root,
+  as in `tst_system`, still reads sysfs.
+- `main.cpp` turns system integration off outside Linux, as `--no-system` does, and Setup hides
+  the Linux checks (`Qt.platform.os`).
+- `Theme` picks Menlo when there is no fontconfig, and registers the bundled Font Awesome 4.7
+  (`data/fonts/`) as a fallback for the Nerd Font icon code points (Qt 6.8+).
+- `serial/Pty`: `posix_openpt` with atomic close-on-exec on Linux, `openpty` and `fcntl` on macOS
+  (libSystem); both raw and non-blocking.
+- `util/Paths` honours `XDG_STATE_HOME` on every platform, so the session suites stay isolated.
+- The APDU bridge authenticates TCP peers through Linux `/proc` and fails closed elsewhere:
+  `tst_esim` skips its 12 cases that connect a client.
+
+```sh
+brew install qt ninja
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+cmake --build build
+ctest --test-dir build --output-on-failure
+QT_QUICK_BACKEND=software PAGES="overview esim" tools/screenshots.sh build
+packaging/macos/make-app.sh build dist   # qmodem.app (with qmodemctl, qmodem-sim) and its zip
+```
+
+Generated QML lives in `build/qml/Qmodem` (`QT_QML_OUTPUT_DIRECTORY`), the import root for
+qmllint and qmlls: a `Qmodem/` directory next to the `qmodem` executable collides on
+case-insensitive macOS disks. A build directory from before this layout may keep a stale
+`build/src/app/Qmodem/`; delete it or use a fresh build directory.
+
+**Sanitizers (GCC or Clang):**
+
+```sh
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_COMPILER=clang++ -DQMODEM_ENABLE_SANITIZERS=ON
+cmake --build build-asan --parallel 2
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+  ctest --test-dir build-asan --output-on-failure
+```
+
 **Without hardware:** `qmodem-sim [--model wp76] [--euicc sgp32]` prints its PTYs. Run
 `qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
-`screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm` or `MODEL=nrf9151-at`, `EUICC=sgp32`, `PAGES="radio gnss"`, `SIZE=1440x2400`, `DELAY=ms` and `OUT=dir` to narrow it down, and
+`screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm`, `MODEL=nrf9151-at`,
+`MODEL=els61` or `MODEL=eg91`, `EUICC=sgp32`, `PAGES="radio gnss"`, `SIZE=1440x2400`,
+`DELAY=ms` and `OUT=dir` to narrow it down, and
 `XDG_CONFIG_HOME=/tmp/x tools/screenshots.sh` for a clean settings file. Screenshots use GPU
 rendering when available (the map tint needs it). CI forces the software renderer. Offscreen GPU
 rendering does not start on every machine (it aborts on a MacBook Pro A1708 with Intel graphics,
@@ -305,18 +350,29 @@ rendering does not start on every machine (it aborts on a MacBook Pro A1708 with
 `MODEL=nrf9151 PAGES=gnss`) on screen instead (`QT_QPA_PLATFORM=wayland` and the same
 `--screenshot` options, with the window floated at 1440x940; scale the capture down by the
 display's scale factor), or on a machine where offscreen GPU rendering works.
+The script fails if the simulator does not start, the GUI exits unsuccessfully, or a capture
+is missing/empty. It removes stale images before capturing and keeps per-page and simulator
+logs alongside the images for CI diagnostics.
 
 **On hardware:** `qmodemctl status`, `eid`, `gnss` and `data` are quick read-only smoke tests.
 Run them with the GUI closed.
 
 ## CI
 
-`.github/workflows/ci.yml` runs in an Arch container on every push:
-1. builds the project
-2. runs `ctest`
-3. installs into a staging directory and runs the *installed* binary from outside the build
-   tree, which catches QML module packaging problems
-4. renders four pages against the simulator and uploads them as an artifact
+`.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
+- **Rolling Linux/Qt (Arch):** a GCC release build and a Clang debug build with ASan/UBSan;
+  both run all tests, with leak detection enabled on the sanitizer job.
+- **Minimum Qt:** a Linux build, all tests and UI screenshot smoke tests against Qt 6.5.3.
+- **macOS:** Qt 6.8.3 for `arm64;x86_64`, macOS 12 target, on a case-insensitive filesystem:
+  all tests, installed-app and simulator screenshot smoke tests. `packaging/macos/make-app.sh`
+  then builds `qmodem.app`; with the Qt installation hidden, the bundle's own simulator and GUI
+  render the nRF9151 pages. The zip is uploaded as the `qmodem-macos` artifact.
+- **Release screenshots:** EC25 including eSIM, WP76, all three Nordic firmware modes,
+  Cinterion ELS61, EG91 and the SGP.32 eSIM page. Both Linux and macOS run the installed
+  executable from outside the build tree, catching embedded-QML packaging regressions.
+
+CTest JUnit results, failure logs and screenshot diagnostics are uploaded even on failure.
+Jobs have time limits; newer commits cancel obsolete runs on the same ref.
 
 ## Releasing
 
@@ -324,11 +380,13 @@ Run them with the GUI closed.
    `packaging/PKGBUILD`.
 2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI changed.
 3. Commit, push and wait for CI to pass.
-4. Tag and publish:
+4. Tag and publish, attaching the Arch package and the macOS bundle from that commit's CI run:
    ```sh
    git tag -a vX.Y.Z -m "qmodem X.Y.Z" && git push origin vX.Y.Z
    (cd packaging && makepkg -fC)
-   gh release create vX.Y.Z packaging/qmodem-X.Y.Z-1-x86_64.pkg.tar.zst --notes-file <notes>
+   gh run download <run-id> --name qmodem-macos --dir dist
+   gh release create vX.Y.Z packaging/qmodem-X.Y.Z-1-x86_64.pkg.tar.zst \
+     dist/qmodem-X.Y.Z-macos.zip --notes-file <notes>
    ```
 
 ## Privacy rule for fixtures

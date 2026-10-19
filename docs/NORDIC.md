@@ -58,6 +58,9 @@ With the GUI closed, check the main port:
 ./build/src/app/qmodem --at /dev/ttyACM0 --profile nordic-nrf9151
 ```
 
+On macOS the ports are `/dev/cu.usbmodem…` and there is no udev rule or ModemManager to deal
+with; see the [macOS guide](MACOS.md).
+
 Use **Setup → Update rule** for an older installed udev rule. The rule ignores both
 Thingy UART interfaces in ModemManager. For source builds, the manual equivalent is
 `sudo packaging/qmodem-setup install-rule`. The binary trace port is never opened by

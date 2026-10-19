@@ -5,50 +5,219 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Every main commit keeps a complete run; superseded PR pushes are cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-test:
+    name: Linux / ${{ matrix.name }}
     runs-on: ubuntu-latest
     container: archlinux:latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: release
+            compiler: g++
+            build-type: Release
+            sanitizers: "OFF"
+          - name: ASan + UBSan
+            compiler: clang++
+            build-type: Debug
+            sanitizers: "ON"
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel cmake ninja git \
+          pacman -Syu --noconfirm --needed base-devel clang llvm cmake ninja git \
             qt6-base qt6-declarative qt6-shadertools qt6-wayland
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DQMODEM_ENABLE_SANITIZERS=${{ matrix.sanitizers }}
       - name: Build
-        run: cmake --build build
+        run: cmake --build build --parallel 2
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
       - name: Installed binary smoke test
+        if: matrix.sanitizers == 'OFF'
         # The installed app must find its QML module inside the binary,
         # not in the build tree.
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
+          QT_FORCE_STDERR_LOGGING: "1"
         run: |
           DESTDIR=$PWD/stage cmake --install build
           cd /
-          "$GITHUB_WORKSPACE/stage/usr/local/bin/qmodem" --no-system --at /dev/null-qmodem \
-            --screenshot /tmp/installed.png --screenshot-delay 2000
+          XDG_CONFIG_HOME="$RUNNER_TEMP/installed-config" \
+            "$GITHUB_WORKSPACE/stage/usr/local/bin/qmodem" --no-system --at /dev/null-qmodem \
+            --page esim --screenshot /tmp/installed.png --screenshot-delay 2000
           test -s /tmp/installed.png
       - name: Screenshot smoke test
+        if: matrix.sanitizers == 'OFF'
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
           DELAY: "5000"
-          PAGES: "overview radio terminal setup"
+          PAGES: "overview radio esim terminal setup"
+          XDG_CONFIG_HOME: ${{ runner.temp }}/screenshots-config
+          XDG_STATE_HOME: ${{ runner.temp }}/screenshots-state
         run: |
           tools/screenshots.sh build
           MODEL=wp76 OUT=screenshots/wp76 PAGES="radio device" tools/screenshots.sh build
           MODEL=nrf9151 OUT=screenshots/nordic PAGES="radio data gnss setup" tools/screenshots.sh build
+          MODEL=nrf9151-sm OUT=screenshots/nordic-sm PAGES="radio data gnss" tools/screenshots.sh build
+          MODEL=nrf9151-at OUT=screenshots/nordic-at PAGES="radio gnss" tools/screenshots.sh build
+          MODEL=els61 OUT=screenshots/els61 PAGES="radio sim data device" tools/screenshots.sh build
+          MODEL=eg91 OUT=screenshots/eg91 PAGES="overview radio device" tools/screenshots.sh build
+          EUICC=sgp32 OUT=screenshots/sgp32 PAGES=esim SIZE=1440x2400 DELAY=9000 tools/screenshots.sh build
       - uses: actions/upload-artifact@v4
+        if: always() && matrix.sanitizers == 'OFF'
         with:
           name: screenshots
+          path: screenshots/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-tests-${{ matrix.sanitizers }}
           path: |
-            screenshots/*.png
-            screenshots/wp76/*.png
-            screenshots/nordic/*.png
+            build/results.xml
+            build/Testing/Temporary/
+
+  minimum-qt:
+    name: Linux / Qt 6.5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev \
+            libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-dev
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.5.3'
+          modules: qtshadertools
+          cache: true
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
+      - name: Minimum-Qt UI smoke test
+        env:
+          QT_QUICK_BACKEND: software
+          PAGES: "overview esim"
+          DELAY: "5000"
+          XDG_CONFIG_HOME: ${{ runner.temp }}/qt65-config
+          XDG_STATE_HOME: ${{ runner.temp }}/qt65-state
+        run: tools/screenshots.sh build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qt65-tests
+          path: |
+            build/results.xml
+            build/Testing/Temporary/
+            screenshots/
+
+  macos:
+    # Universal (arm64 + x86_64) build for macOS 12+, packaged as qmodem.app.
+    name: macOS / Qt 6.8 universal
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: brew install ninja
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtshadertools
+          cache: true
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+      - name: Build
+        run: cmake --build build --parallel 3
+      - name: Test
+        # tst_esim skips the cases that connect to the APDU bridge: it authenticates
+        # TCP peers through Linux /proc and fails closed elsewhere.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
+      - name: Installed binary smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QT_FORCE_STDERR_LOGGING: "1"
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/qmodem-install"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/qmodem-install/bin/qmodem" --no-system --at /dev/null-qmodem \
+            --page esim --screenshot "$RUNNER_TEMP/installed.png" --screenshot-delay 2000
+          test -s "$RUNNER_TEMP/installed.png"
+      - name: PTY simulator screenshot smoke test
+        env:
+          QT_QUICK_BACKEND: software
+          PAGES: "overview esim"
+          DELAY: "5000"
+        run: tools/screenshots.sh build
+      - name: Bundle
+        run: packaging/macos/make-app.sh build dist
+      - name: Bundle smoke test
+        # With the Qt installation hidden, the bundle must carry every framework,
+        # plugin and QML module: run its own simulator and GUI (nRF9151 model).
+        env:
+          QT_QUICK_BACKEND: software
+          QMODEM_BIN: dist/qmodem.app/Contents/MacOS/qmodem
+          QMODEM_SIM_BIN: dist/qmodem.app/Contents/MacOS/qmodem-sim
+          MODEL: nrf9151
+          OUT: screenshots/bundle-nordic
+          PAGES: "overview radio gnss setup"
+          DELAY: "6000"
+        run: |
+          lipo -archs dist/qmodem.app/Contents/MacOS/qmodem
+          otool -L dist/qmodem.app/Contents/MacOS/qmodem
+          dist/qmodem.app/Contents/MacOS/qmodemctl --version
+          mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.hidden"
+          trap 'mv "$QT_ROOT_DIR.hidden" "$QT_ROOT_DIR"' EXIT
+          unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
+          tools/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qmodem-macos
+          path: dist/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-tests
+          path: |
+            build/results.xml
+            build/Testing/Temporary/
+            screenshots/

@@ -1,11 +1,10 @@
 #include "at/AtEngine.h"
 #include "controller/GnssController.h"
 #include "serial/Cmux.h"
+#include "serial/Pty.h"
 #include <QSocketNotifier>
 #include <QtTest>
 #include <fcntl.h>
-#include <pty.h>
-#include <termios.h>
 #include <unistd.h>
 
 // A modem peer, retaining binary PPP data separately from AT text. Its
@@ -14,11 +13,7 @@ class Peer : public QObject
 {
 public:
     Peer() {
-        char name[128];
-        if (openpty(&master, &slave, name, nullptr, nullptr)) return;
-        path = QString::fromLatin1(name);
-        termios a{};tcgetattr(slave,&a);cfmakeraw(&a);tcsetattr(slave,TCSANOW,&a);
-        fcntl(master,F_SETFL,fcntl(master,F_GETFL)|O_NONBLOCK);
+        if (!openRawPty(master, slave, path)) return;
         auto *n = new QSocketNotifier(master,QSocketNotifier::Read,this);
         connect(n,&QSocketNotifier::activated,this,[this]{read();});
     }

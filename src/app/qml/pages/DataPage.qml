@@ -82,7 +82,8 @@ Page {
 
         Label {
             visible: !App.systemIntegration
-            text: qsTr("System integration is disabled (--no-system). NetworkManager and ModemManager are not used.")
+            text: Qt.platform.os === "linux" ? qsTr("System integration is disabled (--no-system). NetworkManager and ModemManager are not used.")
+                                             : qsTr("NetworkManager and ModemManager are Linux services: qmodem cannot manage the host data connection here.")
             color: Theme.yellow
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

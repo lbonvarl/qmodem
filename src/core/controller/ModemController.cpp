@@ -6,6 +6,7 @@
 #include "ec25/Ec25Parsers.h"
 #include "ec25/Ec25Tables.h"
 #include "uicc/Euicc.h"
+#include "util/Paths.h"
 #include "util/Series.h"
 #include "util/Settings.h"
 #include "nordic/NordicParsers.h"
@@ -15,7 +16,6 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QRegularExpression>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <memory>
@@ -32,7 +32,7 @@ const char *const kGroups[] = { "identity", "sim", "config", "fast", "medium", "
 
 QString channelsFile()
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)
+    const QString dir = Paths::genericStateLocation()
                         + QStringLiteral("/qmodem");
     QDir().mkpath(dir);
     return dir + QStringLiteral("/open-channels");

@@ -36,9 +36,13 @@ namespace Discovery {
 
 inline constexpr const char *SysfsUsbDevices = "/sys/bus/usb/devices";
 
-// First USB device matching a modem profile.
+// First USB device matching a modem profile. On macOS the default root reads the
+// I/O Registry instead of sysfs (/dev/cu.* ports); an explicit root still reads sysfs.
 ModemPorts find(const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
 // Resolve the ports of one device directory against a profile.
 ModemPorts portsFor(const QString &deviceDir, const ModemProfile &profile);
+// Every USB serial port with its USB ids and interface (macOS only, for
+// `qmodemctl ports`); empty on Linux, where sysfs shows the same.
+QVariantList usbSerialPorts();
 
 } // namespace Discovery

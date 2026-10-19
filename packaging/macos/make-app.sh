@@ -1,0 +1,43 @@
+#!/bin/bash
+# Assemble a self-contained, ad-hoc signed qmodem.app (the GUI, qmodemctl and
+# qmodem-sim) from a macOS build, then zip it.
+#   packaging/macos/make-app.sh <build-dir> <out-dir>
+# Needs Qt's macdeployqt and qmake on PATH. Prints the zip's path.
+set -euo pipefail
+
+BUILD=${1:?usage: make-app.sh <build-dir> <out-dir>}
+OUT=${2:?usage: make-app.sh <build-dir> <out-dir>}
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+VERSION=$("$BUILD/src/cli/qmodemctl" --version | awk '{ print $NF }')
+MINIMUM=$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[A-Z]*=//p' "$BUILD/CMakeCache.txt")
+APP=$OUT/qmodem.app
+
+mkdir -p "$OUT"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BUILD/src/app/qmodem" "$BUILD/src/cli/qmodemctl" "$BUILD/tools/sim/qmodem-sim" "$APP/Contents/MacOS/"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINIMUM_SYSTEM_VERSION@/${MINIMUM:-12.0}/g" \
+  "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
+cp "$ROOT/data/fonts/FontAwesome-OFL.txt" "$APP/Contents/Resources/"
+
+# Frameworks, plugins and the QML modules the pages import; the Qmodem module
+# itself is compiled into the executable.
+macdeployqt "$APP" -qmldir="$ROOT/src/app/qml" -always-overwrite \
+  -executable="$APP/Contents/MacOS/qmodemctl" -executable="$APP/Contents/MacOS/qmodem-sim"
+
+# The offscreen platform renders --screenshot without a display (smoke tests,
+# tools/screenshots.sh). It finds the bundle's frameworks through its rpath.
+PLUGINS=$(qmake -query QT_INSTALL_PLUGINS)
+mkdir -p "$APP/Contents/PlugIns/platforms"
+cp "$PLUGINS/platforms/libqoffscreen.dylib" "$APP/Contents/PlugIns/platforms/"
+install_name_tool -add_rpath @loader_path/../../Frameworks "$APP/Contents/PlugIns/platforms/libqoffscreen.dylib"
+
+# Ad hoc: Apple silicon runs only signed code, and editing the binaries above
+# invalidated the linker's signatures. Not notarized.
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+
+ZIP=$OUT/qmodem-$VERSION-macos.zip
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+echo "$ZIP"

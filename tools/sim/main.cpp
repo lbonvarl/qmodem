@@ -11,6 +11,7 @@
 
 #include "Transcript.h"
 #include "serial/Cmux.h"
+#include "serial/Pty.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -25,10 +26,8 @@
 #include <QTimer>
 #include <QtMath>
 
+#include <cerrno>
 #include <cstdio>
-#include <fcntl.h>
-#include <pty.h>
-#include <termios.h>
 #include <unistd.h>
 
 namespace {
@@ -36,22 +35,15 @@ namespace {
 struct Pty
 {
     int master = -1;
+    int slaveFd = -1;
     QString slave;
 };
 
 Pty openPty()
 {
     Pty p;
-    int slave = -1;
-    char name[128] = {};
-    if (::openpty(&p.master, &slave, name, nullptr, nullptr) != 0) return p;
-    termios tio{};
-    tcgetattr(slave, &tio);
-    cfmakeraw(&tio);
-    tcsetattr(slave, TCSANOW, &tio);
     // Keep the slave open so the master does not see EIO between clients.
-    p.slave = QString::fromLatin1(name);
-    fcntl(p.master, F_SETFL, fcntl(p.master, F_GETFL) | O_NONBLOCK);
+    openRawPty(p.master, p.slaveFd, p.slave);
     return p;
 }
 
@@ -105,16 +97,29 @@ public:
         if (m_nordic && coldBoot) { m_cfun = 0; m_simInitialized = false; m_lteActive = false; m_gnssActive = false; }
         m_at = openPty();
         m_nmea = openPty();
+        if (!ok()) return;
         auto *n = new QSocketNotifier(m_at.master, QSocketNotifier::Read, this);
         connect(n, &QSocketNotifier::activated, this, &Simulator::onAtReadable);
         auto *nn = new QSocketNotifier(m_nmea.master, QSocketNotifier::Read, this);
         connect(nn, &QSocketNotifier::activated, this, &Simulator::onNmeaReadable);
+        m_atWrite = new QSocketNotifier(m_at.master, QSocketNotifier::Write, this);
+        m_atWrite->setEnabled(false);
+        connect(m_atWrite, &QSocketNotifier::activated, this, [this] { flush(m_at.master, m_atOut, m_atWrite); });
+        m_nmeaWrite = new QSocketNotifier(m_nmea.master, QSocketNotifier::Write, this);
+        m_nmeaWrite->setEnabled(false);
+        connect(m_nmeaWrite, &QSocketNotifier::activated, this, [this] { flush(m_nmea.master, m_nmeaOut, m_nmeaWrite); });
         // The WP7607's USB NMEA port streams only after "$GPS_START" is written to it.
         m_nmeaStreaming = !m_wp76 && !m_els61 && !m_eg91; // the ELS61 and EG91-E have no GNSS receiver
         connect(&m_nmeaTimer, &QTimer::timeout, this, &Simulator::emitNmea);
         m_nmeaTimer.start(1000);
         connect(&m_walk, &QTimer::timeout, this, &Simulator::walkRadio);
         m_walk.start(1000);
+    }
+
+    ~Simulator() override
+    {
+        for (int fd : {m_at.master, m_at.slaveFd, m_nmea.master, m_nmea.slaveFd})
+            if (fd >= 0) ::close(fd);
     }
 
     QString atPath() const { return m_at.slave; }
@@ -133,7 +138,21 @@ private:
             for (qsizetype i = 0; i < b.size(); i += 127) sendWire(CmuxWire::frame(1, 0xef, b.mid(i, 127)));
         } else sendWire(b);
     }
-    void sendWire(const QByteArray &b) { if (::write(m_at.master, b.constData(), b.size()) < 0) { /* client gone */ } }
+    void sendWire(const QByteArray &b) { m_atOut += b; flush(m_at.master, m_atOut, m_atWrite); }
+    // A write may take only part of the data (a macOS PTY holds about 1 KB): keep
+    // the rest until the reader drains the port. Without a reader, keep 64 KiB.
+    static void flush(int fd, QByteArray &pending, QSocketNotifier *notifier)
+    {
+        while (!pending.isEmpty()) {
+            const ssize_t n = ::write(fd, pending.constData(), size_t(pending.size()));
+            if (n > 0) pending.remove(0, n);
+            else if (n < 0 && errno == EINTR) continue;
+            else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) pending.clear(); // client gone
+            else break;
+        }
+        if (pending.size() > 65536) pending.remove(0, pending.size() - 65536);
+        if (notifier) notifier->setEnabled(!pending.isEmpty());
+    }
     void receiveCmux(const QByteArray &bytes) {
         for (const auto &f : m_cmuxDecoder.feed(bytes)) {
             const int type = f.control & ~0x10;
@@ -1029,8 +1048,8 @@ private:
     void writeNmea(const QString &body)
     {
         if (!m_nmeaStreaming) return;
-        const QByteArray b = (checksum(body) + QStringLiteral("\r\n")).toLatin1();
-        if (::write(m_nmea.master, b.constData(), b.size()) < 0) { /* reader gone */ }
+        m_nmeaOut += (checksum(body) + QStringLiteral("\r\n")).toLatin1();
+        flush(m_nmea.master, m_nmeaOut, m_nmeaWrite);
     }
 
     void emitNmea()
@@ -1144,6 +1163,9 @@ private:
     QSet<int> m_channels;
     int m_nextChannel = 1;
     QByteArray m_pending;
+    QByteArray m_atOut, m_nmeaOut; // written to the PTYs when they have room
+    QSocketNotifier *m_atWrite = nullptr;
+    QSocketNotifier *m_nmeaWrite = nullptr;
 };
 
 } // namespace

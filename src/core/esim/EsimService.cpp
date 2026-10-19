@@ -3,6 +3,7 @@
 #include "controller/ModemController.h"
 #include "esim/ApduBridge.h"
 #include "uicc/Euicc.h"
+#include "util/Paths.h"
 #include "util/Settings.h"
 
 #include <QDateTime>
@@ -12,7 +13,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <algorithm>
@@ -168,7 +168,7 @@ QVariantMap EsimService::job() const
 
 QString EsimService::exportDir()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/qmodem/esim");
+    return Paths::genericStateLocation() + QStringLiteral("/qmodem/esim");
 }
 
 void EsimService::detectTool()

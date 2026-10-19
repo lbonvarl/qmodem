@@ -6,7 +6,8 @@ import Qmodem.Core
 Page {
     id: page
     title: qsTr("Setup")
-    subtitle: qsTr("Host prerequisites. Privileged fixes run through pkexec and ask for your password.")
+    subtitle: page.linux ? qsTr("Host prerequisites. Privileged fixes run through pkexec and ask for your password.")
+                         : qsTr("Modem and session checks. ModemManager, NetworkManager and udev are Linux services and are not used here.")
     headerActions: [
         QButton { text: qsTr("Re-check"); glyph: Icons.refresh; onClicked: { App.system.refresh(); App.mm.refresh(); App.nm.refresh() } }
     ]
@@ -22,6 +23,8 @@ Page {
     readonly property bool ruleCovers: !ports.vendorId || (App.system.portRuleInstalled && App.system.portRuleCovers(ports.vendorId, ports.productId))
     readonly property string knownIds: App.modemProfiles.filter(p => p.usb && p.usb.length).map(p => p.vendor + " " + p.name + " " + p.usb.join("/")).join(", ")
     readonly property bool hostData: App.modem.capabilities.hostData !== false
+    // uucp, udev rules, ModemManager and NetworkManager only exist on Linux.
+    readonly property bool linux: Qt.platform.os === "linux"
 
     Card {
         title: qsTr("%1 notes").arg(App.modem.profile.name || qsTr("Modem"))
@@ -83,12 +86,13 @@ Page {
     Check {
         title: page.ports.found && page.prof.name ? qsTr("%1 %2 detected").arg(page.prof.vendor).arg(page.prof.name) : qsTr("Modem detected")
         status: page.ports.found ? (page.prof.resolvedBy === "fallback" ? 1 : 0) : 2
-        detail: !page.ports.found ? qsTr("No supported USB modem found (%1). Check the cable/adapter and `lsusb`, or add a profile in %2.").arg(page.knownIds).arg(App.displayPath(App.modemProfileDirectory))
+        detail: !page.ports.found ? qsTr("No supported USB modem found (%1). Check the cable/adapter and %3, or add a profile in %2.").arg(page.knownIds).arg(App.displayPath(App.modemProfileDirectory)).arg(page.linux ? "`lsusb`" : "`qmodemctl ports`")
               : page.prof.resolvedBy === "fallback" ? qsTr("%1 at %2: no profile matches, using generic 3GPP commands only.").arg(page.ports.product || page.ports.at).arg(page.ports.usbPath || page.ports.at)
               : qsTr("%1 at %2 (profile %3)").arg(page.productName).arg(page.ports.usbPath || page.ports.at).arg(page.prof.id || page.ports.profileId)
     }
     Check {
         title: qsTr("Serial port access (uucp group)")
+        visible: page.linux
         status: App.system.inUucpGroup ? 0 : App.system.uucpPending ? 1 : 2
         detail: App.system.inUucpGroup ? qsTr("%1 is in uucp; serial ports are accessible.").arg(App.system.user)
               : App.system.uucpPending ? qsTr("You were added to uucp but this session predates it. Log out and back in.")
@@ -100,7 +104,7 @@ Page {
     }
     Check {
         title: qsTr("ModemManager running")
-        visible: page.hostData
+        visible: page.hostData && page.linux
         status: !App.systemIntegration ? 3 : App.mm.running ? 0 : App.mm.installed ? 1 : 2
         detail: !App.systemIntegration ? qsTr("Integration disabled (--no-system).")
               : App.mm.running ? qsTr("ModemManager runs the data call for NetworkManager (state: %1).").arg(App.mm.state || "?")
@@ -113,6 +117,7 @@ Page {
     }
     Check {
         title: page.hostData ? qsTr("Port rule: ModemManager leaves qmodem's AT port available") : qsTr("Port rule: ModemManager leaves the modem's ports to qmodem")
+        visible: page.linux
         status: !page.ports.vendorId ? 3 : App.system.portRuleInstalled && page.ruleCovers ? 0 : (App.mm.running ? 2 : 1)
         detail: !page.ports.vendorId ? qsTr("Using a port override; USB rule coverage cannot be checked.")
               : !App.system.portRuleInstalled ? (page.hostData
@@ -132,13 +137,14 @@ Page {
     }
     Check {
         title: qsTr("No port conflict")
+        visible: page.linux
         status: !App.systemIntegration || !App.mm.running ? 3 : App.mm.conflicts.length ? 2 : 0
         detail: App.mm.conflicts.length ? qsTr("ModemManager still uses: %1. Install the rule (above) — it restarts ModemManager.").arg(App.mm.conflicts.join(", "))
               : App.mm.running ? qsTr("ModemManager does not use %1.").arg(page.atName) : qsTr("ModemManager not running.")
     }
     Check {
         title: qsTr("NetworkManager and mobile radio")
-        visible: page.hostData
+        visible: page.hostData && page.linux
         status: !App.systemIntegration ? 3 : !App.nm.available ? 2 : App.nm.wwanEnabled ? 0 : 1
         detail: !App.nm.available ? qsTr("NetworkManager is not running.")
               : App.nm.wwanEnabled ? qsTr("WWAN radio enabled%1.").arg(App.nm.device.length ? qsTr(", modem device %1").arg(App.nm.device) : qsTr(", waiting for ModemManager to expose the modem"))
@@ -148,7 +154,7 @@ Page {
     }
     Check {
         title: qsTr("Data profile")
-        visible: page.hostData
+        visible: page.hostData && page.linux
         status: !App.systemIntegration ? 3 : App.nm.profiles.length ? 0 : 1
         detail: App.nm.profiles.length ? qsTr("%1 gsm profile(s): %2").arg(App.nm.profiles.length).arg(App.nm.profiles.map(p => p.name + " (" + (p.apn || "?") + ")").join(", "))
                                       : qsTr("No NetworkManager gsm profile yet. Create one on the Data page.")
