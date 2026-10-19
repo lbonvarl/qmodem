@@ -1,3 +1,4 @@
 CompileFlags:
+  CompilationDatabase: build
   # Qt adds this GCC-only flag; clangd rejects it and loses all includes.
   Remove: [-mno-direct-extern-access]
