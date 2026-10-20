@@ -26,7 +26,7 @@ jobs:
       - name: Install package inspection tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes zstd binutils
+          sudo apt-get install --yes zstd xz-utils binutils
 
       - name: Prepare Arch Linux ARM build root
         shell: bash
@@ -51,8 +51,7 @@ jobs:
             pacman-key --populate archlinuxarm
             pacman -Syu --noconfirm
             pacman -S --needed --noconfirm base-devel cmake ninja \
-              qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit zstd
-            printf '\nPKGEXT=".pkg.tar.zst"\n' >> /etc/makepkg.conf
+              qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit
             useradd --create-home builder
           '
 
@@ -72,7 +71,13 @@ jobs:
             'cd /home/builder/qmodem/packaging && makepkg --packagelist' | sed -n '1p')
           printf 'Package path: %s\n' "$package_path"
           test -n "$package_path"
-          sudo cp "$rootfs$package_path" dist/
+          package_name=${package_path##*/}
+          xz_package="dist/$package_name"
+          zstd_package="dist/${package_name%.xz}.zst"
+          sudo cp "$rootfs$package_path" "$xz_package"
+          xz --decompress --stdout "$xz_package" \
+            | zstd --threads=0 --quiet -19 --stdout > "$zstd_package"
+          rm "$xz_package"
           sudo chown -R "$USER":"$(id -gn)" dist
           package=(dist/qmodem-[0-9]*.pkg.tar.zst)
           tar --use-compress-program=unzstd -xOf "${package[0]}" .PKGINFO \
