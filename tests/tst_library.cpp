@@ -109,6 +109,11 @@ private slots:
         QTest::newRow("identification") << "ATI1" << "R" << true;
         QTest::newRow("extended error") << "AT+CEER" << "R" << true;
         QTest::newRow("nordic version") << "AT%SHORTSWVER" << "R" << true;
+        QTest::newRow("pin retries for one code") << "AT+CPINR=\"SIM PIN\"" << "R" << true;
+        QTest::newRow("addresses of one context") << "AT+CGPADDR=0" << "R" << true;
+        QTest::newRow("test form of a dangerous command") << "AT+CPWD=?" << "R" << true;
+        QTest::newRow("cinterion setting read") << "AT^SCFG=\"Radio/Band\"" << "R" << true;
+        QTest::newRow("cinterion setting write") << "AT^SCFG=\"Radio/Band\",\"1\"" << "W" << false;
     }
 
     // Every entry built with its defaults is recognised, and never as less risky than it is.

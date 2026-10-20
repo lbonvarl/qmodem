@@ -13,7 +13,10 @@ Settings::Settings(QObject *parent)
     // mode of an existing file when it rewrites it.
     const QFileInfo ini(m_s.fileName());
     if (ini.dir().dirName() == QLatin1String("qmodem")) Paths::restrictDir(ini.absolutePath());
-    if (!ini.exists()) QFile(ini.filePath()).open(QIODevice::WriteOnly);
+    if (!ini.exists()) {
+        QFile created(ini.filePath());
+        if (created.open(QIODevice::WriteOnly)) created.close();
+    }
     Paths::restrictFile(ini.filePath());
 
     // v1.0 kept one list, always for the EC25.

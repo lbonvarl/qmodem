@@ -232,25 +232,22 @@ QString bandMask(const QVariantList &bands)
 QVariantMap bandLock(const QStringList &lines, const QVariantList &supported)
 {
     const auto f = AtParse::firstFields(lines, QStringLiteral("%XBANDLOCK"));
-    // <permanent>,<runtime>[,<protected>], or with mfw 2.0.x <permanent>,<runtime>
-    // followed by the LTE-M and NB-IoT permanent and runtime masks.
-    if (f.size() != 2 && f.size() != 3 && f.size() != 6) return {};
+    // <permanent>,<runtime>[,<protected>]; mfw 2.0.4 answers six fields. The
+    // extra ones are kept as they are, and like the others, any set mask limits the bands.
+    if (f.size() < 2 || f.size() > 6) return {};
     for (const auto &mask : f)
         if (!mask.isEmpty() && !QRegularExpression(QStringLiteral("^[01]{1,88}$")).match(mask).hasMatch()) return {};
-    auto allows = [](const QString &mask, const QVariant &band) { return mask.isEmpty() || bandsFromMask(mask).contains(band); };
     QVariantList bands;
     for (const auto &b : supported) {
         bool allowed = true;
-        for (int i = 0; i < (f.size() == 6 ? 2 : int(f.size())); ++i) allowed = allowed && allows(f[i], b);
-        // A band locked out of one RAT can still serve the other.
-        if (f.size() == 6) allowed = allowed && ((allows(f[2], b) && allows(f[3], b)) || (allows(f[4], b) && allows(f[5], b)));
+        for (const auto &mask : f)
+            if (!mask.isEmpty() && !bandsFromMask(mask).contains(b)) allowed = false;
         if (allowed) bands << b;
     }
     QVariantMap m{ { QStringLiteral("permanentMask"), f[0] }, { QStringLiteral("runtimeMask"), f[1] },
-                   { QStringLiteral("lteBands"), bands }, { QStringLiteral("lteMask"), bandMask(bands) } };
-    if (f.size() == 3) m.insert(QStringLiteral("protectedMask"), f[2]);
-    if (f.size() == 6) m.insert(QStringLiteral("ratMasks"), QVariantMap{ { QStringLiteral("lteM"), QStringList{ f[2], f[3] } },
-                                                                         { QStringLiteral("nbIot"), QStringList{ f[4], f[5] } } });
+                   { QStringLiteral("protectedMask"), f.value(2) }, { QStringLiteral("lteBands"), bands },
+                   { QStringLiteral("lteMask"), bandMask(bands) } };
+    if (f.size() > 3) m.insert(QStringLiteral("otherMasks"), QStringList(f.mid(3)));
     return m;
 }
 

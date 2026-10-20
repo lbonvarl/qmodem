@@ -414,20 +414,21 @@ private:
                 urcLater(30, QStringLiteral("%XSIM: %1").arg(m_simInitialized ? 1 : 0));
             return;
         }
-        if (!m_simInitialized && (up == QLatin1String("AT+CPIN?") || up == QLatin1String("AT+CPINR")
+        if (!m_simInitialized && (up == QLatin1String("AT+CPIN?") || up.startsWith(QLatin1String("AT+CPINR"))
             || up == QLatin1String("AT+CIMI") || up == QLatin1String("AT+CNUM") || up == QLatin1String("AT%XICCID")
             || up.startsWith(QLatin1String("AT+CLCK")) || up.startsWith(QLatin1String("AT+CRSM")))) {
             reply({}, QStringLiteral("ERROR")); return;
         }
         static const QHash<QString, QStringList> fixed = {
-            { "AT", {} }, { "AT+CMEE=2", {} }, { "AT+CGMI", { "Nordic Semiconductor ASA" } },
+            // Like mfw 2.0.4: numeric CMEE only, +CPINR per code.
+            { "AT", {} }, { "AT+CMEE=1", {} }, { "AT+CGMI", { "Nordic Semiconductor ASA" } },
             { "AT+CGMM", { "nRF9151" } }, { "AT+CGMR", { "mfw_nrf91x1_2.0.4" } },
             { "AT+CGSN=1", { "+CGSN: \"356938035643809\"" } },
             { "AT%HWVERSION", { "%HWVERSION: nRF9151 LACA A1" } },
             { "AT%XMODEMUUID", { "%XMODEMUUID: 00000000-0000-0000-0000-000000000001" } },
             { "AT+CPIN?", { "+CPIN: READY" } }, { "AT+CLCK=\"SC\",2", { "+CLCK: 0" } },
             { "AT+CIMI", { "001010123456789" } }, { "AT+CNUM", {} },
-            { "AT+CPINR", { "+CPINR: \"SIM PIN\",3", "+CPINR: \"SIM PUK\",10", "+CPINR: \"SIM PIN2\",3", "+CPINR: \"SIM PUK2\",10" } },
+            { "AT+CPINR=\"SIM PIN\"", { "+CPINR: \"SIM PIN\",3" } }, { "AT+CPINR=\"SIM PUK\"", { "+CPINR: \"SIM PUK\",10" } },
             { "AT%XICCID", { "%XICCID: 8988211000000000001" } },
             { "AT+CRSM=176,28486,0,0,17", { "+CRSM: 144,0,\"0053696D4E6574FFFFFFFFFFFFFFFFFFFF\"" } },
             { "AT+CSCON?", { "+CSCON: 0,0" } },

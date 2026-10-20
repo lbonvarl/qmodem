@@ -72,7 +72,7 @@ Page {
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Manufacturer"); value: page.id_.manufacturer }
         Field { label: qsTr("Model"); value: page.id_.model }
-        Field { label: qsTr("Revision"); value: page.id_.revision }
+        Field { label: qsTr("Revision"); value: page.id_.revision; visible: page.id_.revision !== undefined } // none on Nordic (no ATI)
         Field { visible: page.id_.slmVersion !== undefined; label: qsTr("Serial LTE Modem"); value: page.id_.slmVersion }
         Field { visible: page.id_.serialModemVersion !== undefined; label: qsTr("Serial Modem"); value: page.id_.serialModemVersion }
         Field { label: qsTr("Firmware"); value: page.id_.firmware; wrap: true; visible: page.id_.firmware !== page.id_.revision }

@@ -175,13 +175,13 @@ private slots:
         QVERIFY(N::bandsFromMask("10x1").isEmpty());
         const auto lock = N::bandLock({ "%XBANDLOCK: \"101\",\"100\",\"\"" }, { 1, 3, 65 });
         QCOMPARE(lock.value("lteBands").toList(), QVariantList{ 3 });
-        // mfw 2.0.x adds the LTE-M and NB-IoT permanent and runtime masks.
+        // mfw 2.0.4 answers six fields.
         const auto none = N::bandLock({ "%XBANDLOCK: \"\",\"\",\"\",\"\",\"\",\"\"" }, { 1, 3, 65 });
         QCOMPARE(none.value("lteBands").toList(), QVariantList({ 1, 3, 65 }));
         QCOMPARE(none.value("runtimeMask").toString(), QString());
         const auto perRat = N::bandLock({ "%XBANDLOCK: \"\",\"100\",\"\",\"\",\"\",\"\"" }, { 1, 3, 65 });
         QCOMPARE(perRat.value("lteBands").toList(), QVariantList{ 3 });
-        QVERIFY(N::bandLock({ "%XBANDLOCK: \"\",\"\",\"\",\"\"" }, { 1 }).isEmpty());
+        QVERIFY(N::bandLock({ "%XBANDLOCK: \"\",\"\",\"\",\"\",\"\",\"\",\"\"" }, { 1 }).isEmpty());
         QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 1,1,1,4" }).value("ratMode").toString(), QStringLiteral("prefer-4"));
         QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 0,0,1,0" }).value("ratMode").toString(), QStringLiteral("gnss-only"));
         QVERIFY(N::systemMode({ "%XSYSTEMMODE: 1,1,1,99" }).isEmpty());
@@ -391,6 +391,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(modem.identity().value("model").toString(), QStringLiteral("nRF9151"), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().contains("band"), 5000);
         QTRY_COMPARE_WITH_TIMEOUT(modem.neighbours().size(), 2, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.sim().value("pin1").toInt(), 3, 5000); // +CPINR per code
+        QCOMPARE(modem.sim().value("puk1").toInt(), 10);
+        QTRY_COMPARE_WITH_TIMEOUT(modem.serving().value("state").toString(), QStringLiteral("Idle"), 5000); // %CONEVAL
         QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().contains("supported"), 5000);
         if (model == "nrf9151-sm") {
             QTRY_COMPARE_WITH_TIMEOUT(modem.transport().value("state").toString(), QStringLiteral("cmux"), 5000);

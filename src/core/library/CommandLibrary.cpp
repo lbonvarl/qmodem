@@ -254,6 +254,7 @@ QVariantMap CommandLibrary::classifyOne(const QString &cmd) const
         result.insert(QStringLiteral("known"), false);
     } else {
         if ((bestId == QLatin1String("csim") || bestId == QLatin1String("cgla")) && apduReads(cmd)) best = Read;
+        if (cmd.endsWith(QLatin1String("=?"))) best = Read; // a test command lists what the set form takes
         const QVariantMap e = entry(bestId);
         result.insert(QStringLiteral("known"), true);
         result.insert(QStringLiteral("id"), bestId);

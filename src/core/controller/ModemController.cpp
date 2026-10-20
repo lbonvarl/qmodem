@@ -143,7 +143,7 @@ ModemController::ModemController(Settings *settings, QObject *parent)
             commit(before);
             pollGroup(QStringLiteral("medium"));
         } else if (prefix == QLatin1String("+CPIN")) {
-            pollGroup(QStringLiteral("sim"));
+            pollGroup(QStringLiteral("sim"), true); // a read already running may predate the change
         } else if (prefix == QLatin1String("+CGEV")) {
             logEvent(QStringLiteral("data"), line.mid(7).trimmed());
             pollGroup(QStringLiteral("packet"));
@@ -156,7 +156,9 @@ ModemController::ModemController(Settings *settings, QObject *parent)
         } else if (prefix == QLatin1String("%MDMEV") || prefix == QLatin1String("%XMODEMSLEEP")) {
             logEvent(QStringLiteral("module"), line.trimmed());
         } else if (prefix == QLatin1String("%XSIM")) {
-            pollGroup(QStringLiteral("sim"));
+            // After CFUN=41 the card finishes initialising after OK: a read started
+            // then failed and must run again.
+            pollGroup(QStringLiteral("sim"), true);
         }
     });
 
@@ -312,7 +314,11 @@ void ModemController::initSession()
     }, 3000, QStringLiteral("init"));
     // Echo is a terminal-adapter feature; a native Nordic AT Client can reject it.
     m_engine->send(QStringLiteral("ATE0"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
-    m_engine->send(QStringLiteral("AT+CMEE=2"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
+    // Verbose errors, or numeric ones where only those exist (Nordic): ErrorCodes names them.
+    m_engine->send(QStringLiteral("AT+CMEE=2"), AtRequest::Action, [this](const AtResult &r) {
+        if (r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError)
+            m_engine->send(QStringLiteral("AT+CMEE=1"), AtRequest::Action, nullptr, 2000, QStringLiteral("init"));
+    }, 2000, QStringLiteral("init"));
     // ATI picks the profile when USB ids alone do not (port overrides, shared ids).
     auto identify = [this](const AtResult &r) {
         if (r.status == AtResult::Status::PortClosed || r.status == AtResult::Status::Aborted || !m_engine->isOpen()) return;
@@ -1520,8 +1526,11 @@ void ModemController::readEuicc()
         m_s.uicc.insert(QStringLiteral("channel"), ch);
 
         euiccTransmit(ch, Euicc::getEidApdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16 sw) {
-            if (ok) m_s.uicc.insert(QStringLiteral("eid"), Euicc::decodeEid(data));
-            else m_s.uicc.insert(QStringLiteral("eidError"), ErrorCodes::statusWordText(sw));
+            if (ok) {
+                m_s.uicc.insert(QStringLiteral("eid"), Euicc::decodeEid(data));
+            } else {
+                m_s.uicc.insert(QStringLiteral("eidError"), ErrorCodes::statusWordText(sw));
+            }
             emit uiccChanged();
             euiccTransmit(ch, Euicc::profilesInfoApdu(), {}, [this, ch](bool ok, const QByteArray &data, quint16 sw) {
                 if (ok) {

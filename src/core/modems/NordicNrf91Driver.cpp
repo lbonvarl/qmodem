@@ -135,7 +135,9 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
     if (group == QLatin1String("sim")) return {
         functionality(), simState(),
         Common3gpp::cpin(), Common3gpp::clck(), Common3gpp::cimi(), Common3gpp::cnum(),
-        { QStringLiteral("AT+CPINR"), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
+        // One code per query: the firmware rejects the bare form.
+        { QStringLiteral("AT+CPINR=\"SIM PIN\""), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
+        { QStringLiteral("AT+CPINR=\"SIM PUK\""), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
         { QStringLiteral("AT%XICCID"), [](const AtResult &r, ModemState &s) {
             if (r.ok()) s.sim.insert(QStringLiteral("iccid"), value(r, QStringLiteral("%XICCID")));
         } },
