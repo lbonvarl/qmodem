@@ -137,6 +137,7 @@ private:
     Cmux *m_cmux = nullptr;
     bool m_closing = false, m_cmuxStarting = false, m_destroying = false;
     bool m_cmuxRecover = false;
+    quint64 m_session = 0; // bumped by open() and close(): deferred CMUX handlers check it
     int m_cmuxAt = 1, m_cmuxChannels = 2;
     QString m_transportError;
     std::function<void(bool, const QString &)> m_cmuxDone;

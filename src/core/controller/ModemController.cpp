@@ -688,10 +688,12 @@ void ModemController::runAction(const QString &name, const QStringList &commands
 {
     if (!guardWrite(name)) return;
     setBusy(name, true);
+    if (!recoveryCommand.isEmpty()) m_offlineActions.insert(name);
     auto index = std::make_shared<int>(0);
     auto results = std::make_shared<QList<AtResult>>();
     auto step = std::make_shared<std::function<void()>>();
     auto finishActual = [this, name, refreshAreas, results, done, step](bool ok, const QString &message) {
+        m_offlineActions.remove(name);
         setBusy(name, false);
         if (done) done(ok, *results);
         emit actionFinished(name, ok, message);
@@ -1613,6 +1615,16 @@ void ModemController::shutdown()
     m_discoveryTimer.stop();
     if (!m_engine->isOpen()) return;
     for (const char *g : kGroups) m_engine->cancelTag(QStringLiteral("poll:") + QLatin1String(g));
+    // A band or RAT change takes the radio offline: let it finish, or its recovery
+    // command restore the radio, rather than leave the modem at CFUN=4.
+    if (!m_offlineActions.isEmpty()) {
+        QEventLoop loop;
+        connect(this, &ModemController::actionFinished, &loop, [this, &loop] {
+            if (m_offlineActions.isEmpty()) loop.quit();
+        });
+        QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
     if (m_openChannels.isEmpty()) { m_engine->close(); return; }
     QEventLoop loop;
     auto remaining = std::make_shared<int>(int(m_openChannels.size()));

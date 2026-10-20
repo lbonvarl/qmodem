@@ -7,6 +7,9 @@
 namespace NordicParsers {
 QVariantMap monitor(const QStringList &lines);
 QVariantMap cesq(const QStringList &lines);
+// %CONEVAL: RRC state, energy estimate, RSRP/RSRQ/SNR, cell, PCI/EARFCN, band,
+// CE level and path loss; empty unless the evaluation succeeded.
+QVariantMap coneval(const QStringList &lines);
 QVariantMap cells(const QStringList &lines);
 QVariantMap systemMode(const QStringList &lines);
 QVariantMap simStatus(const QStringList &lines);

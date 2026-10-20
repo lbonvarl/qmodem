@@ -73,9 +73,10 @@ AtEngine::AtEngine(QObject *parent)
         m_gap.start(0);
     });
     connect(m_cmux, &Cmux::failed, this, [this](const QString &reason) {
-        // Do not close/reenter the frame decoder from its receive callback.
-        QTimer::singleShot(0, this, [this, reason] {
-            if (m_closing) return;
+        // Do not close/reenter the frame decoder from its receive callback. A
+        // reconnect in between makes this failure stale: it must not close the new port.
+        QTimer::singleShot(0, this, [this, reason, session = m_session] {
+            if (m_closing || session != m_session) return;
             if (m_cmuxRecover && m_port->isOpen()) {
                 // Zephyr ignores SABM on an already connected control channel.
                 // CLD resets that retained link; enable CMUX again on plain AT.
@@ -115,6 +116,7 @@ AtEngine::~AtEngine()
 bool AtEngine::open(const QString &path, bool exclusive, QString *error)
 {
     close();
+    ++m_session;
     m_transportError.clear();
     failAll(AtResult::Status::Aborted);
     m_buffer.clear();
@@ -128,6 +130,7 @@ void AtEngine::close()
 {
     if (m_closing) return;
     m_closing = true;
+    ++m_session;
     failAll(AtResult::Status::PortClosed);
     stopCmux();
     m_cmuxRecover = false;

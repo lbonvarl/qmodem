@@ -166,7 +166,10 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             if (!r.ok()) return;
             auto m = N::monitor(r.lines);
             if (m.isEmpty()) return;
+            // A fresh cell each poll; the RRC state comes from +CSCON and %CONEVAL.
+            const QVariant rrc = s.serving.value(QStringLiteral("state"));
             s.serving = m.take(QStringLiteral("serving")).toMap();
+            if (rrc.isValid() && !s.serving.isEmpty()) s.serving.insert(QStringLiteral("state"), rrc);
             s.signal = m.take(QStringLiteral("signal")).toMap();
             s.network.insert(m);
             if (!m.value(QStringLiteral("registered")).toBool()) s.neighbours.clear();
@@ -178,6 +181,23 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             s.serving.remove(QStringLiteral("rsrq"));
             s.signal.insert(m);
             s.serving.insert(m);
+        } },
+        // In RRC idle (NB-IoT especially) %XMONITOR and +CESQ leave the measurements
+        // empty; the connection evaluation has them, and the RRC state.
+        { QStringLiteral("AT%CONEVAL"), [](const AtResult &r, ModemState &s) {
+            if (!r.ok() || !s.network.value(QStringLiteral("registered")).toBool()) return;
+            const auto c = N::coneval(r.lines);
+            if (c.isEmpty() || (s.serving.contains(QStringLiteral("ci")) && c.value(QStringLiteral("ci")) != s.serving.value(QStringLiteral("ci")))) return;
+            for (const char *key : { "rsrp", "rsrq", "sinr" }) {
+                const QString k = QLatin1String(key);
+                if (!c.contains(k) || s.serving.contains(k)) continue;
+                s.serving.insert(k, c.value(k));
+                s.signal.insert(k, c.value(k));
+            }
+            for (const char *key : { "pci", "earfcn", "band", "duplex", "dlMHz", "ulMHz" })
+                if (c.contains(QLatin1String(key)) && !s.serving.contains(QLatin1String(key))) s.serving.insert(QLatin1String(key), c.value(QLatin1String(key)));
+            for (const char *key : { "state", "ceLevel", "energyEstimate", "pathLoss" })
+                if (c.contains(QLatin1String(key))) s.serving.insert(QLatin1String(key), c.value(QLatin1String(key)));
         } },
         // Last step of the group: one chart point per poll, with every value in.
         { QStringLiteral("AT+CSQ"), [](const AtResult &r, ModemState &s) {
@@ -206,11 +226,14 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             { QStringLiteral("AT+CSCON?"), [](const AtResult &r, ModemState &s) {
                 if (!r.ok()) return;
                 const auto f = AtParse::firstFields(r.lines, QStringLiteral("+CSCON"));
-                if (f.size() >= 2) s.serving.insert(QStringLiteral("rrcState"), f[1] == QLatin1String("1") ? QStringLiteral("Connected") : QStringLiteral("Idle"));
+                if (f.size() >= 2) s.serving.insert(QStringLiteral("state"), f[1] == QLatin1String("1") ? QStringLiteral("Connected") : QStringLiteral("Idle"));
             } },
+            // A neighbour search takes radio time from GNSS and holds the queue for
+            // up to 15 s: not while the receiver runs.
             { QStringLiteral("AT%NCELLMEAS"), [](const AtResult &r, ModemState &s) {
                 if (r.ok()) applyCells(r.urcLines, s);
-            }, 15000, QStringLiteral("%NCELLMEAS"), [](const QStringList &lines) { return !N::cells(lines).isEmpty(); } }
+            }, 15000, QStringLiteral("%NCELLMEAS"), [](const QStringList &lines) { return !N::cells(lines).isEmpty(); },
+              [](const ModemState &s) { return !s.gnssEngine.value(QStringLiteral("on")).toBool(); } }
         };
         st += steps(QStringLiteral("packet"));
         return st;
@@ -368,6 +391,6 @@ void NordicNrf91Driver::applyUrc(const QString &line, ModemState &s) const
     else if (prefix == QLatin1String("#XGPS") || prefix == QLatin1String("#XGNSS")) s.gnssEngine.insert(N::gpsStatus({ line }));
     else if (prefix == QLatin1String("+CSCON")) {
         const auto f = AtParse::fields(line);
-        if (f.size() == 1) s.serving.insert(QStringLiteral("rrcState"), f[0] == QLatin1String("1") ? QStringLiteral("Connected") : QStringLiteral("Idle"));
+        if (f.size() == 1) s.serving.insert(QStringLiteral("state"), f[0] == QLatin1String("1") ? QStringLiteral("Connected") : QStringLiteral("Idle"));
     }
 }

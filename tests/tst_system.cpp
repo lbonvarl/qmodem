@@ -30,6 +30,22 @@ private slots:
         QCOMPARE(kv.value("IP6.ADDRESS").toStringList(), QStringList({ "2a01:cb00::1/64" }));
     }
 
+    // Without nmcli (macOS, a minimal system) a refresh still completes, after the
+    // caller has entered its event loop, so `qmodemctl data` reports at once.
+    void nmMissingCompletesRefresh()
+    {
+        QTemporaryDir empty;
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", empty.path().toLocal8Bit());
+        NetworkManagerClient nm;
+        QSignalSpy refreshed(&nm, &NetworkManagerClient::refreshed);
+        nm.refresh();
+        QCOMPARE(refreshed.count(), 0);
+        QVERIFY(refreshed.wait(1000));
+        QVERIFY(!nm.available());
+        qputenv("PATH", path);
+    }
+
     void nmProfileArgs()
     {
         const QStringList create = NetworkManagerClient::profileArgs(

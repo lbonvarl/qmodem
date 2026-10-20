@@ -272,6 +272,7 @@ private:
     QSet<QString> m_groupsInFlight;
     QSet<QString> m_groupsRerun;
     QSet<QString> m_busy;
+    QSet<QString> m_offlineActions; // running actions with a radio recovery command
     QSet<int> m_openChannels;
 
     ModemState m_s;

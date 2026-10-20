@@ -456,6 +456,11 @@ private:
             reply({ QStringLiteral("%XMONITOR: 1,\"SimNet\",\"SimNet\",\"00101\",\"1A2B\",%1,3,\"01A2B301\",114,1501,%2,%3,\"0010\",\"00000101\",\"00100001\",\"00000000\"")
                 .arg(m_systemMode.startsWith(QLatin1String("0,1")) ? 9 : 7).arg(int(m_rsrp) + 141).arg(int(m_sinr) + 25) }); return;
         }
+        if (up == QLatin1String("AT%CONEVAL")) {
+            if (!m_lteActive) { reply({ "%CONEVAL: 6" }); return; } // not registered
+            reply({ QStringLiteral("%CONEVAL: 0,0,7,%1,%2,%3,\"01A2B301\",\"00101\",114,1501,3,0,0,-1,1,1,%4")
+                .arg(int(m_rsrp) + 141).arg(int((m_rsrq + 20) * 2)).arg(int(m_sinr) + 25).arg(int(-m_rsrp) + 15) }); return;
+        }
         if (up == QLatin1String("AT+CESQ")) {
             reply({ m_lteActive ? QStringLiteral("+CESQ: 99,99,255,255,%1,%2").arg(int((m_rsrq + 20) * 2)).arg(int(m_rsrp) + 141)
                                   : QStringLiteral("+CESQ: 99,99,255,255,255,255") }); return;

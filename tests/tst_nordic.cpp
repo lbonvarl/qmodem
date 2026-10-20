@@ -4,13 +4,19 @@
 #include "library/CommandLibrary.h"
 #include "modems/NordicNrf91Driver.h"
 #include "nordic/NordicParsers.h"
+#include "serial/Cmux.h"
+#include "serial/Pty.h"
+#include "serial/SerialPort.h"
 #include "util/Settings.h"
 
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <unistd.h>
 
 namespace N = NordicParsers;
 
@@ -72,6 +78,32 @@ private slots:
         QVERIFY(N::connectivityStats({ "%XCONNSTAT: 2,3,-1,60,708,650" }).isEmpty());
         QCOMPARE(N::monitor({ "%XMONITOR: 1,\"\",\"\",\"00101\",\"1A2B\",7,85,\"01A2B301\",114,70366,40,33" })
             .value("serving").toMap().value("dlMHz").toDouble(), 728.0);
+
+        // NB-IoT in RRC idle (mfw 2.0.4): no names, no PCI/EARFCN/RSRP/SNR. An empty
+        // name must not hide the operator +COPS reported.
+        const auto idle = N::monitor({ "%XMONITOR: 5,\"\",\"\",\"00101\",\"1A2B\",9,20,\"01A2B301\",,,,,\"\",\"00010000\",\"11100000\",\"01001000\"" });
+        QVERIFY(idle.value("registered").toBool());
+        QVERIFY(!idle.contains("operator"));
+        QCOMPARE(idle.value("serving").toMap().value("band").toInt(), 20);
+        QVERIFY(!idle.value("serving").toMap().contains("rsrp"));
+
+        // %CONEVAL measures in RRC idle too.
+        const auto c = N::coneval({ "%CONEVAL: 0,0,8,55,24,30,\"01A2B301\",\"00101\",248,6246,20,0,0,-1,1,8,113" });
+        QCOMPARE(c.value("state").toString(), QStringLiteral("Idle"));
+        QCOMPARE(c.value("rsrp").toDouble(), -86.0);
+        QCOMPARE(c.value("rsrq").toDouble(), -8.0);
+        QCOMPARE(c.value("sinr").toDouble(), 5.0);
+        QCOMPARE(c.value("pci").toInt(), 248);
+        QCOMPARE(c.value("earfcn").toInt(), 6246);
+        QCOMPARE(c.value("band").toInt(), 20);
+        QCOMPARE(c.value("energyEstimate").toInt(), 8);
+        QCOMPARE(c.value("ceLevel").toInt(), 0);
+        QCOMPARE(c.value("pathLoss").toInt(), 113);
+        QCOMPARE(N::coneval({ "%CONEVAL: 0,1,7,20,0,10,\"01A2B301\",\"00101\",248,6246,20,0,2,23,8,32,140" }).value("state").toString(), QStringLiteral("Connected"));
+        QVERIFY(N::coneval({ "%CONEVAL: 4" }).isEmpty()); // busy, e.g. GNSS
+        QVERIFY(N::coneval({ "%CONEVAL: nonsense" }).isEmpty());
+        QCOMPARE(N::edrxDynamicText({ "+CEDRXRDP: 5,\"\",\"\",\"\"" }), QStringLiteral("not in use"));
+        QCOMPARE(N::edrxDynamicText({ "+CEDRXRDP: 5,\"0010\",\"\",\"\"" }), QStringLiteral("NB-IoT · requested 0010"));
     }
 
     void neighbours()
@@ -84,6 +116,50 @@ private slots:
         QCOMPARE(n[0].toMap().value("kind").toString(), QStringLiteral("intra"));
         QCOMPARE(n[1].toMap().value("kind").toString(), QStringLiteral("inter"));
         QVERIFY(N::cells({ "%NCELLMEAS: 1" }).value("neighbours").toList().isEmpty());
+        QVERIFY(!m.value("serving").toMap().contains("timingAdvance")); // 65535: not valid
+        // Extended ranges: RSRP -17..97, RSRQ -30..46 (strong cells, coverage enhancement).
+        const auto x = N::cells({ "%NCELLMEAS: 0,\"01A2B301\",\"00101\",\"1A2B\",12,1501,114,-5,40,10000,1501,211,0,-3,0" });
+        QCOMPARE(x.value("serving").toMap().value("timingAdvance").toInt(), 12);
+        QCOMPARE(x.value("serving").toMap().value("rsrp").toDouble(), -145.0);
+        QCOMPARE(x.value("serving").toMap().value("rsrq").toDouble(), 0.0);
+        QCOMPARE(x.value("neighbours").toList().value(0).toMap().value("rsrq").toDouble(), -21.0);
+    }
+
+    // The fast poll on a Thingy:91 X in NB-IoT RRC idle (mfw 2.0.4, Serial Modem 1.0.1):
+    // %XMONITOR and +CESQ have no measurements, %CONEVAL does. The values and the RRC
+    // state survive the next poll.
+    void idleFastPoll()
+    {
+        NordicNrf91Driver driver(ModemProfiles::byId("nordic-nrf9151"));
+        const QHash<QString, QString> answers{
+            { "AT%XMONITOR", "%XMONITOR: 5,\"\",\"\",\"00101\",\"1A2B\",9,20,\"01A2B301\",,,,,\"\",\"00010000\",\"11100000\",\"01001000\"" },
+            { "AT+CESQ", "+CESQ: 99,99,255,255,255,255" },
+            { "AT%CONEVAL", "%CONEVAL: 0,0,8,55,24,30,\"01A2B301\",\"00101\",248,6246,20,0,0,-1,1,8,113" },
+            { "AT+CSQ", "+CSQ: 99,99" } };
+        ModemState s;
+        s.network.insert("operator", "00101"); // from +COPS
+        s.serving.insert("state", "Idle");     // from +CSCON
+        for (int poll = 0; poll < 2; ++poll) {
+            for (const DriverStep &step : driver.steps("fast")) {
+                QVERIFY2(answers.contains(step.command), qPrintable(step.command));
+                AtResult r;
+                r.status = AtResult::Status::Ok;
+                r.lines = { answers.value(step.command) };
+                if (step.apply) step.apply(r, s);
+            }
+            QCOMPARE(s.network.value("operator").toString(), QStringLiteral("00101"));
+            QCOMPARE(s.serving.value("rsrp").toDouble(), -86.0);
+            QCOMPARE(s.serving.value("rsrq").toDouble(), -8.0);
+            QCOMPARE(s.serving.value("sinr").toDouble(), 5.0);
+            QCOMPARE(s.signal.value("rsrp").toDouble(), -86.0);
+            QCOMPARE(s.serving.value("pci").toInt(), 248);
+            QCOMPARE(s.serving.value("earfcn").toInt(), 6246);
+            QCOMPARE(s.serving.value("band").toInt(), 20);
+            QCOMPARE(s.serving.value("state").toString(), QStringLiteral("Idle"));
+            QCOMPARE(s.serving.value("ciHex").toString(), QStringLiteral("01A2B301"));
+        }
+        driver.applyUrc("+CSCON: 1", s);
+        QCOMPARE(s.serving.value("state").toString(), QStringLiteral("Connected"));
     }
 
     void masksAndModes()
@@ -99,6 +175,13 @@ private slots:
         QVERIFY(N::bandsFromMask("10x1").isEmpty());
         const auto lock = N::bandLock({ "%XBANDLOCK: \"101\",\"100\",\"\"" }, { 1, 3, 65 });
         QCOMPARE(lock.value("lteBands").toList(), QVariantList{ 3 });
+        // mfw 2.0.x adds the LTE-M and NB-IoT permanent and runtime masks.
+        const auto none = N::bandLock({ "%XBANDLOCK: \"\",\"\",\"\",\"\",\"\",\"\"" }, { 1, 3, 65 });
+        QCOMPARE(none.value("lteBands").toList(), QVariantList({ 1, 3, 65 }));
+        QCOMPARE(none.value("runtimeMask").toString(), QString());
+        const auto perRat = N::bandLock({ "%XBANDLOCK: \"\",\"100\",\"\",\"\",\"\",\"\"" }, { 1, 3, 65 });
+        QCOMPARE(perRat.value("lteBands").toList(), QVariantList{ 3 });
+        QVERIFY(N::bandLock({ "%XBANDLOCK: \"\",\"\",\"\",\"\"" }, { 1 }).isEmpty());
         QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 1,1,1,4" }).value("ratMode").toString(), QStringLiteral("prefer-4"));
         QCOMPARE(N::systemMode({ "%XSYSTEMMODE: 0,0,1,0" }).value("ratMode").toString(), QStringLiteral("gnss-only"));
         QVERIFY(N::systemMode({ "%XSYSTEMMODE: 1,1,1,99" }).isEmpty());
@@ -387,6 +470,34 @@ private slots:
         modem.shutdown();
     }
 
+    // Quitting in the middle of a band change does not leave the radio off.
+    void shutdownDuringBandChange()
+    {
+        startSim({ "--model", "nrf9151" });
+        Settings settings;
+        settings.setReadOnly(false);
+        {
+            ModemController modem(&settings);
+            modem.setPortOverrides(at, {});
+            modem.start();
+            QTRY_VERIFY_WITH_TIMEOUT(modem.radioConfig().contains("band"), 7000);
+            QTRY_COMPARE_WITH_TIMEOUT(modem.network().value("cfun").toInt(), 1, 5000);
+            bool offline = false;
+            connect(modem.engine(), &AtEngine::commandFinished, this, [&](const AtResult &r) {
+                if (r.command == QLatin1String("AT+CFUN=4") && !offline) {
+                    offline = true;
+                    QTimer::singleShot(0, &modem, &ModemController::shutdown);
+                }
+            });
+            modem.setLteBands({ 3 });
+            QTRY_VERIFY_WITH_TIMEOUT(offline && !modem.engine()->isOpen(), 10000);
+        }
+        QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CFUN?" });
+        QVERIFY(cli.waitForFinished(5000));
+        QVERIFY(cli.readAllStandardOutput().contains("+CFUN: 1"));
+    }
+
     void cliStatus()
     {
         startSim({ "--model", "nrf9151-at" });
@@ -413,6 +524,71 @@ private slots:
         QVERIFY(cli.waitForFinished(5000));
         QCOMPARE(cli.exitCode(), 0);
         QVERIFY(cli.readAllStandardOutput().contains("READY"));
+    }
+
+    // A session killed in CMUX mode leaves the link up, and plain AT times out:
+    // qmodemctl attaches to it, answers, and leaves the modem on plain AT.
+    void cliRecoversCmux()
+    {
+        startSim({ "--model", "nrf9151-sm" });
+        {
+            SerialPort port;
+            QString error;
+            QVERIFY2(port.open(at, false, &error), qPrintable(error));
+            QByteArray rx;
+            connect(&port, &SerialPort::dataReceived, this, [&rx](const QByteArray &b) { rx += b; });
+            QVERIFY(port.write("AT#XCMUX=1\r\n"));
+            QTRY_VERIFY_WITH_TIMEOUT(rx.contains("OK"), 3000);
+            rx.clear();
+            QVERIFY(port.write(CmuxWire::frame(0, 0x3f) + CmuxWire::frame(1, 0x3f)));
+            QTRY_COMPARE_WITH_TIMEOUT(rx.count(char(0x73)), 2, 3000); // UA|PF on DLCI 0 and 1
+        } // closed without CLD, like a killed program
+        QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--profile", "nordic-nrf9151", "at", "AT+CGMM" });
+        QVERIFY(cli.waitForFinished(15000));
+        QCOMPARE(cli.exitCode(), 0);
+        QVERIFY(cli.readAllStandardOutput().contains("nRF9151"));
+        QVERIFY(cli.readAllStandardError().contains("recovered"));
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--profile", "nordic-nrf9151", "at", "AT+CGMM" });
+        QVERIFY(cli.waitForFinished(15000));
+        QCOMPARE(cli.exitCode(), 0);
+        QVERIFY(!cli.readAllStandardError().contains("recovered"));
+    }
+
+    // qmodemctl at sends only reads unless --write is given; status stops when the
+    // modem does not answer instead of timing out on every command.
+    void cliGuards()
+    {
+        startSim({ "--model", "nrf9151-at" });
+        QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CFUN=4" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 1);
+        QVERIFY(cli.readAllStandardError().contains("--write"));
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CFUN?;+CFUN=1,1" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 1);
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--write", "at", "AT+CFUN=4" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 0);
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--write", "at", "AT+CFUN=1" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 0);
+
+        sim.kill();
+        sim.waitForFinished(2000);
+        int master = -1, slave = -1;
+        QString silent;
+        QVERIFY(openRawPty(master, slave, silent));
+        QElapsedTimer clock;
+        clock.start();
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", silent, "status" });
+        QVERIFY(cli.waitForFinished(30000));
+        ::close(master);
+        ::close(slave);
+        QCOMPARE(cli.exitCode(), 1);
+        QVERIFY(cli.readAllStandardError().contains("no answer"));
+        QVERIFY(clock.elapsed() < 15000);
     }
 
 private:

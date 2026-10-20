@@ -118,6 +118,8 @@ void NetworkManagerClient::refresh()
     if (!Process::exists(kNmcli)) {
         m_available = false;
         emit changed();
+        // Queued, like the nmcli answers: callers connect and enter their loop first.
+        QMetaObject::invokeMethod(this, &NetworkManagerClient::refreshed, Qt::QueuedConnection);
         return;
     }
     m_refreshing = true;

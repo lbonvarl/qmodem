@@ -24,6 +24,22 @@ void level(QVariantMap &m, const QString &key, const QString &value, int max, do
     if (ok && v >= 0 && v <= max) m.insert(key, offset + v * scale);
 }
 
+// RSRP and RSRQ indexes to the lower bound of their 3GPP range, extended ranges
+// included (RSRP -17..97, RSRQ -30..46), as Nordic's modem_info macros convert them.
+void rsrp(QVariantMap &m, const QString &key, const QString &value)
+{
+    bool ok = false;
+    const int v = value.toInt(&ok);
+    if (ok && v >= -17 && v <= 97) m.insert(key, v <= 0 ? v - 140 : v - 141);
+}
+
+void rsrq(QVariantMap &m, const QString &key, const QString &value)
+{
+    bool ok = false;
+    const int v = value.toInt(&ok);
+    if (ok && v >= -30 && v <= 46) m.insert(key, v < 0 ? v * .5 - 19.5 : v * .5 - 20);
+}
+
 void location(QVariantMap &m, const QString &ci, const QString &plmn, const QString &tac,
               const QString &earfcn, const QString &pci)
 {
@@ -88,7 +104,8 @@ QVariantMap monitor(const QStringList &lines)
     m.insert(QStringLiteral("statText"), Ec25Tables::regStatusText(stat));
     QVariantMap serving, signal;
     if ((stat == 1 || stat == 5) && f.size() >= 12) {
-        m.insert(QStringLiteral("operator"), f[1].isEmpty() ? f[2] : f[1]);
+        // Without a network name, +COPS keeps the operator (its numeric PLMN at least).
+        if (const QString name = f[1].isEmpty() ? f[2] : f[1]; !name.isEmpty()) m.insert(QStringLiteral("operator"), name);
         location(serving, f[7], f[3], f[4], f[9], f[8]);
         const QString rat = f[5] == QLatin1String("9") ? QStringLiteral("NB-IoT")
                             : f[5] == QLatin1String("7") ? QStringLiteral("LTE-M") : Ec25Tables::actText(f[5].toInt());
@@ -120,6 +137,25 @@ QVariantMap cesq(const QStringList &lines)
     return m;
 }
 
+QVariantMap coneval(const QStringList &lines)
+{
+    const auto f = AtParse::firstFields(lines, QStringLiteral("%CONEVAL"));
+    // <result> 0 is a successful evaluation; the others (no cell, busy…) carry no values.
+    if (f.size() < 12 || f[0] != QLatin1String("0")) return {};
+    QVariantMap m;
+    if (f[1] == QLatin1String("0") || f[1] == QLatin1String("1"))
+        m.insert(QStringLiteral("state"), f[1] == QLatin1String("1") ? QStringLiteral("Connected") : QStringLiteral("Idle"));
+    integer(m, QStringLiteral("energyEstimate"), f[2]);
+    rsrp(m, QStringLiteral("rsrp"), f[3]);
+    rsrq(m, QStringLiteral("rsrq"), f[4]);
+    level(m, QStringLiteral("sinr"), f[5], 49, -25);
+    location(m, f[6], f[7], {}, f[9], f[8]);
+    integer(m, QStringLiteral("band"), f[10]);
+    integer(m, QStringLiteral("ceLevel"), f.value(12));
+    integer(m, QStringLiteral("pathLoss"), f.value(16));
+    return m;
+}
+
 QVariantMap cells(const QStringList &lines)
 {
     const auto f = AtParse::firstFields(lines, QStringLiteral("%NCELLMEAS"));
@@ -131,9 +167,9 @@ QVariantMap cells(const QStringList &lines)
     if (m.value(QStringLiteral("status")).toInt() == 0 && f.size() >= 10) {
         QVariantMap serving;
         location(serving, f[1], f[2], f[3], f[5], f[6]);
-        integer(serving, QStringLiteral("timingAdvance"), f[4]);
-        level(serving, QStringLiteral("rsrp"), f[7], 97, -141);
-        level(serving, QStringLiteral("rsrq"), f[8], 34, -20, .5);
+        if (f[4] != QLatin1String("65535")) integer(serving, QStringLiteral("timingAdvance"), f[4]); // 65535: not valid
+        rsrp(serving, QStringLiteral("rsrp"), f[7]);
+        rsrq(serving, QStringLiteral("rsrq"), f[8]);
         m.insert(QStringLiteral("serving"), serving);
         // Search types 0..2: groups of five fields, optionally followed by TA timestamp.
         for (int i = 10; i + 4 < f.size(); i += 5) {
@@ -142,8 +178,8 @@ QVariantMap cells(const QStringList &lines)
             if (!n.contains(QStringLiteral("earfcn")) || !n.contains(QStringLiteral("pci"))) continue;
             n.insert(QStringLiteral("rat"), QStringLiteral("LTE"));
             n.insert(QStringLiteral("kind"), f[i] == f[5] ? QStringLiteral("intra") : QStringLiteral("inter"));
-            level(n, QStringLiteral("rsrp"), f[i + 2], 97, -141);
-            level(n, QStringLiteral("rsrq"), f[i + 3], 34, -20, .5);
+            rsrp(n, QStringLiteral("rsrp"), f[i + 2]);
+            rsrq(n, QStringLiteral("rsrq"), f[i + 3]);
             integer(n, QStringLiteral("timeDiff"), f[i + 4]);
             neighbours << n;
         }
@@ -196,19 +232,26 @@ QString bandMask(const QVariantList &bands)
 QVariantMap bandLock(const QStringList &lines, const QVariantList &supported)
 {
     const auto f = AtParse::firstFields(lines, QStringLiteral("%XBANDLOCK"));
-    if (f.size() < 2 || f.size() > 3) return {};
+    // <permanent>,<runtime>[,<protected>], or with mfw 2.0.x <permanent>,<runtime>
+    // followed by the LTE-M and NB-IoT permanent and runtime masks.
+    if (f.size() != 2 && f.size() != 3 && f.size() != 6) return {};
     for (const auto &mask : f)
         if (!mask.isEmpty() && !QRegularExpression(QStringLiteral("^[01]{1,88}$")).match(mask).hasMatch()) return {};
+    auto allows = [](const QString &mask, const QVariant &band) { return mask.isEmpty() || bandsFromMask(mask).contains(band); };
     QVariantList bands;
     for (const auto &b : supported) {
         bool allowed = true;
-        for (const auto &mask : f)
-            if (!mask.isEmpty() && !bandsFromMask(mask).contains(b)) allowed = false;
+        for (int i = 0; i < (f.size() == 6 ? 2 : int(f.size())); ++i) allowed = allowed && allows(f[i], b);
+        // A band locked out of one RAT can still serve the other.
+        if (f.size() == 6) allowed = allowed && ((allows(f[2], b) && allows(f[3], b)) || (allows(f[4], b) && allows(f[5], b)));
         if (allowed) bands << b;
     }
-    return { { QStringLiteral("permanentMask"), f[0] }, { QStringLiteral("runtimeMask"), f[1] },
-             { QStringLiteral("protectedMask"), f.value(2) }, { QStringLiteral("lteBands"), bands },
-             { QStringLiteral("lteMask"), bandMask(bands) } };
+    QVariantMap m{ { QStringLiteral("permanentMask"), f[0] }, { QStringLiteral("runtimeMask"), f[1] },
+                   { QStringLiteral("lteBands"), bands }, { QStringLiteral("lteMask"), bandMask(bands) } };
+    if (f.size() == 3) m.insert(QStringLiteral("protectedMask"), f[2]);
+    if (f.size() == 6) m.insert(QStringLiteral("ratMasks"), QVariantMap{ { QStringLiteral("lteM"), QStringList{ f[2], f[3] } },
+                                                                         { QStringLiteral("nbIot"), QStringList{ f[4], f[5] } } });
+    return m;
 }
 
 QVariantMap gpsStatus(const QStringList &lines)
@@ -302,8 +345,10 @@ QString edrxDynamicText(const QStringList &lines)
     if (act.isEmpty() || act == QLatin1String("0") || f.size() < 3) return QStringLiteral("not in use");
     const QString rat = act == QLatin1String("4") ? QStringLiteral("LTE-M")
                       : act == QLatin1String("5") ? QStringLiteral("NB-IoT") : QStringLiteral("AcT %1").arg(act);
-    QStringList parts = { rat, QStringLiteral("requested %1").arg(f.value(1)), QStringLiteral("network %1").arg(f.value(2)) };
-    if (f.size() > 3 && !f.value(3).isEmpty()) parts << QStringLiteral("paging window %1").arg(f.value(3));
-    return parts.join(QStringLiteral(" · "));
+    QStringList parts = { rat };
+    if (!f.value(1).isEmpty()) parts << QStringLiteral("requested %1").arg(f.value(1));
+    if (!f.value(2).isEmpty()) parts << QStringLiteral("network %1").arg(f.value(2));
+    if (!f.value(3).isEmpty()) parts << QStringLiteral("paging window %1").arg(f.value(3));
+    return parts.size() == 1 ? QStringLiteral("not in use") : parts.join(QStringLiteral(" · "));
 }
 }

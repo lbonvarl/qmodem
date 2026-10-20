@@ -1,4 +1,5 @@
 #include "library/CommandLibrary.h"
+#include "uicc/Euicc.h"
 
 #include <QDir>
 #include <QFile>
@@ -110,7 +111,7 @@ void CommandLibrary::loadDefaults()
 void CommandLibrary::compile()
 {
     m_compiled.clear();
-    static const QRegularExpression placeholder(QStringLiteral("\\{[a-zA-Z_]+\\}"));
+    static const QRegularExpression placeholder(QStringLiteral("\\{([a-zA-Z_]+)\\}"));
     for (const QVariant &v : std::as_const(m_commands)) {
         const QVariantMap m = v.toMap();
         Compiled c;
@@ -118,6 +119,9 @@ void CommandLibrary::compile()
         c.risk = riskLevel(m.value(QStringLiteral("risk")).toString());
         QString pattern = m.value(QStringLiteral("match")).toString();
         if (pattern.isEmpty()) {
+            QHash<QString, QString> types;
+            for (const QVariant &p : m.value(QStringLiteral("params")).toList())
+                types.insert(p.toMap().value(QStringLiteral("name")).toString(), p.toMap().value(QStringLiteral("type")).toString());
             const QString tpl = m.value(QStringLiteral("template")).toString();
             QString rx = QStringLiteral("^");
             int last = 0;
@@ -125,7 +129,15 @@ void CommandLibrary::compile()
             while (it.hasNext()) {
                 const auto match = it.next();
                 rx += QRegularExpression::escape(tpl.mid(last, match.capturedStart() - last));
-                rx += QStringLiteral(".*?");
+                // One parameter of its type: a read entry must not match the write form
+                // that adds parameters after it (AT+QICSGP=1 vs AT+QICSGP=1,1,"apn",…).
+                const QString type = types.value(match.captured(1));
+                const bool quoted = match.capturedStart() > 0 && tpl.at(match.capturedStart() - 1) == u'"';
+                if (quoted) rx += QStringLiteral("[^\"]*");
+                else if (type == QLatin1String("int")) rx += QStringLiteral("-?\\d*");
+                else if (type == QLatin1String("hex")) rx += QStringLiteral("(0x)?[0-9a-f]*");
+                else if (type == QLatin1String("enum")) rx += QStringLiteral("[^,\"]*");
+                else rx += QStringLiteral(".*?");
                 last = match.capturedEnd();
             }
             rx += QRegularExpression::escape(tpl.mid(last)) + u'$';
@@ -169,9 +181,62 @@ QString CommandLibrary::build(const QString &id, const QVariantMap &params) cons
     return out;
 }
 
-QVariantMap CommandLibrary::classify(const QString &command) const
+QStringList CommandLibrary::splitChain(const QString &command)
 {
-    const QString cmd = command.trimmed();
+    // "AT+A?;+B=1" is two commands; a ';' inside a quoted string is not a separator.
+    QStringList parts;
+    QString current;
+    bool quoted = false;
+    for (const QChar c : command) {
+        if (c == u'"') quoted = !quoted;
+        if (c == u';' && !quoted) {
+            parts << current.trimmed();
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    parts << current.trimmed();
+    QStringList out;
+    for (QString &p : parts) {
+        if (p.isEmpty()) continue;
+        if (!out.isEmpty() && !p.startsWith(QLatin1String("AT"), Qt::CaseInsensitive)) p.prepend(QStringLiteral("AT"));
+        out << p;
+    }
+    return out;
+}
+
+// Raw APDUs (AT+CSIM, AT+CGLA) are rated by what they do: reads, channel management
+// and ES10 read requests (the APDU bridge's read-only list) are reads, the rest is dangerous.
+static bool apduReads(const QString &command)
+{
+    static const QRegularExpression raw(QStringLiteral("^AT\\+(CSIM|CGLA)=[^\"]*\"([0-9A-F]*)\"$"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    const auto m = raw.match(command);
+    if (!m.hasMatch()) return false;
+    const QByteArray apdu = QByteArray::fromHex(m.captured(2).toLatin1());
+    if (apdu.size() < 4 || m.captured(2).size() % 2) return false;
+    const quint8 ins = quint8(apdu.at(1)), p2 = quint8(apdu.at(3));
+    switch (ins) {
+    case 0xA4: // SELECT
+    case 0xC0: // GET RESPONSE
+    case 0xCA: case 0xCB: // GET DATA
+    case 0xB0: case 0xB2: // READ BINARY / RECORD
+    case 0xF2: // STATUS
+    case 0x70: // MANAGE CHANNEL
+        return true;
+    case 0xE2: { // STORE DATA: the first block of an ES10 read request
+        if (p2 != 0 || apdu.size() < 7) return false;
+        const quint32 tag = (quint32(quint8(apdu.at(5))) << 8) | quint8(apdu.at(6));
+        return Euicc::es10IsRead(tag);
+    }
+    default:
+        return false;
+    }
+}
+
+QVariantMap CommandLibrary::classifyOne(const QString &cmd) const
+{
     QVariantMap result;
     int best = -1;
     QString bestId;
@@ -183,11 +248,12 @@ QVariantMap CommandLibrary::classify(const QString &command) const
         }
     }
     if (best < 0) {
-        // Unknown: queries and tests are reads, anything assigning is a write.
-        const bool assigns = cmd.contains(u'=') && !cmd.endsWith(QLatin1String("=?"));
-        best = assigns ? Write : Read;
+        // Unknown: queries and tests are reads; assignments and actions (dialling,
+        // hanging up, resets) are writes.
+        best = cmd.endsWith(u'?') ? Read : Write;
         result.insert(QStringLiteral("known"), false);
     } else {
+        if ((bestId == QLatin1String("csim") || bestId == QLatin1String("cgla")) && apduReads(cmd)) best = Read;
         const QVariantMap e = entry(bestId);
         result.insert(QStringLiteral("known"), true);
         result.insert(QStringLiteral("id"), bestId);
@@ -199,6 +265,23 @@ QVariantMap CommandLibrary::classify(const QString &command) const
     }
     result.insert(QStringLiteral("risk"), riskName(best));
     result.insert(QStringLiteral("riskLevel"), best);
+    return result;
+}
+
+QVariantMap CommandLibrary::classify(const QString &command) const
+{
+    // A command line is as risky as its riskiest command.
+    QVariantMap result;
+    bool sensitive = false;
+    for (const QString &part : splitChain(command.trimmed())) {
+        const QVariantMap c = classifyOne(part);
+        sensitive = sensitive || c.value(QStringLiteral("sensitive")).toBool();
+        if (result.isEmpty() || c.value(QStringLiteral("riskLevel")).toInt() > result.value(QStringLiteral("riskLevel")).toInt()
+            || (c.value(QStringLiteral("riskLevel")) == result.value(QStringLiteral("riskLevel")) && !c.value(QStringLiteral("known")).toBool()))
+            result = c;
+    }
+    if (result.isEmpty()) result = classifyOne(command.trimmed());
+    if (sensitive) result.insert(QStringLiteral("sensitive"), true);
     return result;
 }
 

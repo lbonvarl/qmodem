@@ -203,13 +203,18 @@ QVariantMap creg(const QString &line, bool query)
         m.insert(QStringLiteral("roaming"), s == 5 || s == 7);
     }
     // Location fields: the first quoted value is the LAC/TAC and the last
-    // quoted one the cell id (Sierra inserts an extra quoted RAC/area field
-    // between them); the first unquoted number after them is the AcT.
+    // quoted one before the AcT the cell id (Sierra inserts an extra quoted
+    // RAC/area field between them); the first unquoted field after them is the
+    // AcT. Causes and quoted PSM timers follow it (n=4/5).
     QStringList quotedValues;
     QVariant act;
     for (int k = i; k < f.size(); ++k) {
-        if (quoted.value(k)) quotedValues << f.at(k);
-        else if (!act.isValid() && !quotedValues.isEmpty()) act = intOrNull(f.at(k));
+        if (quoted.value(k)) {
+            quotedValues << f.at(k);
+        } else if (!quotedValues.isEmpty()) {
+            act = intOrNull(f.at(k));
+            break;
+        }
     }
     if (!quotedValues.isEmpty()) {
         const QString lac = quotedValues.first();

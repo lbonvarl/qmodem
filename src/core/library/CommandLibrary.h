@@ -41,6 +41,8 @@ public:
 
     static int riskLevel(const QString &risk);
     static QString riskName(int level);
+    // "AT+A?;+B=1" → {"AT+A?", "AT+B=1"}; quoted ';' does not split.
+    static QStringList splitChain(const QString &command);
     // "sierra" (AT!), "qualcomm" (AT$QC), "quectel" (AT+Q…) or "3gpp".
     static QString vendorOf(const QString &command);
     // Adds "vendor" when missing; turns the v1.0 "ec25" flag into "support".
@@ -57,6 +59,7 @@ private:
         int risk = 0;
     };
     void compile();
+    QVariantMap classifyOne(const QString &command) const;
 
     QVariantList m_commands;
     QVariantList m_areas;

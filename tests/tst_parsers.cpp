@@ -92,6 +92,15 @@ private slots:
         QCOMPARE(urc.value("stat").toInt(), 5);
         QVERIFY(!urc.contains("n"));
         QCOMPARE(P::creg(QStringLiteral("+CEREG: 2"), false).value("statText").toString(), QStringLiteral("Searching"));
+
+        // n=4/5 (nRF9151, mfw 2.0.4): causes and quoted PSM timers follow the AcT.
+        q = P::creg(QStringLiteral("+CEREG: 5,5,\"1A2B\",\"01A2B301\",9,,,\"00010000\",\"11100000\""), true);
+        QCOMPARE(q.value("lacHex").toString(), QStringLiteral("1A2B"));
+        QCOMPARE(q.value("ciHex").toString(), QStringLiteral("01A2B301"));
+        QCOMPARE(q.value("act").toInt(), 9);
+        const QVariantMap psmUrc = P::creg(QStringLiteral("+CEREG: 1,\"1A2B\",\"01A2B301\",7,,,\"00100001\",\"00000110\""), false);
+        QCOMPARE(psmUrc.value("ciHex").toString(), QStringLiteral("01A2B301"));
+        QCOMPARE(psmUrc.value("act").toInt(), 7);
     }
 
     void operators()

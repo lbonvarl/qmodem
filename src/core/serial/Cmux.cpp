@@ -110,6 +110,7 @@ void Cmux::receive(const QByteArray &bytes)
 
 void Cmux::openNext()
 {
+    if (m_state != Connecting) return; // a failed write ended the negotiation
     if (!m_open.contains(m_at)) m_opening = m_at;
     else if (m_ppp > 0 && !m_open.contains(m_ppp)) m_opening = m_ppp;
     else {

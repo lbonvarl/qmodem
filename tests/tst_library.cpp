@@ -82,7 +82,48 @@ private slots:
         QTest::newRow("sierra reset") << "AT!RESET" << "!" << true;
         QTest::newRow("sierra usbcomp") << "AT!USBCOMP=1,1,0000010D" << "!" << true;
         QTest::newRow("sierra unlock") << "AT!ENTERCND=\"A710\"" << "R" << true;
-        QTest::newRow("csim") << "AT+CSIM=10,\"0070000001\"" << "!" << true;
+        // Raw APDUs are rated by what they do: reads and ES10 read requests pass read-only mode.
+        QTest::newRow("csim manage channel") << "AT+CSIM=10,\"0070000001\"" << "R" << true;
+        QTest::newRow("csim eid") << "AT+CSIM=44,\"81E2910006BF3E035C015A\"" << "R" << true;
+        QTest::newRow("csim update binary") << "AT+CSIM=14,\"00D6000002AABB\"" << "!" << true;
+        QTest::newRow("cgla delete profile") << "AT+CGLA=1,22,\"81E2910006BF33035A0102\"" << "!" << true;
+        QTest::newRow("cgla store data continued") << "AT+CGLA=1,22,\"81E2110106BF3E035C015A\"" << "!" << true;
+        QTest::newRow("cgla malformed") << "AT+CGLA=1,4,\"81E2\"" << "!" << true;
+        // A command line is as risky as its riskiest command; quoted ';' does not split it.
+        QTest::newRow("chained reset") << "AT+QADC=0;+CFUN=1,1" << "!" << true;
+        QTest::newRow("chained reads") << "AT+CFUN?;+CGMM" << "R" << true;
+        QTest::newRow("chained unknown") << "AT+CGMM;+FOO=1" << "W" << false;
+        QTest::newRow("quoted semicolon") << "AT+QICSGP=1,1,\"a;b\",\"\",\"\",1" << "W" << true;
+        // A placeholder stands for one parameter of its type, not for the rest of the line.
+        QTest::newRow("qicsgp read") << "AT+QICSGP=1" << "R" << true;
+        QTest::newRow("qicsgp write") << "AT+QICSGP=1,1,\"apn\",\"user\",\"pw\",1" << "W" << true;
+        // Unknown actions without a query are writes: dialling, hanging up, resets.
+        QTest::newRow("unknown action") << "AT+FOO" << "W" << false;
+        QTest::newRow("unknown query") << "AT+FOO?" << "R" << false;
+        QTest::newRow("dial") << "ATD*99#" << "W" << true;
+        QTest::newRow("hang up") << "ATH" << "W" << true;
+        QTest::newRow("profile reset") << "ATZ0" << "W" << true;
+        QTest::newRow("profile store") << "AT&W0" << "W" << true;
+        QTest::newRow("cinterion power off") << "AT^SMSO" << "!" << true;
+        QTest::newRow("nordic modem reset") << "AT#XMODEMRESET" << "!" << true;
+        QTest::newRow("identification") << "ATI1" << "R" << true;
+        QTest::newRow("extended error") << "AT+CEER" << "R" << true;
+        QTest::newRow("nordic version") << "AT%SHORTSWVER" << "R" << true;
+    }
+
+    // Every entry built with its defaults is recognised, and never as less risky than it is.
+    void entriesMatchThemselves()
+    {
+        for (const QVariant &v : lib.commands()) {
+            const QVariantMap e = v.toMap();
+            const QString id = e.value("id").toString();
+            const QString built = lib.build(id, {});
+            if (built.contains(u'{')) continue; // a parameter without a default
+            const QVariantMap c = lib.classify(built);
+            QVERIFY2(c.value("known").toBool(), qPrintable(id + ": " + built));
+            if (id == QLatin1String("csim") || id == QLatin1String("cgla")) continue; // rated by their APDU
+            QVERIFY2(c.value("riskLevel").toInt() >= CommandLibrary::riskLevel(e.value("risk").toString()), qPrintable(id + ": " + built));
+        }
     }
 
     void vendorsAndSupport()

@@ -4,6 +4,7 @@
 #include "Theme.h"
 #include "TileNetwork.h"
 #include "util/Settings.h"
+#include "util/Signals.h"
 
 #include <QCommandLineParser>
 #include <QGuiApplication>
@@ -82,6 +83,8 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty()) return 1;
 
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &ctx, &AppContext::shutdown);
+    // kill, logout and a closed terminal quit like the window does: CMUX and channels close.
+    quitOnSignals(&app);
     ctx.start();
 
     if (cli.isSet(shotOpt)) {

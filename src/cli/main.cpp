@@ -21,24 +21,23 @@
 #include "ec25/Ec25Parsers.h"
 #include "esim/ApduBridge.h"
 #include "esim/LpaRunner.h"
+#include "library/CommandLibrary.h"
 #include "modems/ModemDriver.h"
 #include "system/NetworkManagerClient.h"
 #include "util/Settings.h"
+#include "util/Signals.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QJsonDocument>
-#include <QSocketNotifier>
 #include <QTextStream>
 #include <QTimer>
 
-#include <csignal>
 #include <cstdio>
 #include <functional>
 #include <memory>
 
-#include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -59,11 +58,17 @@ int fail(const QString &message)
 }
 
 // Recognises the modem (USB id, then ATI), runs the driver's init commands
-// and hands the driver over.
+// and hands the driver over. A modem that answers neither ATI nor AT+CGMM
+// ends the program instead of timing out on every status command.
 void withDriver(AtEngine *engine, const ModemPorts &ports, const QString &forced,
                 std::function<void(std::shared_ptr<ModemDriver>)> done)
 {
     auto identify = [=](const AtResult &r) {
+        if (r.status == AtResult::Status::Timeout || r.status == AtResult::Status::PortClosed) {
+            fail(QStringLiteral("no answer from the modem on %1").arg(engine->portPath()));
+            QCoreApplication::exit(1);
+            return;
+        }
         const ModemProfile profile = ModemProfiles::resolve(ports.vendorId, ports.productId,
                                                             r.ok() ? r.lines.join(u'\n') : QString(), forced);
         std::shared_ptr<ModemDriver> driver = createModemDriver(profile);
@@ -86,7 +91,8 @@ void withDriver(AtEngine *engine, const ModemPorts &ports, const QString &forced
         }
     };
     engine->send(QStringLiteral("ATI"), AtRequest::Interactive, [=](const AtResult &r) {
-        if (r.ok()) identify(r);
+        // A native Nordic AT Client rejects ATI; silence means no modem.
+        if (r.ok() || r.status == AtResult::Status::Timeout) identify(r);
         else engine->send(QStringLiteral("AT+CGMM"), AtRequest::Interactive, identify, 8000, QStringLiteral("cli"));
     }, 8000, QStringLiteral("cli"));
 }
@@ -120,28 +126,6 @@ void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStrin
         engine->send(std::move(req));
     };
     (*next)();
-}
-
-// Ctrl+C / SIGTERM end the event loop, so open channels are closed on the way out.
-int g_signalFd[2] = { -1, -1 };
-
-void onSignal(int)
-{
-    const char b = 1;
-    [[maybe_unused]] const ssize_t n = ::write(g_signalFd[0], &b, 1);
-}
-
-void quitOnSignals(QObject *context)
-{
-    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, g_signalFd) != 0) return;
-    auto *notifier = new QSocketNotifier(g_signalFd[1], QSocketNotifier::Read, context);
-    QObject::connect(notifier, &QSocketNotifier::activated, context, [] {
-        char b;
-        [[maybe_unused]] const ssize_t n = ::read(g_signalFd[1], &b, 1);
-        QCoreApplication::quit();
-    });
-    std::signal(SIGINT, onSignal);
-    std::signal(SIGTERM, onSignal);
 }
 
 // Turns the terminal's echo off while it lives (a confirmation code typed at
@@ -201,7 +185,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption profileOpt(QStringLiteral("profile"), QStringLiteral("Modem profile id (default: recognised)."), QStringLiteral("id"));
     const QCommandLineOption cmuxOpt(QStringLiteral("cmux"), QStringLiteral("Use Nordic basic CMUX for AT/GNSS, returning to plain AT on exit."));
     const QCommandLineOption listenOpt(QStringLiteral("listen"), QStringLiteral("bridge: TCP port on 127.0.0.1 (default 23552, the Kigen SDK's)."), QStringLiteral("port"), QStringLiteral("23552"));
-    const QCommandLineOption writeOpt(QStringLiteral("write"), QStringLiteral("bridge: let clients change the eUICC (default: read-only ES10 requests)."));
+    const QCommandLineOption writeOpt(QStringLiteral("write"), QStringLiteral("at: send commands that change the modem; bridge, esim: let the tool change the eUICC (default: read-only)."));
     const QCommandLineOption traceOpt(QStringLiteral("trace"), QStringLiteral("bridge, esim: print every APDU exchange."));
     const QCommandLineOption toolOpt(QStringLiteral("tool"), QStringLiteral("esim: the Kigen SDK tool (default lpa)."), QStringLiteral("lpa|ipa"), QStringLiteral("lpa"));
     cli.addOptions({ portOpt, timeoutOpt, profileOpt, cmuxOpt, listenOpt, writeOpt, traceOpt, toolOpt });
@@ -468,31 +452,64 @@ int main(int argc, char *argv[])
         return exitCode;
     }
 
+    // Writes need --write, as the GUI's read-only mode would block them.
+    QString at;
+    if (command == QLatin1String("at")) {
+        if (args.size() < 2) return fail(QStringLiteral("usage: qmodemctl at <command>"));
+        at = args.mid(1).join(u' ');
+        CommandLibrary library;
+        library.loadDefaults();
+        const QVariantMap risk = library.classify(at);
+        if (risk.value(QStringLiteral("riskLevel")).toInt() >= CommandLibrary::Write && !cli.isSet(writeOpt)) {
+            const QString shown = risk.value(QStringLiteral("sensitive")).toBool() ? AtEngine::maskSecrets(at) : at;
+            return fail(QStringLiteral("%1 changes the modem (risk %2): add --write to send it")
+                            .arg(shown, risk.value(QStringLiteral("risk")).toString()));
+        }
+    }
+
     AtEngine engine;
     QString err;
     if (!engine.open(atPort, true, &err)) return fail(QStringLiteral("%1: %2").arg(atPort, err));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &engine, &AtEngine::close);
-    if (cli.isSet(cmuxOpt)) {
+    quitOnSignals(&app);
+
+    // A Nordic modem keeps its CMUX link when a session ends without closing it (a
+    // killed program, a lost USB connection): plain AT then times out. Attach to that
+    // link as --cmux does; closing the engine on exit returns the modem to plain AT.
+    bool recover = false;
+    const QString profileId = !forcedProfile.isEmpty() ? forcedProfile : ports.profileId;
+    if (!cli.isSet(cmuxOpt) && ModemProfiles::byId(profileId).driver == QLatin1String("nordic-nrf91")) {
+        QEventLoop probe;
+        engine.send(QStringLiteral("AT"), AtRequest::Interactive, [&](const AtResult &r) {
+            recover = r.status == AtResult::Status::Timeout;
+            probe.quit();
+        }, 1500, QStringLiteral("cli"));
+        probe.exec();
+    }
+    if (cli.isSet(cmuxOpt) || recover) {
         QEventLoop setup;
         bool connected = false;
         QString problem;
         auto complete = [&](bool ok, const QString &why) { connected = ok; problem = why; setup.quit(); };
-        engine.send(QStringLiteral("AT#XCMUX?"), AtRequest::Interactive, [&](const AtResult &r) {
-            const auto f = AtParse::firstFields(r.lines, QStringLiteral("#XCMUX"));
-            if (r.ok() && f.size() == 2) {
-                engine.startCmux(QStringLiteral("AT#XCMUX=%1").arg(f[0]), f[0].toInt(), f[1].toInt(), complete);
-            } else if (r.status == AtResult::Status::Timeout) {
-                engine.attachCmux(1, 2, complete);
-            } else complete(false, QStringLiteral("This firmware does not support Nordic #XCMUX"));
-        }, 3000, QStringLiteral("cli"));
+        if (recover) {
+            engine.attachCmux(1, 2, complete);
+        } else {
+            engine.send(QStringLiteral("AT#XCMUX?"), AtRequest::Interactive, [&](const AtResult &r) {
+                const auto f = AtParse::firstFields(r.lines, QStringLiteral("#XCMUX"));
+                if (r.ok() && f.size() == 2) {
+                    engine.startCmux(QStringLiteral("AT#XCMUX=%1").arg(f[0]), f[0].toInt(), f[1].toInt(), complete);
+                } else if (r.status == AtResult::Status::Timeout) {
+                    engine.attachCmux(1, 2, complete);
+                } else complete(false, QStringLiteral("This firmware does not support Nordic #XCMUX"));
+            }, 3000, QStringLiteral("cli"));
+        }
         QTimer::singleShot(10000, &setup, &QEventLoop::quit);
         setup.exec();
         if (!connected) { engine.close(); return fail(problem.isEmpty() ? QStringLiteral("CMUX connection timed out") : problem); }
+        if (recover) fail(QStringLiteral("recovered the CMUX link an earlier session left open; the modem returns to plain AT on exit"));
     }
 
     if (command == QLatin1String("at")) {
-        if (args.size() < 2) return fail(QStringLiteral("usage: qmodemctl at <command>"));
-        const QString at = args.mid(1).join(u' ');
         int exitCode = 1;
         engine.send(at, AtRequest::Interactive, [&](const AtResult &r) {
             for (const QString &l : r.lines) printf("%s\n", qPrintable(l));
@@ -516,6 +533,7 @@ int main(int argc, char *argv[])
                 QCoreApplication::exit(0);
             });
         });
+        QTimer::singleShot(120000, &app, [] { fail(QStringLiteral("timeout")); QCoreApplication::exit(1); });
         return app.exec();
     }
 
@@ -528,14 +546,15 @@ int main(int argc, char *argv[])
                     return;
                 }
                 const QVariantMap gnssEngine = s.gnssEngine;
-                engine.send(QStringLiteral("AT+QGPSLOC=2"), AtRequest::Interactive, [gnssEngine](const AtResult &r) {
-                    QVariantMap m{ { QStringLiteral("engine"), gnssEngine } };
+                engine.send(QStringLiteral("AT+QGPSLOC=2"), AtRequest::Interactive, [gnssEngine, &engine](const AtResult &r) {
+                    QVariantMap m{ { QStringLiteral("engine"), gnssEngine }, { QStringLiteral("transport"), engine.transport() } };
                     if (r.ok()) m.insert(QStringLiteral("fix"), P::qgpsloc(r.lines));
                     printJson(m);
                     QCoreApplication::exit(r.ok() ? 0 : 1);
                 }, 8000, QStringLiteral("cli"));
             });
         });
+        QTimer::singleShot(60000, &app, [] { fail(QStringLiteral("timeout")); QCoreApplication::exit(1); });
         return app.exec();
     }
 

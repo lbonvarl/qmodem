@@ -73,7 +73,7 @@ private slots:
         QVERIFY(engine.open(peer.path,true,&error));bool ready=false;
         engine.startCmux("AT#XCMUX=1",1,2,[&](bool ok,const QString&){ready=ok;});QTRY_VERIFY(ready);
         QByteArray stream;
-        for(const QByteArray body: {QByteArray("GPGGA,,,,,,0,00,99.99,,,,,,"),
+        for(const QByteArray &body: {QByteArray("GPGGA,,,,,,0,00,99.99,,,,,,"),
                                    QByteArray("GPGSV,1,1,02,07,35,080,24,13,55,190,31"),
                                    QByteArray("GPGSA,A,1,,,,,,,,,,,,,99.99,99.99,99.99"),
                                    QByteArray("GPRMC,,V,,,,,,,,,,N")}){
