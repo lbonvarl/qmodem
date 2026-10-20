@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- qmodem app icon, macOS grid: an 824 px tile on a 1024 canvas. The q of qmodem with full cellular signal in its bowl. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2b3150"/>
+      <stop offset="0.55" stop-color="#1c1f30"/>
+      <stop offset="1" stop-color="#121219"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="278" y1="232" x2="710" y2="802" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7dcfff"/>
+      <stop offset="0.55" stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#a08cf6"/>
+    </linearGradient>
+    <linearGradient id="signal" x1="0" y1="534" x2="0" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9ece6a"/>
+      <stop offset="1" stop-color="#c3f28e"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/><feOffset dy="12"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/></g>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+  <g>
+    <!-- the q: bowl and stem -->
+    <circle cx="494" cy="448" r="180" fill="none" stroke="url(#mark)" stroke-width="72"/>
+    <line x1="674" y1="448" x2="674" y2="766" stroke="url(#mark)" stroke-width="72" stroke-linecap="round"/>
+    <!-- full signal in the bowl -->
+    <rect x="402" y="478" width="34" height="56" rx="10" fill="url(#signal)"/>
+    <rect x="452" y="436" width="34" height="98" rx="10" fill="url(#signal)"/>
+    <rect x="502" y="394" width="34" height="140" rx="10" fill="url(#signal)"/>
+    <rect x="552" y="352" width="34" height="182" rx="10" fill="url(#signal)"/>
+  </g>
+</svg>

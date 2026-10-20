@@ -52,6 +52,8 @@ endif()
 
 include(GNUInstallDirs)
 install(FILES packaging/qmodem.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+install(FILES data/icons/qmodem.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmodem)
 install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
 install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)

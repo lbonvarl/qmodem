@@ -8,6 +8,8 @@
     <string>qmodem</string>
     <key>CFBundleExecutable</key>
     <string>qmodem</string>
+    <key>CFBundleIconFile</key>
+    <string>qmodem</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.lbonvarl.qmodem</string>
     <key>CFBundleInfoDictionaryVersion</key>

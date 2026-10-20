@@ -33,6 +33,21 @@ qt_add_resources(qmodem "qmodem_fonts"
     FILES ${PROJECT_SOURCE_DIR}/data/fonts/fontawesome-webfont.ttf
 )
 
+# The window icon; desktop entries name the installed one (Icon=qmodem).
+qt_add_resources(qmodem "qmodem_icons"
+    PREFIX "/qmodem"
+    BASE ${PROJECT_SOURCE_DIR}/data
+    FILES
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/16x16/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/22x22/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/24x24/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/32x32/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/48x48/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/64x64/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/128x128/apps/qmodem.png
+        ${PROJECT_SOURCE_DIR}/data/icons/hicolor/256x256/apps/qmodem.png
+)
+
 qt_add_shaders(qmodem "qmodem_shaders"
     PREFIX "/qmodem"
     FILES shaders/maptint.frag

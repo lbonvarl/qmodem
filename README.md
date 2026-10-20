@@ -1,4 +1,4 @@
-# qmodem
+# <img src="data/icons/qmodem.svg" alt="" width="56" align="center"> qmodem
 
 **A cellular modem workbench for Linux**, for Quectel EC25 and EG91, Sierra Wireless WP76xx,
 Nordic nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a generic 3GPP fallback

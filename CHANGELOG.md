@@ -8,6 +8,12 @@ A review release. A code review of the whole project and a Thingy:91 X on macOS 
 the read-only guard and redaction, an eSIM bridge crash, and Nordic readings missing in RRC
 idle. macOS is now checked on hardware ([macOS](docs/MACOS.md)).
 
+### Added
+- An app icon: the q of qmodem with full cellular signal in its bowl. It ships as freedesktop
+  hicolor icons (16 to 512 px and scalable; the desktop entry uses `Icon=qmodem`), as the
+  `qmodem.app` icon, and as the window icon. Small sizes have their own drawing.
+  `tools/icons/render.sh` renders them from the SVG sources in `data/icons`.
+
 ### Changed
 - `qmodemctl at` sends a command that changes the modem (risk **W** or **!**) only with
   `--write`, as `esim` and `bridge` already did.

@@ -22,7 +22,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setOrganizationName(QStringLiteral("qmodem"));
     QGuiApplication::setApplicationVersion(QStringLiteral(QMODEM_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("qmodem"));
-    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("network-cellular")));
+    QIcon icon;
+    for (int n : { 16, 22, 24, 32, 48, 64, 128, 256 })
+        icon.addFile(QStringLiteral(":/qmodem/icons/hicolor/%1x%1/apps/qmodem.png").arg(n), QSize(n, n));
+    QGuiApplication::setWindowIcon(icon);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser cli;

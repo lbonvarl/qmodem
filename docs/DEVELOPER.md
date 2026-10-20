@@ -11,6 +11,7 @@ qmodem/
 ├── data/
 │   ├── commands.json         command library, embedded as :/qmodem/commands.json
 │   ├── modems/*.json         modem profiles (EC25, WP76xx, nRF9151, Cinterion, generic), embedded as :/qmodem/modems
+│   ├── icons/                app icon: SVG sources (freedesktop, 16–32 px, macOS grid) and the rendered hicolor PNGs
 │   └── themes/*.toml         fallback palettes when no Omarchy theme is found
 ├── src/core/                 libqmodem: QtCore/Network/DBus only, no GUI
 │   ├── at/                   AtEngine, AtParse (field tokenizer), ErrorCodes (CME/CMS/SW)
@@ -42,8 +43,9 @@ qmodem/
 ├── src/cli/                  qmodemctl
 ├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|eg91|wp76|nrf9151*|els61, --euicc sgp22|sgp32), wp76.at, els61.at and eg91.at (recorded answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
+├── tools/icons/render.sh     renders the app icon's PNGs and packaging/macos/qmodem.icns from data/icons/*.svg
 ├── tests/                    QtTest suites
-├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example
+├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example, macos/ (bundle, icon)
 └── docs/                     user guide, developer guide, design, AT command catalogue, man pages
 ```
 
