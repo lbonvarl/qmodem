@@ -177,11 +177,21 @@ QString selectAidApdu(const QString &aid)
 
 QString withChannel(const QString &apdu, int channel)
 {
-    if (channel < 0 || channel > 3 || apdu.size() < 2) return {};
+    if (channel < 0 || channel > 19 || apdu.size() < 2) return {};
     bool ok = false;
     const int cla = apdu.left(2).toInt(&ok, 16);
     if (!ok) return {};
-    return QStringLiteral("%1").arg((cla & 0xFC) | channel, 2, 16, QLatin1Char('0')).toUpper() + apdu.mid(2);
+    const int out = channel <= 3 ? (cla & 0xFC) | channel : claWithChannel(quint8(cla), channel);
+    return QStringLiteral("%1").arg(out, 2, 16, QLatin1Char('0')).toUpper() + apdu.mid(2);
+}
+
+QString withLe(const QString &apdu, int le)
+{
+    const QByteArray bytes = QByteArray::fromHex(apdu.toLatin1());
+    const Apdu a = parseApdu(bytes);
+    if (!a.valid) return {};
+    const QByteArray command = a.le >= 0 ? bytes.left(bytes.size() - 1) : bytes;
+    return QString::fromLatin1((command + char(le & 0xff)).toHex()).toUpper();
 }
 
 ApduResponse splitResponse(const QString &hexText)
@@ -763,13 +773,16 @@ int claChannel(quint8 cla)
 quint8 claWithChannel(quint8 cla, int channel)
 {
     const bool further = cla & 0x40;
+    // Secure messaging: b4b3 in the first interindustry class, b6 in the
+    // further one, which has only "SM, header not processed" (b4b3 = 10).
+    const bool sm = further ? (cla & 0x20) : (cla & 0x0C);
     if (channel <= 3) {
         // First interindustry: b8 proprietary, b5 chaining, b4b3 secure messaging.
-        const quint8 keep = further ? quint8(cla & 0x90) : quint8(cla & 0x9C);
+        const quint8 keep = further ? quint8((cla & 0x90) | (sm ? 0x08 : 0)) : quint8(cla & 0x9C);
         return quint8(keep | (channel & 0x03));
     }
     // Further interindustry: b8 proprietary, b7 set, b6 secure messaging, b5 chaining.
-    const quint8 keep = further ? quint8(cla & 0xB0) : quint8(cla & 0x90);
+    const quint8 keep = further ? quint8(cla & 0xB0) : quint8((cla & 0x90) | (sm ? 0x20 : 0));
     return quint8(keep | 0x40 | ((channel - 4) & 0x0F));
 }
 

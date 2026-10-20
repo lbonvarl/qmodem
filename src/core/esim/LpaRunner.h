@@ -13,7 +13,7 @@ class QProcess;
 struct LpaResult
 {
     QString program;    // the executable
-    QStringList arguments;
+    QStringList arguments; // redacted (LpaRunner::redactedArguments)
     QString command;    // from <request>
     QString sdkVersion; // from <request>
     bool started = false;
@@ -49,6 +49,9 @@ public:
     // Whether `<tool> <command>` takes --no-notifications: every lpa command,
     // and the ipa commands that can deliver notifications.
     static bool takesNoNotifications(const QString &tool, const QString &command);
+    // `args` as they may be shown or logged: confirmation codes and activation
+    // codes (any argument with a '$') replaced.
+    static QStringList redactedArguments(const QStringList &args);
 
     void setProgram(const QString &program) { m_program = program; }
     QString program() const { return m_program; }

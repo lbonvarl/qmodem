@@ -1253,8 +1253,13 @@ void ModemController::trackChannels(const AtResult &r)
             changed = true;
         }
     } else if (cmd.startsWith(QLatin1String("AT+CCHC="))) {
+        // Closed, or the modem answered an error: it has no such channel (gone
+        // with a card reset). Unanswered, the channel may still be open: keep
+        // it, so shutdown and the next session's sweep close it again.
+        const bool answered = r.ok() || r.status == AtResult::Status::Error || r.status == AtResult::Status::CmeError
+                              || r.status == AtResult::Status::CmsError;
         const int ch = cmd.mid(8).trimmed().toInt();
-        if (m_openChannels.remove(ch)) changed = true;
+        if (answered && m_openChannels.remove(ch)) changed = true;
     } else if (cmd.startsWith(QLatin1String("AT+CSIM=")) && r.ok()) {
         // MANAGE CHANNEL sent through AT+CSIM (by us or from the terminal).
         static const QRegularExpression open(QStringLiteral("^0[0-3]70000001$"));
@@ -1308,9 +1313,12 @@ void ModemController::sweepStaleChannels()
         // MANAGE CHANNEL numbers stop at 19; +CCHO session ids are opaque
         // (the Cinterion ELS61 hands out 257).
         if (!ok || ch <= 0 || ch > (usesCsim() ? 19 : 65535)) continue;
+        // Tracked until the close is answered, so an unanswered one is tried again.
+        m_openChannels.insert(ch);
         closeChannel(ch);
         logEvent(QStringLiteral("sim"), tr("Closed logical channel %1 left open by a previous session").arg(ch));
     }
+    persistChannels();
 }
 
 void ModemController::openChannel(const QString &aid, std::function<void(int, const QByteArray &, const QString &)> done)
@@ -1473,8 +1481,14 @@ void ModemController::euiccTransmit(int channel, const QString &apdu, QByteArray
         }
         const QByteArray data = accumulated + resp.data;
         const quint8 sw1 = resp.sw >> 8;
-        if (sw1 == 0x61 || sw1 == 0x6C) {
+        if (sw1 == 0x61) {
             euiccTransmit(channel, Euicc::getResponseApdu(resp.sw & 0xff), data, done, depth + 1);
+            return;
+        }
+        // Wrong Le: the same command again with Le = xx (ISO/IEC 7816-4).
+        const QString again = sw1 == 0x6C ? Euicc::withLe(apdu, resp.sw & 0xff) : QString();
+        if (!again.isEmpty()) {
+            euiccTransmit(channel, again, accumulated, done, depth + 1);
             return;
         }
         // Some modems (Cinterion ELS61) answer a STORE DATA with a bare 9000 and

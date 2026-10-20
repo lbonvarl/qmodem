@@ -385,7 +385,8 @@ private slots:
     {
         QCOMPARE(Euicc::withChannel(Euicc::getEidApdu(), 1), QStringLiteral("81E2910006BF3E035C015A"));
         QCOMPARE(Euicc::withChannel(Euicc::getResponseApdu(0x15), 2), QStringLiteral("02C0000015"));
-        QVERIFY(Euicc::withChannel(Euicc::getEidApdu(), 4).isEmpty());
+        QCOMPARE(Euicc::withChannel(Euicc::getEidApdu(), 4), QStringLiteral("C0E2910006BF3E035C015A")); // further interindustry
+        QVERIFY(Euicc::withChannel(Euicc::getEidApdu(), 20).isEmpty());
         QCOMPARE(Euicc::manageChannelCloseApdu(2), QStringLiteral("0070800200"));
         QCOMPARE(Euicc::selectAidApdu(QString::fromLatin1(Euicc::IsdrAid)),
                  QStringLiteral("00A4040010A0000005591010FFFFFFFF8900000100"));

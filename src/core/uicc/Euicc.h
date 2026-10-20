@@ -53,9 +53,13 @@ QString euiccPackageResultsApdu();  // BF2B 04 A0 02 82 00: RetrieveNotification
 inline constexpr const char *ManageChannelOpenApdu = "0070000001"; // answer: <channel> 90 00
 QString manageChannelCloseApdu(int channel);  // 00 70 80 <channel> 00
 QString selectAidApdu(const QString &aid);    // 00 A4 04 00 <len> <aid>
-// Puts a basic logical channel (1-3) into the class byte; empty when the
+// Puts a logical channel into the class byte: 0-3 in its two low bits, 4-19
+// in the further interindustry encoding (claWithChannel); empty when the
 // channel cannot be encoded.
 QString withChannel(const QString &apdu, int channel);
+// The command with its Le set to `le`, as a 6Cxx answer asks; empty when it
+// is not a short APDU.
+QString withLe(const QString &apdu, int le);
 
 struct ApduResponse
 {
@@ -135,8 +139,8 @@ Apdu parseApdu(const QByteArray &bytes);
 // Logical channel carried by a class byte: 0-3 in the first interindustry
 // encoding, 4-19 in the further one (proprietary classes use the same bits).
 int claChannel(quint8 cla);
-// The class byte moved to `channel` (0-19), keeping the proprietary and
-// command-chaining bits.
+// The class byte moved to `channel` (0-19), keeping the proprietary,
+// command-chaining and secure-messaging bits.
 quint8 claWithChannel(quint8 cla, int channel);
 
 // ---- ES10 requests (STORE DATA payloads, SGP.22 and SGP.32)

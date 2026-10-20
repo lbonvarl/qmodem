@@ -66,7 +66,10 @@ ApduBridge::~ApduBridge()
     if (m_client) m_client->disconnect(this);
     m_generation++;
     // Channels still open are closed by the modem session's channel tracking
-    // on shutdown; the link may already be gone here.
+    // on shutdown; the link may already be gone here. Link answers that come
+    // later find the bridge gone (QPointer) and close a channel opened for it
+    // through the link, which outlives them: its callbacks run from the modem
+    // session's AT queue, which drops them when the session is destroyed.
 }
 
 bool ApduBridge::listen(quint16 port, QString *error)
@@ -184,8 +187,8 @@ void ApduBridge::handleFrame(char type, const QByteArray &payload)
     case 'W': {
         // A (re)connect or reset ends every channel of the client, as on a card.
         const quint64 gen = m_generation;
-        closeChannels([this, gen, type] {
-            if (gen != m_generation) return;
+        closeChannels([this, self = QPointer<ApduBridge>(this), gen, type] {
+            if (!self || gen != m_generation) return;
             reply(placeholderAtr(), {}, type == 'C' ? tr("connect") : tr("warm reset"));
         });
         return;
@@ -232,14 +235,16 @@ void ApduBridge::handleApdu(const QByteArray &apdu)
     }
 
     bool allowed = !m_readOnly;
+    quint32 series = 0;
     if (a.ins == 0xE2) {
-        allowed = trackStoreData(it.value(), apdu) || allowed;
+        allowed = trackStoreData(it.value(), apdu, &series) || allowed;
     } else if (a.ins == 0xA4 || a.ins == 0xC0 || a.ins == 0xCA || a.ins == 0xCB) {
         allowed = true; // SELECT, GET RESPONSE, GET DATA
     }
     if (!allowed) {
-        const QString what = a.ins == 0xE2 ? Euicc::es10Name(it->seriesTag)
-                                           : QStringLiteral("INS %1").arg(a.ins, 2, 16, QLatin1Char('0')).toUpper();
+        const QString what = a.ins != 0xE2 ? QStringLiteral("INS %1").arg(a.ins, 2, 16, QLatin1Char('0')).toUpper()
+                             : series ? Euicc::es10Name(series)
+                                      : tr("STORE DATA block %1 without its first block").arg(a.p2);
         const QString reason = tr("blocked in read-only mode: %1").arg(what);
         emit blocked(reason);
         replySw(0x6982, apdu, reason);
@@ -248,10 +253,11 @@ void ApduBridge::handleApdu(const QByteArray &apdu)
     forward(vch, apdu);
 }
 
-// Follows ES10 requests across STORE DATA blocks (P2 counts blocks from 0)
-// and the segments of a Bound Profile Package. True when the request only
-// reads the eUICC.
-bool ApduBridge::trackStoreData(Channel &channel, const QByteArray &apdu)
+// Follows ES10 requests across STORE DATA blocks (P2 counts blocks from 0,
+// P1 b8 marks the last one) and the segments of a Bound Profile Package.
+// True when the request only reads the eUICC; `series` is its tag, 0 for a
+// later block with no request begun.
+bool ApduBridge::trackStoreData(Channel &channel, const QByteArray &apdu, quint32 *series)
 {
     const Euicc::Apdu a = Euicc::parseApdu(apdu);
     if (a.p2 == 0) {
@@ -274,7 +280,10 @@ bool ApduBridge::trackStoreData(Channel &channel, const QByteArray &apdu)
         m_bppSent += a.data.size();
         emit bppProgress(m_bppSent, m_bppTotal);
     }
-    return Euicc::es10IsRead(channel.seriesTag);
+    *series = channel.seriesTag;
+    // The last block ends the request: a block after it starts nothing.
+    if (a.p1 & 0x80) channel.seriesTag = 0;
+    return Euicc::es10IsRead(*series);
 }
 
 void ApduBridge::manageChannel(const QByteArray &apdu, quint8 p1, quint8 p2)
@@ -312,8 +321,8 @@ void ApduBridge::manageChannel(const QByteArray &apdu, quint8 p1, quint8 p2)
             return;
         }
         const quint64 gen = m_generation;
-        m_link->closeLogicalChannel(real, [this, gen, apdu, real] {
-            if (gen != m_generation) return;
+        m_link->closeLogicalChannel(real, [this, self = QPointer<ApduBridge>(this), gen, apdu, real] {
+            if (!self || gen != m_generation) return;
             replySw(0x9000, apdu, tr("closed channel %1").arg(real));
         });
         return;
@@ -324,9 +333,10 @@ void ApduBridge::manageChannel(const QByteArray &apdu, quint8 p1, quint8 p2)
 void ApduBridge::select(int virtualChannel, const QByteArray &apdu, const QByteArray &aid)
 {
     const quint64 gen = m_generation;
-    m_link->openLogicalChannel(aid, [this, gen, virtualChannel, apdu, aid](int ch, const QByteArray &response, const QString &error) {
-        if (gen != m_generation || !m_channels.contains(virtualChannel)) {
-            if (ch > 0) m_link->closeLogicalChannel(ch, {}); // the client went away meanwhile
+    m_link->openLogicalChannel(aid, [this, self = QPointer<ApduBridge>(this), link = m_link, gen, virtualChannel, apdu,
+                                     aid](int ch, const QByteArray &response, const QString &error) {
+        if (!self || gen != m_generation || !m_channels.contains(virtualChannel)) {
+            if (ch > 0) link->closeLogicalChannel(ch, {}); // the client (or the bridge) went away meanwhile
             return;
         }
         if (ch <= 0) {
@@ -347,8 +357,9 @@ void ApduBridge::forward(int virtualChannel, const QByteArray &apdu, bool mayRec
     command[0] = char(Euicc::claWithChannel(quint8(apdu.at(0)), 0));
     const quint64 gen = m_generation;
     m_link->transmitApdu(m_channels.value(virtualChannel).real, command,
-                         [this, gen, apdu, virtualChannel, mayRecover](const QByteArray &response, const QString &error, bool refused) {
-        if (gen != m_generation) return;
+                         [this, self = QPointer<ApduBridge>(this), gen, apdu, virtualChannel, mayRecover](const QByteArray &response,
+                                                                                                         const QString &error, bool refused) {
+        if (!self || gen != m_generation) return;
         if (error.isEmpty() && response.size() >= 2) {
             reply(response, apdu);
             return;
@@ -388,15 +399,16 @@ void ApduBridge::reopen(int virtualChannel, std::function<void(bool)> done, int 
         const int lost = it->real;
         it->real = 0;
         it->seriesTag = 0;
-        m_link->closeLogicalChannel(lost, [this, gen, virtualChannel, done] {
-            if (gen != m_generation) return;
+        m_link->closeLogicalChannel(lost, [this, self = QPointer<ApduBridge>(this), gen, virtualChannel, done] {
+            if (!self || gen != m_generation) return;
             reopen(virtualChannel, done, 1);
         });
         return;
     }
-    m_link->openLogicalChannel(it->aid, [this, gen, virtualChannel, done, attempt](int ch, const QByteArray &, const QString &) {
-        if (gen != m_generation || !m_channels.contains(virtualChannel)) {
-            if (ch > 0) m_link->closeLogicalChannel(ch, {});
+    m_link->openLogicalChannel(it->aid, [this, self = QPointer<ApduBridge>(this), link = m_link, gen, virtualChannel, done,
+                                         attempt](int ch, const QByteArray &, const QString &) {
+        if (!self || gen != m_generation || !m_channels.contains(virtualChannel)) {
+            if (ch > 0) link->closeLogicalChannel(ch, {});
             return;
         }
         if (ch > 0) {

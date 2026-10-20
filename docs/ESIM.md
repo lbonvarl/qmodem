@@ -129,7 +129,11 @@ EsimPage ─► EsimService ─► lpa|ipa <command> --tcp=127.0.0.1:<port> --no
 - SM-DS discovery downloads and installs every pending profile without asking again; the
   confirmation says so.
 - Activation and confirmation codes are passed on to the tool only, never logged (2.0.0 wrote
-  the whole `lpa` command line, codes included, to the event log).
+  the whole `lpa` command line, codes included, to the event log): the event log, the last
+  result and `qmodemctl esim`'s JSON show them redacted, and `qmodemctl esim` reads a
+  confirmation code without echoing it. They are on the tool's command line, though, which
+  other local users can read while it runs (`ps`, `/proc/<pid>/cmdline`): `lpa` takes the
+  activation code only as an argument; a confirmation code typed at the prompt stays off it.
 - SGP.32: polling the eIM, processing an eIM package, adding the first eIM, the fallback,
   emergency and rollback switches, IPAe activation and the memory reset ask for a dangerous
   confirmation: an eIM package runs without asking again, and the switches reset the card.

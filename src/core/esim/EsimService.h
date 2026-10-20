@@ -145,6 +145,7 @@ private:
     std::unique_ptr<QTemporaryDir> m_jobDir;
 
     QString m_tool, m_action, m_title, m_stage;
+    QString m_rejection; // why the bridge refused a connection, until the tool connects
     bool m_write = false;
     bool m_initialStage = false; // the stage given by the operation, until the card takes over
     double m_progress = -1;

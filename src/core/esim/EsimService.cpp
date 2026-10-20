@@ -60,15 +60,16 @@ QString stageFor(quint32 tag)
     }
 }
 
+// Full matches: `$` would also match before a final newline.
 bool validIccid(const QString &iccid)
 {
-    static const QRegularExpression re(QStringLiteral("^[0-9]{18,20}F?$"));
+    static const QRegularExpression re(QRegularExpression::anchoredPattern(QStringLiteral("[0-9]{18,20}F?")));
     return re.match(iccid).hasMatch();
 }
 
 bool validHost(const QString &fqdn)
 {
-    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9.-]{1,253}$"));
+    static const QRegularExpression re(QRegularExpression::anchoredPattern(QStringLiteral("[A-Za-z0-9.-]{1,253}")));
     return re.match(fqdn).hasMatch();
 }
 
@@ -95,7 +96,7 @@ QString keyHex(const QString &text, bool *certificate)
         der = QByteArray::fromBase64(lines.join(QString()).remove(u'\r').toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
     } else {
         t.remove(QRegularExpression(QStringLiteral("[\\s:]")));
-        static const QRegularExpression hexRe(QStringLiteral("^([0-9A-Fa-f]{2})+$"));
+        static const QRegularExpression hexRe(QRegularExpression::anchoredPattern(QStringLiteral("([0-9A-Fa-f]{2})+")));
         if (!hexRe.match(t).hasMatch()) return {};
         der = QByteArray::fromHex(t.toLatin1());
         // SubjectPublicKeyInfo: AlgorithmIdentifier + BIT STRING; a certificate has three parts.
@@ -228,6 +229,11 @@ bool EsimService::deleteProfile(const QString &iccid)
 bool EsimService::setNickname(const QString &iccid, const QString &nickname)
 {
     if (!validIccid(iccid) || nickname.size() > 64) return false;
+    // A positional argument: one starting with '-' would be taken for an option.
+    if (nickname.startsWith(u'-')) {
+        emit finished(QStringLiteral("setNick"), false, tr("A nickname cannot start with '-'"));
+        return false;
+    }
     return run(QStringLiteral("lpa"), QStringLiteral("setNick"), tr("Rename profile %1").arg(iccid),
                { QStringLiteral("setNick"), iccid, nickname }, true);
 }
@@ -308,7 +314,7 @@ bool EsimService::pollEim(const QString &eimId, const QVariantMap &options)
     }
     const QString rplmn = options.value(QStringLiteral("rplmn")).toString();
     if (!rplmn.isEmpty()) {
-        static const QRegularExpression re(QStringLiteral("^[0-9]{5,6}$"));
+        static const QRegularExpression re(QRegularExpression::anchoredPattern(QStringLiteral("[0-9]{5,6}")));
         if (!re.match(rplmn).hasMatch()) return false;
         args << QStringLiteral("--rplmn=%1").arg(rplmn);
     }
@@ -321,7 +327,7 @@ bool EsimService::pollEim(const QString &eimId, const QVariantMap &options)
     // The TAC (first 8 digits of the IMEI) names the device model to the
     // servers, not the device; ipa sends a dummy one otherwise.
     const QString imei = m_modem->identity().value(QStringLiteral("imei")).toString().trimmed();
-    static const QRegularExpression imeiRe(QStringLiteral("^[0-9]{14,16}$"));
+    static const QRegularExpression imeiRe(QRegularExpression::anchoredPattern(QStringLiteral("[0-9]{14,16}")));
     if (imeiRe.match(imei).hasMatch()) args << QStringLiteral("--imei=%1").arg(imei.left(8));
 
     QString server = fqdn;
@@ -369,7 +375,7 @@ bool EsimService::addInitialEim(const QVariantMap &config)
         if (tls.isEmpty()) return false;
         json.insert(tlsCertificate ? QStringLiteral("trustedCertificateTls") : QStringLiteral("trustedEimPkTls"), tls);
     }
-    static const QRegularExpression hexRe(QStringLiteral("^([0-9A-Fa-f]{2})+$"));
+    static const QRegularExpression hexRe(QRegularExpression::anchoredPattern(QStringLiteral("([0-9A-Fa-f]{2})+")));
     const QList<QPair<QString, QString>> hexFields = { { QStringLiteral("euiccCiPKId"), QStringLiteral("euiccCiPKId") },
                                                        { QStringLiteral("protocols"), QStringLiteral("eimSupportedProtocol") } };
     for (const auto &[option, field] : hexFields) {
@@ -481,7 +487,7 @@ bool EsimService::activateIpae()
 
 bool EsimService::exportEis(const QString &ownerId, bool autoEnable, bool autoDelete)
 {
-    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"));
+    static const QRegularExpression re(QRegularExpression::anchoredPattern(QStringLiteral("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")));
     if (!re.match(ownerId).hasMatch() || !QDir().mkpath(exportDir())) return false;
     QStringList args{ QStringLiteral("eis"), ownerId, QStringLiteral("--output=%1").arg(exportDir()) };
     if (autoEnable) args << QStringLiteral("--auto-enable");
@@ -588,6 +594,12 @@ bool EsimService::run(const QString &tool, const QString &action, const QString 
     connect(bridge, &ApduBridge::linkFailed, this, [this](const QString &why) {
         m_modem->logEvent(QStringLiteral("esim"), tr("Modem error during %1: %2").arg(m_title, why));
     });
+    // A refused connection leaves the tool with a bare transport error: say why.
+    connect(bridge, &ApduBridge::clientRejected, this, [this](const QString &why) {
+        m_rejection = why;
+        m_modem->logEvent(QStringLiteral("esim"), tr("The APDU bridge refused a connection during %1: %2").arg(m_title, why));
+    });
+    connect(bridge, &ApduBridge::clientConnected, this, [this] { m_rejection.clear(); });
     connect(bridge, &ApduBridge::channelReopened, this, [this](int, int channel) {
         m_modem->logEvent(QStringLiteral("esim"), tr("The card was reset during %1: the ISD-R is open again on channel %2").arg(m_title).arg(channel));
         setStage(tr("Card reset by the profile switch: continuing"));
@@ -602,6 +614,7 @@ bool EsimService::run(const QString &tool, const QString &action, const QString 
     m_initialStage = !stage.isEmpty();
     m_progress = -1;
     m_apdus = 0;
+    m_rejection.clear();
     m_clock.start();
     m_runner.setProgram(tool == QLatin1String("ipa") ? m_ipaPath : m_toolPath);
     m_runner.setTimeout(timeoutMs);
@@ -616,13 +629,8 @@ bool EsimService::run(const QString &tool, const QString &action, const QString 
         return false;
     }
     // Activation and confirmation codes go to the tool only, not to the event log.
-    QStringList shown;
-    for (const QString &arg : std::as_const(toolArgs)) {
-        if (arg.startsWith(QLatin1String("--confirmation-code"))) shown << QStringLiteral("--confirmation-code=…");
-        else if (arg.contains(u'$')) shown << tr("<activation code>");
-        else shown << arg;
-    }
-    m_modem->logEvent(QStringLiteral("esim"), tr("%1 started (%2 %3)").arg(title, tool, shown.join(u' ')));
+    m_modem->logEvent(QStringLiteral("esim"),
+                      tr("%1 started (%2 %3)").arg(title, tool, LpaRunner::redactedArguments(toolArgs).join(u' ')));
     emit jobChanged();
     return true;
 }
@@ -706,6 +714,7 @@ void EsimService::onFinished(const LpaResult &result)
     } else if (m_tool == QLatin1String("ipa") && result.command == QLatin1String("getEid") && ok) {
         summary = tr("OK"); // the message is the EID itself
     }
+    if (!ok && !m_rejection.isEmpty()) summary = tr("%1 (the APDU bridge refused the connection: %2)").arg(summary, m_rejection);
 
     QVariantMap entry{ { QStringLiteral("time"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) },
                        { QStringLiteral("tool"), m_tool },
@@ -731,9 +740,9 @@ void EsimService::onFinished(const LpaResult &result)
         m_prompt.clear();
         emit promptChanged();
     }
-    if (ApduBridge *bridge = m_bridge) {
+    if (QPointer<ApduBridge> bridge = m_bridge) {
         m_bridge = nullptr;
-        bridge->stop([bridge] { bridge->deleteLater(); });
+        bridge->stop([bridge] { if (bridge) bridge->deleteLater(); });
     }
     m_jobDir.reset();
     m_clock.invalidate();

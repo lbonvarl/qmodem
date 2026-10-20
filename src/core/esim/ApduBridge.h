@@ -39,6 +39,8 @@ class ApduBridge : public QObject
     Q_OBJECT
 
 public:
+    // `link` must outlive the answers to the bridge's requests: one that comes
+    // after the bridge is gone closes the channel it opened through the link.
     explicit ApduBridge(EuiccLink *link, QObject *parent = nullptr);
     ~ApduBridge() override;
 
@@ -76,6 +78,10 @@ signals:
     void blocked(const QString &reason);
     void linkFailed(const QString &error);
 
+protected:
+    // Why a connection is refused, empty to accept it (Linux /proc; tests stand in).
+    virtual QString checkPeer(QTcpSocket *socket) const;
+
 private:
     struct Channel
     {
@@ -101,8 +107,7 @@ private:
     void replySw(quint16 sw, const QByteArray &command, const QString &note);
     // Closes every real channel of the client (resets, disconnect).
     void closeChannels(std::function<void()> done = {});
-    bool trackStoreData(Channel &channel, const QByteArray &apdu);
-    QString checkPeer(QTcpSocket *socket) const;
+    bool trackStoreData(Channel &channel, const QByteArray &apdu, quint32 *series);
 
     EuiccLink *m_link;
     QTcpServer *m_server;

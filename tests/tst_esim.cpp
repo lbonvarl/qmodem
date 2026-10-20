@@ -45,6 +45,8 @@ QByteArray hex(const char *h)
 // A link that answers asynchronously, like the modem queue, and records calls.
 // A card reset (resetCard) ends its channels: APDUs on them are refused, as
 // the EC25 answers ERROR, and opening fails `failOpens` times while it restarts.
+// With `hold`, answers wait in `held` until release(), like AT commands queued
+// behind a slow one.
 class FakeLink : public EuiccLink
 {
 public:
@@ -57,9 +59,18 @@ public:
     QString failWith;
     bool failRefused = false;
     int failOpens = 0;
+    bool hold = false;
+    QList<std::function<void()>> held;
     std::function<QByteArray(const QByteArray &)> respond = [](const QByteArray &) { return hex("9000"); };
 
     void resetCard() { live.clear(); }
+    // Answers what was held; returns how many.
+    qsizetype release()
+    {
+        const QList<std::function<void()>> answers = std::exchange(held, {});
+        for (const auto &answer : answers) answer();
+        return answers.size();
+    }
     bool linkReady() const override { return ready; }
     void openLogicalChannel(const QByteArray &aid, std::function<void(int, const QByteArray &, const QString &)> done) override
     {
@@ -68,13 +79,13 @@ public:
         if (failOpens > 0) --failOpens;
         else if (aid == kIsdr) ch = nextChannel++;
         if (ch) live.insert(ch);
-        QTimer::singleShot(0, [done, ch] { done(ch, {}, ch ? QString() : QStringLiteral("not present")); });
+        answer([done, ch] { done(ch, {}, ch ? QString() : QStringLiteral("not present")); });
     }
     void closeLogicalChannel(int channel, std::function<void()> done) override
     {
         closed << channel;
         live.remove(channel);
-        QTimer::singleShot(0, [done] { if (done) done(); });
+        answer([done] { if (done) done(); });
     }
     void transmitApdu(int channel, const QByteArray &apdu, std::function<void(const QByteArray &, const QString &, bool)> done) override
     {
@@ -86,8 +97,26 @@ public:
             refused = true;
         }
         const QByteArray r = err.isEmpty() ? respond(apdu) : QByteArray();
-        QTimer::singleShot(0, [done, r, err, refused] { done(r, err, refused); });
+        answer([done, r, err, refused] { done(r, err, refused); });
     }
+
+private:
+    void answer(std::function<void()> f)
+    {
+        if (hold) held << std::move(f);
+        else QTimer::singleShot(0, std::move(f));
+    }
+};
+
+// The bridge authenticates its clients through Linux /proc; these tests are
+// about what comes after, so they trust their own connection on every system.
+class TrustingBridge : public ApduBridge
+{
+public:
+    using ApduBridge::ApduBridge;
+
+protected:
+    QString checkPeer(QTcpSocket *) const override { return {}; }
 };
 
 // The client side of the SDK's TCP transport.
@@ -249,6 +278,9 @@ private slots:
         QCOMPARE(Euicc::claWithChannel(0x80, 5), quint8(0xC1));
         QCOMPARE(Euicc::claWithChannel(0xC1, 0), quint8(0x80));
         QCOMPARE(Euicc::claWithChannel(0x11, 0), quint8(0x10)); // chaining kept
+        // Secure messaging: b4b3 in the first interindustry class, b6 in the further one.
+        QCOMPARE(Euicc::claWithChannel(0x84, 5), quint8(0xE1));
+        QCOMPARE(Euicc::claWithChannel(0xE1, 2), quint8(0x8A));
     }
 
     void es10Tags()
@@ -461,6 +493,111 @@ private slots:
         QCOMPARE(c.apdu(hex("007080") + QByteArray(1, char(ch)) + hex("00")), hex("9000"));
         QTRY_VERIFY(link.live.isEmpty());
         QCOMPARE(bridge.channelCount(), 0);
+    }
+
+    // The tool can end (cancelled, killed, crashed) while the modem still has
+    // an AT command queued for the bridge: an AT+CCHO for its SELECT, an
+    // APDU, or the reopening after a card reset. The service deletes the
+    // bridge at once; the late answer must not reach it, and a channel opened
+    // for it is closed through the link.
+    void bridgeLateAnswers()
+    {
+        auto connectClient = [](ApduBridge *bridge) {
+            auto client = std::make_unique<SdkClient>();
+            if (!bridge->listen() || !client->connectTo(bridge->port())
+                || !QTest::qWaitFor([bridge] { return bridge->hasClient(); }, 3000))
+                return std::unique_ptr<SdkClient>();
+            return client;
+        };
+        // What EsimService::onFinished does once the tool has gone.
+        auto dropBridge = [](QPointer<ApduBridge> bridge) {
+            bridge->stop([bridge] { if (bridge) bridge->deleteLater(); });
+            return QTest::qWaitFor([bridge] { return bridge.isNull(); }, 3000);
+        };
+
+        // SELECT: the AT+CCHO answers after the bridge is gone.
+        {
+            FakeLink link;
+            QPointer<ApduBridge> bridge = new TrustingBridge(&link);
+            std::unique_ptr<SdkClient> c = connectClient(bridge);
+            QVERIFY(c);
+            QCOMPARE(c->frame('C').size(), 1);
+            QCOMPARE(c->apdu(hex("0070000001")), hex("019000"));
+            link.hold = true;
+            QCOMPARE(c->apdu(hex("01A4040010") + kIsdr + hex("00"), 200), QByteArray("<timeout>"));
+            QCOMPARE(link.held.size(), 1);
+            c.reset(); // the tool is killed
+            QTRY_VERIFY(!bridge->hasClient());
+            QVERIFY(dropBridge(bridge));
+            link.release();
+            QCOMPARE(link.closed, QList<int>{ 7 });
+            QVERIFY(link.live.isEmpty());
+            link.release();
+        }
+
+        // An APDU in flight.
+        {
+            FakeLink link;
+            QPointer<ApduBridge> bridge = new TrustingBridge(&link);
+            std::unique_ptr<SdkClient> c = connectClient(bridge);
+            QVERIFY(c);
+            QCOMPARE(c->openIsdr(), 1);
+            link.hold = true;
+            QCOMPARE(c->apdu(hex("81E2910003BF2D00"), 200), QByteArray("<timeout>"));
+            c.reset();
+            QTRY_VERIFY(!bridge->hasClient());
+            QVERIFY(dropBridge(bridge));
+            while (link.release()) {}
+            QVERIFY(link.live.isEmpty());
+        }
+
+        // Opening the ISD-R again after a card reset.
+        {
+            FakeLink link;
+            QPointer<ApduBridge> bridge = new TrustingBridge(&link);
+            std::unique_ptr<SdkClient> c = connectClient(bridge);
+            QVERIFY(c);
+            QCOMPARE(c->openIsdr(), 1);
+            link.resetCard();
+            link.hold = true;
+            QCOMPARE(c->apdu(hex("81E2910003BF2D00"), 200), QByteArray("<timeout>"));
+            QCOMPARE(link.release(), 1);         // refused: the channel went with the reset
+            QCOMPARE(link.release(), 1);         // the lost channel closed
+            QCOMPARE(link.opened.size(), 2);     // AT+CCHO queued for the new one
+            c.reset();
+            QTRY_VERIFY(!bridge->hasClient());
+            QVERIFY(dropBridge(bridge));
+            while (link.release()) {}
+            QCOMPARE(link.closed, (QList<int>{ 7, 8 }));
+            QVERIFY(link.live.isEmpty());
+        }
+    }
+
+    // A STORE DATA series ends with its last block (P1 b8): a block numbered
+    // as a continuation cannot pass for the rest of a read.
+    void bridgeReadOnlySeries()
+    {
+        FakeLink link;
+        TrustingBridge bridge(&link);
+        QVERIFY(bridge.listen());
+        SdkClient c;
+        QVERIFY(c.connectTo(bridge.port()));
+        QCOMPARE(c.openIsdr(), 1);
+        QSignalSpy blocked(&bridge, &ApduBridge::blocked);
+        // No series open on the channel.
+        QCOMPARE(c.apdu(hex("81E291010FBF310C5A0A98880112000000000000")), hex("6982"));
+        // A whole read in one block, then an EnableProfile numbered as its second block.
+        QCOMPARE(c.apdu(hex("81E2910003BF2D00")), hex("9000"));
+        QCOMPARE(c.apdu(hex("81E291010FBF310C5A0A98880112000000000000")), hex("6982"));
+        // The same after a read in two blocks.
+        QCOMPARE(c.apdu(hex("81E2110002BF2D")), hex("9000"));
+        QCOMPARE(c.apdu(hex("81E291010100")), hex("9000"));
+        QCOMPARE(c.apdu(hex("81E291020FBF310C5A0A98880112000000000000")), hex("6982"));
+        QCOMPARE(blocked.count(), 3);
+        QVERIFY(blocked.at(0).at(0).toString().contains(QLatin1String("STORE DATA")));
+        QList<QByteArray> sent;
+        for (const auto &p : std::as_const(link.sent)) sent << p.second;
+        QCOMPARE(sent, (QList<QByteArray>{ hex("80E2910003BF2D00"), hex("80E2110002BF2D"), hex("80E291010100") }));
     }
 
     // Only an error at once means the card never saw the command. The EC25
@@ -713,6 +850,32 @@ private slots:
         QCOMPARE(r.recordsOf(QStringLiteral("data")).value(0).content, QStringLiteral("cc=1234"));
     }
 
+    // The tool gets the codes; the result (event log, lastResult, qmodemctl's
+    // JSON) shows them redacted.
+    void runnerRedaction()
+    {
+        QCOMPARE(LpaRunner::redactedArguments({ QStringLiteral("download"), QStringLiteral("1$smdp.example.com$SECRET"),
+                                                QStringLiteral("--confirmation-code=1234"), QStringLiteral("--confirmation-code"),
+                                                QStringLiteral("5678"), QStringLiteral("--all") }),
+                 QStringList({ "download", "<activation code>", "--confirmation-code=…", "--confirmation-code", "…", "--all" }));
+
+        QTemporaryDir dir;
+        LpaRunner runner;
+        runner.setProgram(script(dir, QStringLiteral("lpa"),
+            "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"0.7.0\"/>'\n"
+            "echo \"<data>$2 $3</data>\"\n"
+            "echo '<response result=\"OK\"/>'; echo '<exit code=\"0\" description=\"OK\"/>'\n"));
+        const LpaResult r = runTool(runner, { QStringLiteral("download"), QStringLiteral("LPA:1$smdp.example.com$SECRET"),
+                                              QStringLiteral("--confirmation-code=1234") });
+        QVERIFY(r.ok);
+        QCOMPARE(r.recordsOf(QStringLiteral("data")).value(0).content,
+                 QStringLiteral("LPA:1$smdp.example.com$SECRET --confirmation-code=1234"));
+        const QStringList expected = { "download", "<activation code>", "--confirmation-code=…", "--tcp=127.0.0.1:1",
+                                       "--no-terminal-emulation" };
+        QCOMPARE(r.arguments, expected);
+        QCOMPARE(r.toMap().value("arguments").toStringList(), expected);
+    }
+
     void runnerFailures()
     {
         QTemporaryDir dir;
@@ -814,10 +977,129 @@ private slots:
         QVERIFY(service.prompt().isEmpty());
         QCOMPARE(service.activity().size(), 1);
         QCOMPARE(service.activity().at(0).toMap().value("ok").toBool(), true);
-        QVERIFY(service.lastResult().value("arguments").toStringList().contains(QStringLiteral("1$smdp.example$MATCH")));
+        // The activation code went to lpa only.
+        const QStringList arguments = service.lastResult().value("arguments").toStringList();
+        QVERIFY(arguments.contains(QStringLiteral("<activation code>")));
+        QVERIFY(!arguments.join(u' ').contains(QLatin1String("MATCH")));
         // A write re-reads the card afterwards.
         QTRY_VERIFY_WITH_TIMEOUT(!modem.uicc().value("readAt").toString().isEmpty(), 15000);
         QVERIFY(modem.openChannels().isEmpty());
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    // Input is checked whole before it reaches lpa or ipa: QRegularExpression's
+    // `$` matches before a final newline, and a positional argument starting
+    // with '-' would be read as an option.
+    void serviceInputs()
+    {
+        QTemporaryDir bin;
+        for (const QString &tool : { QStringLiteral("lpa"), QStringLiteral("ipa") })
+            script(bin, tool,
+                "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
+                "echo '<response result=\"OK\"/>'; echo '<exit code=\"0\" description=\"OK\"/>'\n");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", bin.path().toLocal8Bit() + ':' + path);
+
+        QProcess sim;
+        const QString at = simPort(sim, {});
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        settings.setReadOnly(false);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        EsimService service(&modem, &settings);
+        qputenv("PATH", path);
+        QVERIFY(service.toolAvailable());
+        QVERIFY(service.ipaAvailable());
+        QSignalSpy finished(&service, &EsimService::finished);
+
+        const QString iccid = QStringLiteral("8988211000000000002");
+        QVERIFY(!service.enableProfile(iccid + u'\n'));
+        QVERIFY(!service.setNickname(iccid + u'\n', QStringLiteral("spare")));
+        QVERIFY(!service.setDefaultDp(QStringLiteral("smdp.example.com\n")));
+        QVERIFY(!service.pollEim({}, { { "rplmn", "23415\n" } }));
+        QVERIFY(!service.pollEim({}, { { "fqdn", "eim.example.com\n" } }));
+        QVERIFY(!service.exportEis(QStringLiteral("owner\n")));
+        QVERIFY(!service.busy());
+        QCOMPARE(finished.count(), 0);
+
+        QVERIFY(!service.setNickname(iccid, QStringLiteral("--refresh")));
+        QVERIFY(!service.busy());
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.last().at(1).toBool(), false);
+        QVERIFY2(finished.last().at(2).toString().contains(QLatin1String("'-'")), qPrintable(finished.last().at(2).toString()));
+
+        // Valid input runs.
+        QVERIFY(service.setNickname(iccid, QStringLiteral("spare - 2")));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000);
+        QVERIFY2(finished.last().at(1).toBool(), qPrintable(finished.last().at(2).toString()));
+        modem.shutdown();
+        sim.kill();
+        sim.waitForFinished(2000);
+    }
+
+    // A connection the bridge refuses (another process, or a system without
+    // /proc) leaves the tool with a bare transport error: the reason goes to
+    // the result and the event log.
+    void serviceBridgeRejected()
+    {
+        QTemporaryDir bin;
+        const QString portFile = bin.filePath(QStringLiteral("port"));
+        const QString goFile = bin.filePath(QStringLiteral("go"));
+        script(bin, QStringLiteral("lpa"),
+            "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
+            "for a in \"$@\"; do case \"$a\" in --tcp=*) echo \"${a##*:}\" > '" + portFile.toLocal8Bit() + "';; esac; done\n"
+            "i=0; while [ ! -f '" + goFile.toLocal8Bit() + "' ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done\n"
+            "echo '<request program=\"lpa\" command=\"info\" sdkVersion=\"9.9.9\"/>'\n"
+            "echo '<error code=\"-0x00000101\" strerrLow=\"TRANSPORT - Connection closed\"/>'\n"
+            "echo '<response result=\"FAIL\"/>'; echo '<exit code=\"21\" description=\"TRANSPORT\"/>'\n");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", bin.path().toLocal8Bit() + ':' + path);
+
+        QProcess sim;
+        const QString at = simPort(sim, {});
+        QVERIFY(!at.isEmpty());
+        Settings settings;
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+
+        EsimService service(&modem, &settings);
+        qputenv("PATH", path);
+        QVERIFY(service.toolAvailable());
+        QSignalSpy finished(&service, &EsimService::finished);
+        QVERIFY(service.readInfo());
+
+        // This process is not the tool's.
+        auto toolPort = [&portFile] {
+            QFile f(portFile);
+            return f.open(QIODevice::ReadOnly) ? quint16(f.readAll().trimmed().toUInt()) : quint16(0);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(toolPort() > 0, 5000);
+        const quint16 port = toolPort();
+        QTcpSocket intruder;
+        intruder.connectToHost(QHostAddress::LocalHost, port);
+        auto logged = [&] {
+            for (const QVariant &e : modem.events())
+                if (e.toMap().value("text").toString().contains(QLatin1String("refused"))) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(logged(), 5000);
+        QFile go(goFile);
+        QVERIFY(go.open(QIODevice::WriteOnly));
+        go.close();
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QCOMPARE(finished.last().at(1).toBool(), false);
+        const QString summary = finished.last().at(2).toString();
+        QVERIFY2(summary.contains(QLatin1String("TRANSPORT")) && summary.contains(QLatin1String("refused")), qPrintable(summary));
+        QCOMPARE(service.lastResult().value("summary").toString(), summary);
         modem.shutdown();
         sim.kill();
         sim.waitForFinished(2000);

@@ -102,6 +102,25 @@ bool LpaRunner::takesNoNotifications(const QString &tool, const QString &command
     return commands.contains(command);
 }
 
+QStringList LpaRunner::redactedArguments(const QStringList &args)
+{
+    QStringList shown;
+    for (qsizetype i = 0; i < args.size(); ++i) {
+        const QString &arg = args.at(i);
+        if (arg == QLatin1String("--confirmation-code")) {
+            shown << arg;
+            if (++i < args.size()) shown << QStringLiteral("…");
+        } else if (arg.startsWith(QLatin1String("--confirmation-code"))) {
+            shown << QStringLiteral("--confirmation-code=…");
+        } else if (arg.contains(u'$')) {
+            shown << tr("<activation code>");
+        } else {
+            shown << arg;
+        }
+    }
+    return shown;
+}
+
 bool LpaRunner::start(const QStringList &args, quint16 port, QString *error)
 {
     if (isRunning()) {
@@ -119,8 +138,9 @@ bool LpaRunner::start(const QStringList &args, quint16 port, QString *error)
     m_promptId.clear();
     m_result = LpaResult();
     m_result.program = m_program;
-    m_result.arguments = args + QStringList{ QStringLiteral("--tcp=127.0.0.1:%1").arg(port),
-                                             QStringLiteral("--no-terminal-emulation") };
+    const QStringList transport = { QStringLiteral("--tcp=127.0.0.1:%1").arg(port), QStringLiteral("--no-terminal-emulation") };
+    // The codes go to the tool only, not into the result.
+    m_result.arguments = redactedArguments(args) + transport;
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("KDM_OUTPUT_FORMAT"), QStringLiteral("xml"));
@@ -130,7 +150,7 @@ bool LpaRunner::start(const QStringList &args, quint16 port, QString *error)
     connect(m_process, &QProcess::readyReadStandardError, this, [this] { onOutput(true); });
     connect(m_process, &QProcess::finished, this, &LpaRunner::onFinished);
 
-    m_process->start(m_program, m_result.arguments);
+    m_process->start(m_program, args + transport);
     if (!m_process->waitForStarted(5000)) {
         if (error) *error = tr("Cannot run %1: %2").arg(m_program, m_process->errorString());
         m_process->disconnect(this);

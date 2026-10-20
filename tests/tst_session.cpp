@@ -4,6 +4,7 @@
 #include "controller/ModemController.h"
 #include "library/CommandLibrary.h"
 #include "terminal/TerminalModel.h"
+#include "uicc/Euicc.h"
 #include "util/Settings.h"
 
 #include <QProcess>
@@ -285,6 +286,53 @@ private slots:
 
         ::kill(pid_t(frozen.processId()), SIGCONT);
         QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 20000);
+        modem.shutdown();
+        frozen.kill();
+        frozen.waitForFinished(2000);
+    }
+
+    // A close the modem never answered may have left the channel open: it
+    // stays tracked (and persisted for the next session's sweep) until a close
+    // gets an answer, OK or an error for a channel that is not there.
+    void channelCloseUnanswered()
+    {
+        QProcess frozen;
+        frozen.setProgram(QStringLiteral(QMODEM_SIM_PATH));
+        frozen.start();
+        QVERIFY(frozen.waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(frozen.bytesAvailable() > 10, 3000);
+        QTest::qWait(100);
+        QString at;
+        for (const QString &line : QString::fromLatin1(frozen.readAll()).split(u'\n', Qt::SkipEmptyParts))
+            if (line.startsWith(QLatin1String("AT="))) at = line.mid(3);
+        QVERIFY(!at.isEmpty());
+
+        Settings settings;
+        settings.setPollFastMs(60000);
+        settings.setPollMediumMs(60000);
+        settings.setPollSlowMs(60000);
+        ModemController modem(&settings);
+        modem.setPortOverrides(at, QString());
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QTest::qWait(1500);
+
+        int ch = 0;
+        modem.openLogicalChannel(QByteArray::fromHex(Euicc::IsdrAid), [&ch](int c, const QByteArray &, const QString &) { ch = c; });
+        QTRY_VERIFY_WITH_TIMEOUT(ch > 0, 5000);
+        QCOMPARE(modem.openChannels(), QList<int>{ ch });
+
+        ::kill(pid_t(frozen.processId()), SIGSTOP);
+        bool closed = false;
+        modem.closeLogicalChannel(ch, [&closed] { closed = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(closed, 20000);
+        QCOMPARE(modem.openChannels(), QList<int>{ ch });
+        ::kill(pid_t(frozen.processId()), SIGCONT);
+
+        closed = false;
+        modem.closeLogicalChannel(ch, [&closed] { closed = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(closed, 10000);
+        QVERIFY(modem.openChannels().isEmpty());
         modem.shutdown();
         frozen.kill();
         frozen.waitForFinished(2000);

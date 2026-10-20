@@ -30,6 +30,42 @@ private slots:
         QCOMPARE(Euicc::getResponseApdu(0x15), QStringLiteral("00C0000015"));
     }
 
+    // ISO/IEC 7816-4 class byte: channels 0-3 in the first interindustry
+    // encoding (b4b3 secure messaging), 4-19 in the further one (b6).
+    void classByteChannels()
+    {
+        QCOMPARE(Euicc::claWithChannel(0x80, 4), quint8(0xC0));
+        QCOMPARE(Euicc::claWithChannel(0x00, 19), quint8(0x4F));
+        QCOMPARE(Euicc::claWithChannel(0x08, 6), quint8(0x62));  // SM, header not processed
+        QCOMPARE(Euicc::claWithChannel(0x0C, 4), quint8(0x60));  // SM, header authenticated
+        QCOMPARE(Euicc::claWithChannel(0x84, 4), quint8(0xE0));  // GlobalPlatform secured
+        QCOMPARE(Euicc::claWithChannel(0x91, 7), quint8(0xD3));  // chaining, no SM
+        QCOMPARE(Euicc::claWithChannel(0x62, 1), quint8(0x09));
+        QCOMPARE(Euicc::claWithChannel(0xE0, 0), quint8(0x88));
+        QCOMPARE(Euicc::claWithChannel(0xD3, 3), quint8(0x93));
+        // Every SM class keeps an SM indication across the encodings.
+        for (int cla : { 0x04, 0x08, 0x0C, 0x84, 0x88, 0x8C })
+            QVERIFY(Euicc::claWithChannel(Euicc::claWithChannel(quint8(cla), 9), 1) & 0x0C);
+
+        // AT+CSIM: the class byte of the channel the card handed out, up to 19.
+        QCOMPARE(Euicc::withChannel(Euicc::getEidApdu(), 4), QStringLiteral("C0E2910006BF3E035C015A"));
+        QCOMPARE(Euicc::withChannel(Euicc::getResponseApdu(0x15), 19), QStringLiteral("4FC0000015"));
+        QCOMPARE(Euicc::withChannel(Euicc::selectAidApdu(QString::fromLatin1(Euicc::IsdrAid)), 5),
+                 QStringLiteral("41A4040010A0000005591010FFFFFFFF8900000100"));
+        QVERIFY(Euicc::withChannel(Euicc::getEidApdu(), 20).isEmpty());
+        QVERIFY(Euicc::withChannel(Euicc::getEidApdu(), -1).isEmpty());
+    }
+
+    // 6Cxx: the same command again with Le = xx (ISO/IEC 7816-4).
+    void exactLength()
+    {
+        QCOMPARE(Euicc::withLe(QStringLiteral("00C0000000"), 0x15), QStringLiteral("00C0000015"));   // case 2
+        QCOMPARE(Euicc::withLe(Euicc::getEidApdu(), 0x15), QStringLiteral("80E2910006BF3E035C015A15")); // case 3
+        QCOMPARE(Euicc::withLe(QStringLiteral("80E2910006BF3E035C015A00"), 0x15), QStringLiteral("80E2910006BF3E035C015A15"));
+        QCOMPARE(Euicc::withLe(QStringLiteral("80CA00FE"), 0x08), QStringLiteral("80CA00FE08"));   // case 1
+        QVERIFY(Euicc::withLe(QStringLiteral("80E2"), 0x15).isEmpty());
+    }
+
     void splitResponse()
     {
         const Euicc::ApduResponse more = Euicc::splitResponse(QStringLiteral("6115"));

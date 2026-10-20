@@ -39,6 +39,7 @@
 #include <memory>
 
 #include <sys/socket.h>
+#include <termios.h>
 #include <unistd.h>
 
 namespace P = Ec25Parsers;
@@ -142,6 +143,32 @@ void quitOnSignals(QObject *context)
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
 }
+
+// Turns the terminal's echo off while it lives (a confirmation code typed at
+// the prompt), when standard input is one.
+class EchoOff
+{
+public:
+    explicit EchoOff(bool wanted)
+    {
+        if (!wanted || !::isatty(STDIN_FILENO) || ::tcgetattr(STDIN_FILENO, &m_saved) != 0) return;
+        termios quiet = m_saved;
+        quiet.c_lflag &= ~tcflag_t(ECHO);
+        m_active = ::tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet) == 0;
+    }
+    ~EchoOff()
+    {
+        if (!m_active) return;
+        ::tcsetattr(STDIN_FILENO, TCSANOW, &m_saved);
+        fputc('\n', stderr); // the newline the user typed was not echoed
+    }
+    EchoOff(const EchoOff &) = delete;
+    EchoOff &operator=(const EchoOff &) = delete;
+
+private:
+    termios m_saved {};
+    bool m_active = false;
+};
 
 QVariantMap stateMap(const ModemState &s)
 {
@@ -403,7 +430,10 @@ int main(int argc, char *argv[])
         QObject::connect(&runner, &LpaRunner::promptRequested, &app, [&runner](const QString &id, const QString &, const QString &text) {
             fprintf(stderr, "%s\n> ", qPrintable(text));
             fflush(stderr);
-            const QString answer = QTextStream(stdin).readLine();
+            const QString answer = [&id] {
+                const EchoOff quiet(id == QLatin1String("confirmation-code"));
+                return QTextStream(stdin).readLine();
+            }();
             if (id == QLatin1String("confirmation-code") || !answer.isNull()) runner.answer(answer);
             else runner.cancel();
         });
