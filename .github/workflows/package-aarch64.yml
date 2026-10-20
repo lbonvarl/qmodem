@@ -39,6 +39,7 @@ jobs:
             --output "$archive"
           sudo mkdir -p "$rootfs"
           sudo tar --numeric-owner --extract --file "$archive" --directory "$rootfs"
+          sudo mount --bind "$rootfs" "$rootfs"
           sudo mount --bind /dev "$rootfs/dev"
           sudo mount --bind /proc "$rootfs/proc"
           sudo mount --bind /sys "$rootfs/sys"
