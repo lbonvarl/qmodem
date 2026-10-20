@@ -51,7 +51,7 @@ jobs:
             pacman-key --populate archlinuxarm
             pacman -Syu --noconfirm
             pacman -S --needed --noconfirm base-devel cmake ninja \
-              qt6-base qt6-declarative qt6-shadertools qt6-wayland
+              qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit
             useradd --create-home builder
           '
 
