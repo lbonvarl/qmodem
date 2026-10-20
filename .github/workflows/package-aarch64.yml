@@ -67,10 +67,11 @@ jobs:
           sudo chroot "$rootfs" /usr/bin/runuser -u builder -- /bin/bash -lc \
             'cd /home/builder/qmodem/packaging && makepkg -fC --noconfirm'
           mkdir -p dist
-          package=$(sudo find "$rootfs" -type f \
-            -name 'qmodem-[0-9]*.pkg.tar.zst' -print -quit)
-          test -n "$package"
-          sudo cp "$package" dist/
+          package_path=$(sudo chroot "$rootfs" /usr/bin/runuser -u builder -- /bin/bash -lc \
+            'cd /home/builder/qmodem/packaging && makepkg --packagelist' | sed -n '1p')
+          printf 'Package path: %s\n' "$package_path"
+          test -n "$package_path"
+          sudo cp "$rootfs$package_path" dist/
           sudo chown -R "$USER":"$(id -gn)" dist
           package=(dist/qmodem-[0-9]*.pkg.tar.zst)
           tar --use-compress-program=unzstd -xOf "${package[0]}" .PKGINFO \
