@@ -51,7 +51,8 @@ jobs:
             pacman-key --populate archlinuxarm
             pacman -Syu --noconfirm
             pacman -S --needed --noconfirm base-devel cmake ninja \
-              qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit
+              qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit zstd
+            printf '\nPKGEXT=".pkg.tar.zst"\n' >> /etc/makepkg.conf
             useradd --create-home builder
           '
 
