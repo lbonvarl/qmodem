@@ -52,7 +52,7 @@ jobs:
             pacman -Syu --noconfirm
             pacman -S --needed --noconfirm base-devel cmake ninja \
               qt6-base qt6-declarative qt6-shadertools qt6-wayland
-            useradd --create-home --uid 1000 builder
+            useradd --create-home builder
           '
 
           sudo mkdir -p "$rootfs/home/builder/qmodem"
