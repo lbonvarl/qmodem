@@ -62,7 +62,9 @@ idle. macOS is now checked on hardware ([macOS](docs/MACOS.md)).
     `%CONEVAL` now gives RSRP/RSRQ/SNR, PCI/EARFCN, the CE level and the RRC state.
   - The RRC state reaches the Radio page.
   - An empty network name no longer hides the operator.
-  - PIN/PUK retries are asked per code; the firmware rejects the bare `AT+CPINR`.
+  - PIN/PUK retries are asked per code, since the firmware rejects the bare `AT+CPINR`. They
+    are asked again on the slow poll while unknown, because `+CPINR` sometimes fails on a
+    ready card.
   - Errors keep their code (`AT+CMEE=1`, as `AT+CMEE=2` is refused).
   - The six-field `%XBANDLOCK?` answer is read; the band editor got nothing.
   - The SIM is read again when its notification arrives during a read: after **Enable SIM**

@@ -162,6 +162,27 @@ private slots:
         QCOMPARE(s.serving.value("state").toString(), QStringLiteral("Connected"));
     }
 
+    // +CPINR sometimes answers +CME ERROR: 0 on a ready card (mfw 2.0.4): the slow poll
+    // asks again while the retries are unknown, and not once they are.
+    void pinRetriesRetried()
+    {
+        NordicNrf91Driver driver(ModemProfiles::byId("nordic-nrf9151"));
+        auto slowAsks = [&driver](const ModemState &s) {
+            int n = 0;
+            for (const DriverStep &step : driver.steps("slow"))
+                if (step.command.startsWith("AT+CPINR") && (!step.shouldRun || step.shouldRun(s))) ++n;
+            return n;
+        };
+        ModemState s;
+        s.sim = { { "ready", true } };
+        QCOMPARE(slowAsks(s), 2);
+        s.sim.insert("pin1", 3);
+        s.sim.insert("puk1", 10);
+        QCOMPARE(slowAsks(s), 0);
+        s.sim = { { "ready", false } };
+        QCOMPARE(slowAsks(s), 0);
+    }
+
     void masksAndModes()
     {
         const QVariantList bands{ 1, 3, 65, 66, 85 };

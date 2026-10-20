@@ -84,6 +84,22 @@ void applySim(const QStringList &lines, ModemState &s)
     s.sim.insert(QStringLiteral("init"), init);
 }
 
+// One code per query: the firmware rejects the bare AT+CPINR.
+DriverStep pinRetries(const QString &code)
+{
+    return { QStringLiteral("AT+CPINR=\"%1\"").arg(code), [](const AtResult &r, ModemState &s) {
+        if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines));
+    } };
+}
+
+DriverStep retryUnknown(DriverStep step, const QString &key)
+{
+    step.shouldRun = [key](const ModemState &s) {
+        return s.sim.value(QStringLiteral("ready")).toBool() && !s.sim.contains(key);
+    };
+    return step;
+}
+
 DriverStep simState()
 {
     return { QStringLiteral("AT%XSIM?"), [](const AtResult &r, ModemState &s) {
@@ -135,9 +151,7 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
     if (group == QLatin1String("sim")) return {
         functionality(), simState(),
         Common3gpp::cpin(), Common3gpp::clck(), Common3gpp::cimi(), Common3gpp::cnum(),
-        // One code per query: the firmware rejects the bare form.
-        { QStringLiteral("AT+CPINR=\"SIM PIN\""), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
-        { QStringLiteral("AT+CPINR=\"SIM PUK\""), [](const AtResult &r, ModemState &s) { if (r.ok()) s.sim.insert(SierraParsers::cpinr(r.lines)); } },
+        pinRetries(QStringLiteral("SIM PIN")), pinRetries(QStringLiteral("SIM PUK")),
         { QStringLiteral("AT%XICCID"), [](const AtResult &r, ModemState &s) {
             if (r.ok()) s.sim.insert(QStringLiteral("iccid"), value(r, QStringLiteral("%XICCID")));
         } },
@@ -257,6 +271,9 @@ QList<DriverStep> NordicNrf91Driver::steps(const QString &group) const
             const int v = AtParse::firstFields(r.lines, QStringLiteral("%XVBAT")).value(0).toInt(&ok);
             if (ok) s.health.insert(QStringLiteral("millivolts"), v);
         } }, Common3gpp::cclk(), functionality(), simState(), Common3gpp::cpin(), psm, edrx,
+        // +CPINR sometimes fails on a ready card: ask again until the retries are known.
+        retryUnknown(pinRetries(QStringLiteral("SIM PIN")), QStringLiteral("pin1")),
+        retryUnknown(pinRetries(QStringLiteral("SIM PUK")), QStringLiteral("puk1")),
         gps(QStringLiteral("AT#XGPS")), gps(QStringLiteral("AT#XGNSS")),
         { QStringLiteral("AT+CEDRXRDP"), [](const AtResult &r, ModemState &s) {
             if (r.ok()) s.network.insert(QStringLiteral("edrxDynamic"), NordicParsers::edrxDynamicText(r.lines));
