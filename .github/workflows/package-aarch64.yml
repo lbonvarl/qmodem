@@ -1,0 +1,81 @@
+name: Arch Linux ARM package
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Git tag or ref to package
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build aarch64 package
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+
+      - name: Install package inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes zstd binutils
+
+      - name: Prepare Arch Linux ARM build root
+        shell: bash
+        run: |
+          set -euo pipefail
+          rootfs="$RUNNER_TEMP/alarm-root"
+          archive="$RUNNER_TEMP/ArchLinuxARM-aarch64-latest.tar.gz"
+          curl --fail --location --retry 3 \
+            https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz \
+            --output "$archive"
+          sudo mkdir -p "$rootfs"
+          sudo tar --numeric-owner --extract --file "$archive" --directory "$rootfs"
+          sudo mount --bind /dev "$rootfs/dev"
+          sudo mount --bind /proc "$rootfs/proc"
+          sudo mount --bind /sys "$rootfs/sys"
+
+          sudo chroot "$rootfs" /bin/bash -euc '
+            pacman-key --init
+            pacman-key --populate archlinuxarm
+            pacman -Syu --noconfirm
+            pacman -S --needed --noconfirm base-devel cmake ninja \
+              qt6-base qt6-declarative qt6-shadertools qt6-wayland
+            useradd --create-home --uid 1000 builder
+          '
+
+          sudo mkdir -p "$rootfs/home/builder/qmodem"
+          sudo cp -a "$GITHUB_WORKSPACE"/. "$rootfs/home/builder/qmodem/"
+          sudo chroot "$rootfs" /usr/bin/chown -R builder:builder /home/builder/qmodem
+
+      - name: Build package
+        shell: bash
+        run: |
+          set -euo pipefail
+          rootfs="$RUNNER_TEMP/alarm-root"
+          sudo chroot "$rootfs" /usr/bin/runuser -u builder -- /bin/bash -lc \
+            'cd /home/builder/qmodem/packaging && makepkg -fC --noconfirm'
+          mkdir -p dist
+          sudo cp "$rootfs"/home/builder/qmodem/packaging/qmodem-*.pkg.tar.zst dist/
+          sudo chown -R "$USER":"$(id -gn)" dist
+          package=(dist/qmodem-*.pkg.tar.zst)
+          tar --use-compress-program=unzstd -xOf "${package[0]}" .PKGINFO \
+            | grep -Fx 'arch = aarch64'
+          tar --use-compress-program=unzstd -xOf "${package[0]}" usr/bin/qmodem \
+            > "$RUNNER_TEMP/qmodem-arm64"
+          readelf -h "$RUNNER_TEMP/qmodem-arm64" | grep -F 'AArch64'
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qmodem-aarch64
+          path: dist/qmodem-*.pkg.tar.zst
+          if-no-files-found: error

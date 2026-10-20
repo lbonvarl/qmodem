@@ -383,13 +383,23 @@ Jobs have time limits; newer commits cancel obsolete runs on the same ref.
    `packaging/PKGBUILD`.
 2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI changed.
 3. Commit, push and wait for CI to pass.
-4. Tag and publish, attaching the Arch package and the macOS bundle from that commit's CI run:
+4. Tag and push the release commit:
    ```sh
    git tag -a vX.Y.Z -m "qmodem X.Y.Z" && git push origin vX.Y.Z
+   ```
+5. Build the x86_64 Arch package, download the macOS bundle from that commit's CI run, and build
+   the Arch Linux ARM package on a native ARM64 runner, checking out the release tag:
+   ```sh
    (cd packaging && makepkg -fC)
    gh run download <run-id> --name qmodem-macos --dir dist
+   gh workflow run package-aarch64.yml --ref main -f source_ref=vX.Y.Z
+   gh run list --workflow package-aarch64.yml --limit 1
+   gh run download <arm-run-id> --name qmodem-aarch64 --dir dist
+   ```
+6. Publish, attaching both Linux packages and the macOS bundle:
+   ```sh
    gh release create vX.Y.Z packaging/qmodem-X.Y.Z-1-x86_64.pkg.tar.zst \
-     dist/qmodem-X.Y.Z-macos.zip --notes-file <notes>
+     dist/qmodem-X.Y.Z-1-aarch64.pkg.tar.zst dist/qmodem-X.Y.Z-macos.zip --notes-file <notes>
    ```
 
 ## Privacy rule for fixtures
