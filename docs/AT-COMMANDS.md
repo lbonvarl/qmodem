@@ -104,7 +104,7 @@ Command Library page, terminal autocomplete and the risk guard. Add your own ent
 | `AT+QSIMDET?` | SIM hot-plug detection | R/W | Q | ✓ | |
 | `AT+QSIMSTAT?` | SIM inserted status URC config | R/W | Q | ✓ | |
 | `AT+CRSM=176,28486,0,0,17` | Read EF SPN (restricted SIM access) | R | 27.007 | | Generic EF reader |
-| `AT+CSIM=<len>,"<apdu>"` | Raw APDU on the basic channel | ! | 27.007 | ✓ | Raw console only. MANAGE CHANNEL works through it (`0070000001` → `019000`), and so do SELECT (`61xx`, the FCI) and ES10 with the channel in the class byte |
+| `AT+CSIM=<len>,"<apdu>"` | Raw APDU on the basic channel | R/! | 27.007 | ✓ | Raw console only. MANAGE CHANNEL works through it (`0070000001` → `019000`), and so do SELECT (`61xx`, the FCI) and ES10 with the channel in the class byte |
 | `AT+CCHO="<AID>"` | Open a logical channel | R* | 27.007 | ✓ | *Must be closed. Tracked by LogicalChannelManager |
 | `AT+CGLA=<ch>,<len>,"<apdu>"` | APDU on a logical channel | R/! | 27.007 | ✓ | `len` = number of hex characters. A SELECT inside it answers `ERROR`, so the SELECT response (FCI) is not available over CCHO. Accepts the channel in the class byte (`81E29100…`, `81C00000xx`) |
 | `AT+CCHC=<ch>` | Close a logical channel | R | 27.007 | ✓ | `ERROR` if it's already closed |

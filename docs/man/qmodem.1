@@ -1,4 +1,4 @@
-.TH QMODEM 1 "2026-10-13" "qmodem 2.1.0" "User Commands"
+.TH QMODEM 1 "2026-10-20" "qmodem 2.2.1" "User Commands"
 .SH NAME
 qmodem \- workbench for cellular modems (Quectel EC25 and EG91, Sierra WP76xx, Nordic nRF9151, Cinterion ELS61-E R2)
 .SH SYNOPSIS
@@ -99,10 +99,14 @@ Toggle redaction mode (masks identifiers, cells, IP addresses and position).
 .TP
 .B Ctrl+Q
 Quit.
+.SH SIGNALS
+SIGINT, SIGTERM and SIGHUP close qmodem as closing its window does: eUICC channels are closed
+and a Nordic CMUX link returns to plain AT.
 .SH FILES
 .TP
 .I ~/.config/qmodem/qmodem.ini
-Settings, including quick commands (per modem) and a forced modem profile.
+Settings, including quick commands (per modem) and a forced modem profile. Readable by you
+only (mode 0600), like the files qmodem writes in its state directory.
 .TP
 .I ~/.config/qmodem/modems/*.json
 Modem profiles: overrides of the bundled ones (merged by id) and additional modems.

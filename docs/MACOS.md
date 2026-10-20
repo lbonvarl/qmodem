@@ -6,19 +6,23 @@ such as the Nordic nRF9151 on Thingy:91 X (and, untested, the Cinterion ELS61). 
 Sierra Wireless modules use vendor-specific USB serial interfaces; without a vendor driver
 macOS creates no serial port for them.
 
-**Status:** macOS support is new in 2.2.0 and has not been validated on hardware yet. CI builds
-it, runs the test suites on macOS, and runs the packaged app against the simulated nRF9151.
+**Status:** checked on hardware for 2.2.1, on a Thingy:91 X (modem firmware 2.0.4, Serial
+Modem 1.0.1) under macOS 26, with a Homebrew Qt 6.12 build and with the 2.2.0 `qmodem.app`:
+USB discovery, the AT session over CMUX and its recovery, the pages and `qmodemctl`. GNSS ran
+and resumed after a radio cycle, without a fix indoors; **Enable SIM** (`+CFUN=41`) was not
+exercised, the card being active already. CI builds the bundle and tests it against the
+simulated nRF9151.
 
 ## Install
 
-Download `qmodem-2.2.0-macos.zip` from the
+Download `qmodem-2.2.1-macos.zip` from the
 [GitHub release](https://github.com/lbonvarl/qmodem/releases). The app is signed ad hoc but not
 notarized, so macOS refuses to open a copy downloaded with a browser. Download it with `gh` (or
 `curl`), which does not quarantine files:
 
 ```sh
-gh release download v2.2.0 --repo lbonvarl/qmodem --pattern 'qmodem-*-macos.zip'
-ditto -x -k qmodem-2.2.0-macos.zip .
+gh release download v2.2.1 --repo lbonvarl/qmodem --pattern 'qmodem-*-macos.zip'
+ditto -x -k qmodem-2.2.1-macos.zip .
 ```
 
 After a browser download, remove the quarantine instead:

@@ -284,14 +284,16 @@ ctest --test-dir build --output-on-failure
 | `tst_euicc` | BER-TLV, APDU builders, EID, ICCID BCD, profile list, EuiccInfo2; SGP.32: eIM configuration, connectivity parameters, eUICC package results, IoT fields, the profile download trigger and its result |
 | `tst_toml` | Theme file parsing |
 | `tst_paths` | State directory: `XDG_STATE_HOME` on every platform, relative paths, Qt test mode, Qt < 6.7 |
-| `tst_library` | Library loading, risk classification, build, completion, user overrides |
+| `tst_library` | Library loading, risk classification (chained commands, typed placeholders, unknown actions, raw APDUs by content), build, completion, user overrides |
+| `tst_redact` | Redaction of identifiers, cells, TACs and IPs in terminal lines and events |
+| `tst_theme` | Theme loading; settings changes do not reload the theme |
 | `tst_pty` | Portable PTY allocation, raw binary round trips, descriptor flags and slave reconnects |
 | `tst_cmux` | CMUX framing, channel negotiation, AT/GNSS/PPP, flow control and recovery on PTYs |
 | `tst_atengine` | The engine on a PTY: echo, CME errors, URC routing, URC completion, timeout and resync, priorities, activity states, PIN masking |
 | `tst_system` | nmcli terse parsing, profile arguments, mmcli JSON, sysfs discovery (EC25, WP76, Cinterion, unknown device) on fake trees, udev rule vs profiles and helper |
 | `tst_sierra` | Sierra parsers and the WP76 driver's normalized state against `tools/sim/wp76.at`, action commands, profile resolution, user overrides, AT+CSIM APDU helpers |
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
-| `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status |
+| `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status; the fast poll in RRC idle (%CONEVAL), +CEREG with PSM fields, quitting during a band change, `qmodemctl` CMUX recovery, `--write` and fail-fast |
 | `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
 | `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset, link answers after the bridge is gone), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed (cases that connect to the bridge run on Linux only, except those that stand in for its peer check) |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |

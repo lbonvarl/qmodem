@@ -1,4 +1,4 @@
-.TH QMODEMCTL 1 "2026-10-13" "qmodem 2.1.0" "User Commands"
+.TH QMODEMCTL 1 "2026-10-20" "qmodem 2.2.1" "User Commands"
 .SH NAME
 qmodemctl \- command-line access to the modem (JSON output)
 .SH SYNOPSIS
@@ -22,7 +22,13 @@ output is JSON on standard output; errors go to standard error and set a non-zer
 Commands that talk to the module open the AT port exclusively; close the
 .BR qmodem (1)
 window first, or they fail with "busy". Data commands go through NetworkManager and do not use
-the AT port.
+the AT port. A Nordic modem left in CMUX mode by a session that did not close it (a killed
+program, a lost USB connection) answers no plain AT: the commands attach to that link and
+return the modem to plain AT on exit.
+.B status
+and
+.B gnss
+stop with an error when the modem answers neither ATI nor AT+CGMM.
 .SH COMMANDS
 .TP
 .B ports
@@ -40,7 +46,9 @@ The modem's state as its driver reads it: identity, SIM, network, serving cell, 
 neighbours, radio configuration, PDP contexts, health and GNSS engine.
 .TP
 .BI at " command"
-Send one AT command and print the response lines and the final result.
+Send one AT command and print the response lines and the final result. A command that changes
+the modem (risk W or !, as the GUI's read-only mode rates it) needs
+.BR \-\-write .
 .TP
 .B eid
 Read the eUICC: EID, EuiccInfo1/2, profiles, configured addresses and pending notifications; for an IoT eUICC (SGP.32) also its eIMs, connectivity parameters and pending eUICC package results.
@@ -144,6 +152,8 @@ TCP port of
 .TP
 .B \-\-write
 Let
+.B at
+send commands that change the modem, and
 .B bridge
 clients and
 .B esim

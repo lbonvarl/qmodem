@@ -258,6 +258,27 @@ PPP connectivity and real GNSS position fixes remain unverified. Network applica
 commands, radio writes, eUICC operations, simulated position fixes and failure
 recovery were tested with simulators and have not been exercised on this board.
 
+2.2.1 was checked on the same board (mfw 2.0.4, Serial Modem 1.0.1) from macOS, on NB-IoT
+and LTE-M in band 20, and corrects what the board showed:
+
+- In RRC idle, NB-IoT especially, `%XMONITOR` leaves PCI, EARFCN, RSRP and SNR empty and
+  `+CESQ` answers 255: the pages showed no signal. `%CONEVAL` measures in idle; the fast poll
+  takes RSRP/RSRQ/SNR, PCI/EARFCN, the RRC state, the CE level and the path loss from it when
+  `%XMONITOR` has none. Without a network name, the operator stays the `+COPS` PLMN.
+- `AT+CMEE=2` answers `ERROR` (numeric codes only): qmodem falls back to `AT+CMEE=1`.
+- `+CPINR` answers per code (`AT+CPINR="SIM PIN"`); the bare form is `ERROR`.
+- `%XBANDLOCK?` answers six fields (`"","","","","",""` without locks); `%XBANDLOCK=?` is
+  `ERROR`. `%XCBAND=?` lists 1, 2, 3, 4, 5, 8, 12, 13, 17, 19, 20, 25, 26, 28, 65, 66, 85 on
+  this unit.
+- `+CEREG` with n=5 adds the PSM timers after the AcT, in quotes; the cell id is the one
+  before the AcT. `#XSLEEP=?` is `(1,2)`. `%NCELLMEAS` reports timing advance 65535 when it
+  is not valid.
+- After `+CFUN=4`, Serial Modem keeps the GNSS session (`#XGNSS: 0,1`) and `+CFUN=31`
+  resumes it (`1,1`), as the driver expects.
+- A session ended by a signal or a lost connection leaves the CMUX link up: the GUI closes it
+  on SIGINT/SIGTERM/SIGHUP now, and `qmodemctl` attaches to a link left up and returns the
+  modem to plain AT.
+
 The existing driver/profile architecture, normalized state and capability-gated
 pages were reusable. Integration required the following corrections:
 

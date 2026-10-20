@@ -2,6 +2,83 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.2.1] — 2026-10-20
+
+A review release. A code review of the whole project and a Thingy:91 X on macOS found holes in
+the read-only guard and redaction, an eSIM bridge crash, and Nordic readings missing in RRC
+idle. macOS is now checked on hardware ([macOS](docs/MACOS.md)).
+
+### Changed
+- `qmodemctl at` sends a command that changes the modem (risk **W** or **!**) only with
+  `--write`, as `esim` and `bridge` already did.
+- `AT+CSIM` and `AT+CGLA` are rated by their APDU: reads, channel management and ES10 read
+  requests (EID, profile list, EuiccInfo…) are reads; anything else, such as enabling or
+  deleting a profile, is **!**. `AT+CGLA` was a read whatever it carried.
+
+### Fixed
+- **Read-only mode:**
+  - A command line is as risky as its riskiest command: `AT+QADC=0;+CFUN=1,1` passed as a
+    read.
+  - A template placeholder matches one parameter of its type: `AT+QICSGP=1,1,"apn",…`, which
+    sets the APN and credentials, matched the read form.
+  - Unknown commands are writes unless they query or test (`?`, `=?`): `ATD…`, `ATH`, `ATZ0`,
+    `AT&W0`, `AT^SMSO` and `AT#XMODEMRESET` passed.
+  - Test commands (`=?`) are reads.
+  - New library entries: `AT+QICSGP` (set), `ATD`, `ATH`, `ATA`, `AT^SMSO`, `AT#XMODEMRESET`,
+    `AT^SCFG` (read), `%CONEVAL`, `%SHORTSWVER`, `AT+CEER`, `AT+CLAC`, `AT+GMI/GMM/GMR/GSN`;
+    `AT+CPINR="…"` and `AT+CGPADDR=<cid>` read. `#XSLEEP` offers 1 or 2.
+- **Redaction:**
+  - A Quectel ICCID with a trailing F, cell ids, TACs and IP addresses in the terminal, and
+    the cell id in the cell-change event are masked.
+  - On the eSIM page, the job titles, the Recent table, the delete confirmation and the
+    decoded JSON are masked, and copying the EID is off.
+- **eSIM:**
+  - The bridge no longer touches freed memory when the tool is cancelled while a channel
+    opens or reopens.
+  - Activation and confirmation codes no longer appear in the job result or in
+    `qmodemctl esim`'s JSON. The confirmation code is typed without echo.
+  - A nickname starting with `-` is refused, and the inputs no longer accept a trailing line
+    break.
+  - In read-only mode, a STORE DATA block that does not continue an ES10 read request is
+    refused.
+  - A logical channel whose close got no answer stays tracked, so it is closed later.
+  - `6Cxx` resends the command with the right Le.
+  - The class byte keeps the secure-messaging bits, and CSIM addresses channels 4 to 19.
+  - When the bridge refuses the tool (on macOS, for instance), the reason is shown.
+- `qmodem.ini` and the files in the state directory (terminal history, exports, tracks,
+  channels) are readable by you only (0600, directories 0700), as the user guide said.
+- The GUI quits on SIGINT, SIGTERM and SIGHUP as on closing its window. A `kill` or a logout
+  left a Nordic modem in CMUX mode and the eUICC channels open.
+- Quitting during a band or RAT change waits for it or its recovery: the radio stayed at
+  `CFUN=4`.
+- **`qmodemctl`:**
+  - It attaches to the CMUX link a killed session left on a Nordic modem, and returns the
+    modem to plain AT. Plain AT timed out, and `status` ran for minutes.
+  - `status` and `gnss` stop when the modem answers neither ATI nor AT+CGMM.
+  - `data` reports at once without `nmcli` (macOS), instead of after 120 s.
+  - `gnss` has the transport key on every modem.
+- **Nordic, found on a Thingy:91 X (mfw 2.0.4, Serial Modem 1.0.1):**
+  - In RRC idle `%XMONITOR` and `+CESQ` have no measurements, so the pages showed no signal.
+    `%CONEVAL` now gives RSRP/RSRQ/SNR, PCI/EARFCN, the CE level and the RRC state.
+  - The RRC state reaches the Radio page.
+  - An empty network name no longer hides the operator.
+  - PIN/PUK retries are asked per code; the firmware rejects the bare `AT+CPINR`.
+  - Errors keep their code (`AT+CMEE=1`, as `AT+CMEE=2` is refused).
+  - The six-field `%XBANDLOCK?` answer is read; the band editor got nothing.
+  - The SIM is read again when its notification arrives during a read: after **Enable SIM**
+    it could stay "not ready" until the slow poll.
+  - `%NCELLMEAS`:
+    - Timing advance 65535 means unknown.
+    - RSRP and RSRQ use their extended ranges.
+    - No neighbour search while GNSS runs.
+  - No empty parts in the eDRX text.
+- `+CEREG` with PSM fields (n=4/5) took a PSM timer for the cell id.
+- The Radio page shows a 3-digit MNC with its leading zero and never "undefined".
+- The Device page hides Revision when the modem has none.
+- The theme was reloaded on every settings change, page switches included.
+- Qt 6.12 no longer warns about the icon font fallback.
+- CMUX: a failed write ends the negotiation, and a late failure cannot close a reopened port.
+
 ## [2.2.0] — 2026-10-20
 
 macOS: qmodem runs on macOS 12+ (Apple silicon and Intel) with USB CDC-ACM modems such as the

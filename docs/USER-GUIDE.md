@@ -456,7 +456,13 @@ the quoted value, but the command sent is the real one. The value is stored in p
 | Read-only **off**, dangerous page actions (reboot, cell lock, PIN changes) | Always ask |
 
 Classification comes from the command library: an entry's `match` pattern or template, with
-the highest risk winning. An unknown command that assigns a value (`AT+X=…`) counts as a write.
+the highest risk winning. A template's placeholder stands for one parameter of its type, so a
+read entry does not match the write form that adds parameters. A command line that chains
+commands (`AT+CFUN?;+CGMM`) is as risky as its riskiest command. An unknown command counts as a
+write unless it is a query or a test (`?`, `=?`): `ATD`, `ATH` and resets are blocked. Raw APDUs
+(`AT+CSIM`, `AT+CGLA`) are rated by what they do: reads, channel management and ES10 read
+requests (EID, profile list, EuiccInfo) pass; anything else, such as enabling or deleting a
+profile, is **!**. `qmodemctl at` sends **W** and **!** commands only with `--write`.
 
 Other safeguards:
 - PINs are masked in the terminal, logs and history.
@@ -537,7 +543,7 @@ port.
 | `qmodemctl ports` | Discovered USB interfaces and the matching profile |
 | `qmodemctl profiles` | Every modem profile (bundled and yours) and your profile directory |
 | `qmodemctl status` | The modem's state as the driver reads it: identity, SIM, network, serving cell, signal, neighbours, radio configuration, PDP contexts, health, GNSS engine |
-| `qmodemctl at 'AT+QENG="servingcell"' [--timeout MS]` | Raw response lines and the final result |
+| `qmodemctl at 'AT+QENG="servingcell"' [--timeout MS] [--write]` | Raw response lines and the final result. Commands that change the modem need `--write` |
 | `qmodemctl eid` | eUICC EID, EuiccInfo1/2, profiles, configured addresses and pending notifications; for an IoT eUICC (`sgp32`) also its eIMs, connectivity parameters and pending eUICC package results |
 | `qmodemctl esim LPA-COMMAND [OPTIONS]` | Any Kigen `lpa` command through qmodem, as JSON (decoded for `getEid`, `listProfiles`, `config`, `info`, `rat`, `discover`). Read-only unless `--write`; `--trace` |
 | `qmodemctl esim --tool ipa IPA-COMMAND [OPTIONS]` | The same with the SGP.32 `ipa` (decoded for `getEid`, `listProfiles`, `info`, `list`, `poll`, `process`, `eis`, `addInitialEim`, and the result code of `emergency`, `fallback`, `rollback`, `reset`, `activate`) |
