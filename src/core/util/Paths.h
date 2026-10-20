@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDir>
+#include <QFile>
 #include <QStandardPaths>
 
 namespace Paths {
@@ -23,6 +24,26 @@ inline QString genericStateLocation()
     return QDir::homePath() + QStringLiteral("/.local/state");
 #endif
 #endif
+}
+
+// What qmodem writes can hold PINs (quick commands), identifiers and positions: its
+// directories are 0700 and its files 0600, whatever the umask.
+inline void restrictDir(const QString &dir)
+{
+    QDir().mkpath(dir);
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+}
+
+inline void restrictFile(const QString &path)
+{
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+inline QString privateStateDir()
+{
+    const QString dir = genericStateLocation() + QStringLiteral("/qmodem");
+    restrictDir(dir);
+    return dir;
 }
 
 } // namespace Paths

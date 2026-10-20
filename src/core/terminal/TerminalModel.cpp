@@ -15,13 +15,6 @@ namespace {
 constexpr int kMaxLines = 5000;
 constexpr int kMaxHistory = 300;
 
-QString stateDir()
-{
-    const QString dir = Paths::genericStateLocation() + QStringLiteral("/qmodem");
-    QDir().mkpath(dir);
-    return dir;
-}
-
 } // namespace
 
 TerminalModel::TerminalModel(ModemController *modem, CommandLibrary *library, Settings *settings, QObject *parent)
@@ -189,10 +182,11 @@ void TerminalModel::clear()
 QString TerminalModel::exportLog(const QString &path)
 {
     const QString target = path.isEmpty()
-        ? stateDir() + QStringLiteral("/terminal-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".log")
+        ? Paths::privateStateDir() + QStringLiteral("/terminal-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".log")
         : path;
     QFile f(target);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return {};
+    Paths::restrictFile(target);
     QTextStream out(&f);
     for (const Line &l : std::as_const(m_lines)) {
         out << l.time.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")) << "  " << l.kind.leftJustified(5) << "  " << l.text;
@@ -204,14 +198,15 @@ QString TerminalModel::exportLog(const QString &path)
 
 void TerminalModel::loadHistory()
 {
-    QFile f(stateDir() + QStringLiteral("/history"));
+    QFile f(Paths::privateStateDir() + QStringLiteral("/history"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
     m_history = QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
 }
 
 void TerminalModel::saveHistory()
 {
-    QFile f(stateDir() + QStringLiteral("/history"));
+    QFile f(Paths::privateStateDir() + QStringLiteral("/history"));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return;
+    Paths::restrictFile(f.fileName());
     f.write(m_history.join(u'\n').toUtf8());
 }

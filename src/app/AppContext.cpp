@@ -11,6 +11,7 @@
 #include "system/SystemStatus.h"
 #include "terminal/TerminalModel.h"
 #include "util/Paths.h"
+#include "util/Redact.h"
 #include "util/Settings.h"
 
 #include <QClipboard>
@@ -226,15 +227,7 @@ QString AppContext::redact(const QString &kind, const QVariant &value) const
 
 QString AppContext::redactText(const QString &text) const
 {
-    if (!m_settings->redact()) return text;
-    static const QRegularExpression longDigits(QStringLiteral("\\b(\\d{4})\\d{8,28}\\b"));
-    static const QRegularExpression hexId(QStringLiteral("\\b(89[0-9A-F]{2})[0-9A-F]{18,28}\\b"));
-    static const QRegularExpression coords(QStringLiteral("(-?\\d{1,3}\\.\\d{3})\\d+"));
-    QString out = text;
-    out.replace(hexId, QStringLiteral("\\1••••••••"));
-    out.replace(longDigits, QStringLiteral("\\1••••••••"));
-    out.replace(coords, QStringLiteral("••.•••"));
-    return out;
+    return m_settings->redact() ? Redact::text(text) : text;
 }
 
 void AppContext::copyToClipboard(const QString &text) const
@@ -249,7 +242,5 @@ void AppContext::openUrl(const QString &url) const
 
 QString AppContext::stateDirectory() const
 {
-    const QString dir = Paths::genericStateLocation() + QStringLiteral("/qmodem");
-    QDir().mkpath(dir);
-    return dir;
+    return Paths::privateStateDir();
 }

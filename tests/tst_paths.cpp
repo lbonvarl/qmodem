@@ -1,8 +1,21 @@
 #include "util/Paths.h"
+#include "util/Settings.h"
 
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <sys/stat.h>
+
+namespace {
+
+int modeOf(const QString &path)
+{
+    struct stat st {};
+    return ::stat(QFile::encodeName(path).constData(), &st) == 0 ? int(st.st_mode & 0777) : -1;
+}
+
+} // namespace
 
 class TstPaths : public QObject
 {
@@ -41,6 +54,46 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QVERIFY(Paths::genericStateLocation().contains(QLatin1String(".qttest")));
         QVERIFY(QDir::isAbsolutePath(Paths::genericStateLocation()));
+    }
+
+    // qmodem.ini can hold PINs saved as quick commands, the state directory terminal history
+    // and exports: owner only under the default umask, and when the files exist already.
+    void privateFiles()
+    {
+        const mode_t previousMask = ::umask(022);
+        const auto restore = qScopeGuard([&] {
+            ::umask(previousMask);
+            qunsetenv("XDG_STATE_HOME");
+        });
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.filePath(QStringLiteral("config")));
+        qputenv("XDG_STATE_HOME", home.filePath(QStringLiteral("state")).toLocal8Bit());
+        const QString confDir = home.filePath(QStringLiteral("config/qmodem"));
+        const QString ini = confDir + QStringLiteral("/qmodem.ini");
+        constexpr QFileDevice::Permissions ownerFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+
+        {
+            Settings settings;
+            settings.setPageName(QStringLiteral("radio"));
+            QVERIFY(settings.addQuickCommand(QStringLiteral("AT+CPIN=\"1234\"")));
+        }
+        QCOMPARE(modeOf(ini), 0600);
+        QCOMPARE(modeOf(confDir), 0700);
+
+        // A file from an earlier version is tightened, and stays so through the next write.
+        QVERIFY(QFile::setPermissions(ini, ownerFile | QFileDevice::ReadGroup | QFileDevice::ReadOther));
+        {
+            Settings settings;
+            QCOMPARE(modeOf(ini), 0600);
+            settings.setPageName(QStringLiteral("data"));
+        }
+        QCOMPARE(modeOf(ini), 0600);
+
+        const QString state = Paths::privateStateDir();
+        QCOMPARE(modeOf(state), 0700);
+        QVERIFY(QFile::setPermissions(state, ownerFile | QFileDevice::ExeOwner | QFileDevice::ReadGroup | QFileDevice::ExeGroup));
+        QCOMPARE(modeOf(Paths::privateStateDir()), 0700);
     }
 };
 

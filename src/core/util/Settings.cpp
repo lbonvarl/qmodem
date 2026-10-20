@@ -1,11 +1,21 @@
 #include "util/Settings.h"
 
 #include "modems/ModemProfile.h"
+#include "util/Paths.h"
+
+#include <QFileInfo>
 
 Settings::Settings(QObject *parent)
     : QObject(parent)
     , m_s(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("qmodem"), QStringLiteral("qmodem"))
 {
+    // The file can hold PINs saved as quick commands: readable by the user only. Qt keeps the
+    // mode of an existing file when it rewrites it.
+    const QFileInfo ini(m_s.fileName());
+    if (ini.dir().dirName() == QLatin1String("qmodem")) Paths::restrictDir(ini.absolutePath());
+    if (!ini.exists()) QFile(ini.filePath()).open(QIODevice::WriteOnly);
+    Paths::restrictFile(ini.filePath());
+
     // v1.0 kept one list, always for the EC25.
     const QString legacy = QStringLiteral("terminal/quickCommands");
     if (m_s.contains(legacy)) {

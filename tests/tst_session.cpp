@@ -12,6 +12,7 @@
 #include <QtTest>
 
 #include <csignal>
+#include <sys/stat.h>
 
 class TstSession : public QObject
 {
@@ -25,6 +26,7 @@ private slots:
         qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toLocal8Bit());
         qputenv("XDG_STATE_HOME", home.filePath(QStringLiteral("state")).toLocal8Bit());
         QStandardPaths::setTestModeEnabled(false);
+        ::umask(022);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.filePath(QStringLiteral("config")));
 
         sim.setProgram(QStringLiteral(QMODEM_SIM_PATH));
@@ -112,6 +114,19 @@ private slots:
         for (int i = 0; i < term.rowCount(); ++i)
             if (term.data(term.index(i), TerminalModel::KindRole).toString() == QLatin1String("ok")) sawOk = true;
         QVERIFY(sawOk);
+
+        // The terminal history and exports are private to the user, not umask-dependent.
+        struct stat st {};
+        const QString exported = term.exportLog();
+        QVERIFY(!exported.isEmpty());
+        QCOMPARE(::stat(QFile::encodeName(exported).constData(), &st), 0);
+        QCOMPARE(int(st.st_mode & 0777), 0600);
+        const QString history = QFileInfo(exported).absolutePath() + QStringLiteral("/history");
+        QCOMPARE(::stat(QFile::encodeName(history).constData(), &st), 0);
+        QCOMPARE(int(st.st_mode & 0777), 0600);
+        QCOMPARE(::stat(QFile::encodeName(QFileInfo(exported).absolutePath()).constData(), &st), 0);
+        QCOMPARE(int(st.st_mode & 0777), 0700);
+
         settings.setReadOnly(true);
         QCOMPARE(term.submitLine(QStringLiteral("AT+QGPSEND")).value("status").toString(), QStringLiteral("blocked"));
 

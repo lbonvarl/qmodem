@@ -57,6 +57,19 @@ QtObject {
         const m = Math.floor(sec / 60)
         return m + " min " + Math.round(sec % 60) + " s"
     }
+    // MCC-MNC of a serving cell. The state keeps both as numbers, so an MNC's leading zeros
+    // (010) come from a full PLMN string of the state when one agrees with them.
+    function plmn(srv, nwinfo) {
+        if (!srv || missing(srv.mcc)) return undefined
+        const mcc = String(srv.mcc).padStart(3, "0")
+        if (missing(srv.mnc)) return mcc
+        for (const full of [srv.plmn, nwinfo ? nwinfo.plmn : undefined]) {
+            const s = String(full || "")
+            if (/^\d{5,6}$/.test(s) && s.slice(0, 3) === mcc && Number(s.slice(3)) === Number(srv.mnc))
+                return mcc + "-" + s.slice(3)
+        }
+        return mcc + "-" + String(srv.mnc).padStart(2, "0")
+    }
     function mhz(v) {
         return missing(v) ? "—" : Number(v).toFixed(1) + " MHz"
     }

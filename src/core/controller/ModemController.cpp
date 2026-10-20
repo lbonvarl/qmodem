@@ -32,10 +32,7 @@ const char *const kGroups[] = { "identity", "sim", "config", "fast", "medium", "
 
 QString channelsFile()
 {
-    const QString dir = Paths::genericStateLocation()
-                        + QStringLiteral("/qmodem");
-    QDir().mkpath(dir);
-    return dir + QStringLiteral("/open-channels");
+    return Paths::privateStateDir() + QStringLiteral("/open-channels");
 }
 
 qint64 nowMs()

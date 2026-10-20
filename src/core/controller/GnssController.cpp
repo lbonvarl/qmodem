@@ -18,9 +18,8 @@ constexpr qint64 kStaleMs = 5000;
 
 QString tracksDir()
 {
-    const QString dir = Paths::genericStateLocation()
-                        + QStringLiteral("/qmodem/tracks");
-    QDir().mkpath(dir);
+    const QString dir = Paths::privateStateDir() + QStringLiteral("/tracks");
+    Paths::restrictDir(dir);
     return dir;
 }
 
@@ -357,7 +356,8 @@ void GnssController::startRecording()
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
     m_recordPath = tracksDir() + QStringLiteral("/qmodem-") + stamp;
     m_nmeaLog.setFileName(m_recordPath + QStringLiteral(".nmea"));
-    if (!m_nmeaLog.open(QIODevice::WriteOnly | QIODevice::Truncate)) m_recordPath.clear();
+    if (m_nmeaLog.open(QIODevice::WriteOnly | QIODevice::Truncate)) Paths::restrictFile(m_nmeaLog.fileName());
+    else m_recordPath.clear();
     m_recordStartIndex = int(m_trackPoints.size());
     m_recording = true;
     emit recordingChanged();
@@ -379,6 +379,7 @@ QString GnssController::exportGpx(const QString &path)
         target = tracksDir() + QStringLiteral("/qmodem-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".gpx");
     QFile f(target);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return {};
+    Paths::restrictFile(target);
     QTextStream out(&f);
     out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         << "<gpx version=\"1.1\" creator=\"qmodem\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"

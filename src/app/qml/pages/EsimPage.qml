@@ -46,7 +46,7 @@ Page {
     }
 
     function profileName(p) {
-        return p ? (p.nickname || p.name || p.iccid) : ""
+        return p ? (p.nickname || p.name || App.redact("iccid", p.iccid)) : ""
     }
     function eimServer(e) {
         return e ? (e.eimFqdn || (e.eimIdType === 2 ? e.eimId : "")) : ""
@@ -92,7 +92,8 @@ Page {
     Connections {
         target: App.esim
         function onFinished(action, ok, summary) {
-            Ui.toast(ok ? qsTr("eSIM: %1").arg(summary) : qsTr("eSIM failed: %1").arg(summary), ok ? "ok" : "error")
+            const text = App.redactText(summary)
+            Ui.toast(ok ? qsTr("eSIM: %1").arg(text) : qsTr("eSIM failed: %1").arg(text), ok ? "ok" : "error")
         }
         function onPromptChanged() {
             if (App.esim.prompt.id) promptDialog.show()
@@ -123,6 +124,7 @@ Page {
                 glyph: Icons.copy
                 tooltip: qsTr("Copy the EID")
                 visible: !!page.uicc.eid
+                enabled: !App.settings.redact
                 onClicked: { App.copyToClipboard(page.uicc.eid); Ui.toast(qsTr("EID copied"), "ok") }
             }
         }
@@ -151,7 +153,7 @@ Page {
         Field { label: qsTr("Open channels"); value: App.modem.openChannels.length ? App.modem.openChannels.join(", ") : qsTr("none") }
         Label {
             visible: (page.uicc.error || "").length > 0
-            text: page.uicc.error || ""
+            text: App.redactText(page.uicc.error || "")
             color: Theme.red
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -198,8 +200,8 @@ Page {
             visible: App.esim.busy
             Layout.fillWidth: true
             spacing: 6
-            Label { text: page.job.title || ""; strong: true; Layout.fillWidth: true; elide: Text.ElideRight }
-            Label { text: page.job.stage || ""; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            Label { text: App.redactText(page.job.title || ""); strong: true; Layout.fillWidth: true; elide: Text.ElideRight }
+            Label { text: App.redactText(page.job.stage || ""); Layout.fillWidth: true; wrapMode: Text.WordWrap }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 4
@@ -240,8 +242,8 @@ Page {
             rows: App.esim.activity
             columns: [
                 { title: qsTr("TIME"), width: 0.16, format: r => r.time },
-                { title: qsTr("OPERATION"), width: 0.38, format: r => r.title + (r.tool === "ipa" ? " (ipa)" : "") },
-                { title: qsTr("RESULT"), width: 0.34, format: r => r.summary, color: r => r.ok ? Theme.green : Theme.red },
+                { title: qsTr("OPERATION"), width: 0.38, format: r => App.redactText(r.title) + (r.tool === "ipa" ? " (ipa)" : "") },
+                { title: qsTr("RESULT"), width: 0.34, format: r => App.redactText(r.summary), color: r => r.ok ? Theme.green : Theme.red },
                 { title: qsTr("S"), width: 0.12, align: "right", format: r => (r.durationMs / 1000).toFixed(1) }
             ]
         }
@@ -347,7 +349,7 @@ Page {
                         const p = page.selected
                         Ui.guarded(qsTr("Delete profile"),
                                    qsTr("Delete %1 (%2) for good? It cannot be undone: whether the operator lets you download it again is up to them.")
-                                       .arg(page.profileName(p)).arg(p.iccid),
+                                       .arg(page.profileName(p)).arg(App.redact("iccid", p.iccid)),
                                    "!", () => { App.esim.deleteProfile(p.iccid); page.selectedIccid = "" })
                     }
                 }
@@ -442,7 +444,7 @@ Page {
             columns: [
                 { title: qsTr("SEQ"), width: 0.1, format: r => r.seqNumber !== undefined ? r.seqNumber : "–" },
                 { title: qsTr("EIM"), width: 0.36, format: r => r.eimId },
-                { title: qsTr("RESULT"), width: 0.54, format: r => r.kind === "result" ? (r.results || []).join(", ") : r.errorText,
+                { title: qsTr("RESULT"), width: 0.54, format: r => App.redactText(r.kind === "result" ? (r.results || []).join(", ") : r.errorText),
                   color: r => r.kind === "result" ? Theme.foreground : Theme.red }
             ]
         }
@@ -581,7 +583,7 @@ Page {
         }
         Label {
             visible: App.esim.lastResult.action === "process" && !!App.esim.lastResult.decoded
-            text: visible ? JSON.stringify((App.esim.lastResult.decoded || {}).output || {}) : ""
+            text: visible ? App.redactText(JSON.stringify((App.esim.lastResult.decoded || {}).output || {})) : ""
             font.pixelSize: Theme.caption
             wrapMode: Text.WrapAnywhere
             Layout.fillWidth: true

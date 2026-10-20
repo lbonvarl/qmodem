@@ -44,7 +44,6 @@ void registerIconFont()
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     for (const QString &family : QFontDatabase::applicationFontFamilies(id)) {
         QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Common, family);
-        QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Unknown, family);
     }
 #else
     Q_UNUSED(id)
@@ -92,9 +91,10 @@ Theme::Theme(Settings *settings, QObject *parent)
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_debounce, qOverload<>(&QTimer::start));
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_debounce, qOverload<>(&QTimer::start));
     if (m_settings) {
+        // Any setting fires changed (every page switch): reload only for another theme. The
+        // resolved name differs from the setting for the default (Omarchy's current theme).
         connect(m_settings, &Settings::changed, this, [this] {
-            if (m_settings->theme() != m_name || (m_settings->theme().isEmpty() && m_origin != QLatin1String("omarchy")))
-                m_debounce.start();
+            if ((!m_forced.isEmpty() ? m_forced : m_settings->theme()) != m_requested) m_debounce.start();
         });
     }
     reload();
@@ -160,6 +160,7 @@ QStringList Theme::availableThemes() const
 void Theme::reload()
 {
     const QString requested = !m_forced.isEmpty() ? m_forced : (m_settings ? m_settings->theme() : QString());
+    m_requested = requested;
     QString colorsFile;
     QString themeDir;
     QString origin;

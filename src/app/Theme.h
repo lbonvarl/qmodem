@@ -142,6 +142,7 @@ private:
 
     Settings *m_settings;
     QString m_forced;
+    QString m_requested;   // the theme setting (or forced name) the current tokens were built for
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_name;

@@ -34,7 +34,7 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field { label: qsTr("Technology"); value: page.srv.rat ? page.srv.rat + (page.srv.duplex ? " " + page.srv.duplex : "") : undefined }
-        Field { label: qsTr("PLMN"); value: page.srv.mcc !== undefined ? String(page.srv.mcc).padStart(3, "0") + "-" + String(page.srv.mnc).padStart(2, "0") : undefined }
+        Field { label: qsTr("PLMN"); value: Fmt.plmn(page.srv, App.modem.network.nwinfo) }
         Field { label: qsTr("Cell ID"); value: page.srv.ciHex !== undefined ? App.redact("cell", page.srv.ciHex + (page.srv.enbId !== undefined ? "  (eNB " + page.srv.enbId + ", sector " + page.srv.sector + ")" : "")) : undefined }
         Field { label: page.srv.psc !== undefined ? qsTr("PSC") : qsTr("PCI"); value: page.srv.pci !== undefined ? page.srv.pci : page.srv.psc }
         Field { visible: page.srv.uarfcn === undefined; label: qsTr("EARFCN · band"); value: page.srv.earfcn !== undefined ? page.srv.earfcn + " · B" + page.srv.band : undefined }
