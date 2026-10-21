@@ -60,8 +60,9 @@ qmodem.app/Contents/MacOS/qmodem --at /dev/cu.usbmodem<…> --profile nordic-nrf
 ```
 
 Serial ports on macOS are open to the logged-in user: there is no group or udev rule to set up.
-The firmware requirements are the same as on Linux ([Nordic guide](NORDIC.md)); nRF Util runs
-on macOS for programming.
+The firmware requirements are the same as on Linux ([Nordic guide](NORDIC.md)). nRF Util
+runs on macOS for programming, and installs the nRF Connect SDK toolchain to build the
+Serial Modem application there ([rebuilding](NORDIC.md#rebuilding-the-installed-gnsscmux-application)).
 
 ## What differs from Linux
 

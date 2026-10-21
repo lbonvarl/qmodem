@@ -2,6 +2,14 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Nordic: the Thingy:91 X Serial Modem build sends modem traces to the board's trace port,
+  so nRF Connect's Cellular Monitor fills its dashboard and Wireshark decodes the trace.
+  `tools/nordic/build.sh` builds it with Nordic's `nrf91-modem-trace-uart` snippet, and the
+  [Nordic guide](docs/NORDIC.md) describes setting up the SDK, on macOS too.
+
 ## [2.2.1] — 2026-10-20
 
 A review release. A code review of the whole project and a Thingy:91 X on macOS found holes in

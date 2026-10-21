@@ -20,9 +20,13 @@ The connected board was subsequently flashed over USB with Nordic modem firmware
 `thingy91x/nrf9151/ns`. The application enables GNSS, CMUX, PPP and SMS, uses the
 board's onboard GNSS antenna configuration, and accepts CRLF. The NMEA application
 update flashed on 2026-10-05 additionally forwards real NMEA sentences through the
-AT channel. `AT#XSMVER` reports
-`"v1.0.1-dirty","3.2.4","qmodem-cmux-gnss-nmea"`; the `dirty` suffix identifies
-the patched Nordic source. The nRF5340 USB bridge was preserved.
+AT channel. `AT#XSMVER` reported
+`"v1.0.1-dirty","3.2.4","qmodem-cmux-gnss-nmea"`; the `dirty` suffix identified
+the patched Nordic source. The trace update flashed from macOS on 2026-10-22 also
+sends modem traces to the trace port ([Modem traces](#modem-traces-for-cellular-monitor)).
+It was built from the patch committed on a local branch, so `AT#XSMVER` now reports
+`"v1.0.1-1-g65acbc5","3.2.4","qmodem-cmux-gnss-nmea"`. The nRF5340 USB bridge was
+preserved.
 
 | Application firmware | qmodem support |
 |---|---|
@@ -69,32 +73,64 @@ qmodem's GNSS controller.
 ## Rebuilding the installed GNSS/CMUX application
 
 Use the [Serial Modem v1.0.1 source](https://github.com/nrfconnect/ncs-serial-modem/tree/v1.0.1)
-and its west manifest, which pins NCS v3.2.4. Install the matching Nordic toolchain
-and fetch the manifest dependencies. Apply
-[serial-modem-1.0.1-nmea.patch](../tools/nordic/serial-modem-1.0.1-nmea.patch)
-from the Serial Modem repository root, then copy
-[qmodem.conf](../tools/nordic/qmodem.conf) into its `app` directory and build from
-the west workspace:
+and its west manifest, which pins NCS v3.2.4. nRF Util installs the matching toolchain
+(it also does on macOS, where the board was last rebuilt). Clone the source into a new
+workspace directory and fetch the manifest dependencies:
 
 ```sh
-patch -p1 < /path/to/qmodem/tools/nordic/serial-modem-1.0.1-nmea.patch
+nrfutil install toolchain-manager device
+nrfutil toolchain-manager install --ncs-version v3.2.4
+mkdir ncs-sm && cd ncs-sm
+git clone --branch v1.0.1 https://github.com/nrfconnect/ncs-serial-modem.git
+nrfutil toolchain-manager launch --ncs-version v3.2.4 -- \
+  sh -c 'west init -l ncs-serial-modem && west update --narrow -o=--depth=1'
 ```
 
-Installed packages also provide the configuration at
-`/usr/share/doc/qmodem/firmware/nordic/`. The 1.3.1 package includes the configuration
-and patch for forwarding NMEA through the existing AT/CMUX channel.
+If a shallow fetch fails for a project (`hal_nordic` did once), run `west update` again in
+the same way. The workspace takes about 1.3 GB, and the toolchain is installed under
+`/opt/nordic/ncs`.
+
+Apply [serial-modem-1.0.1-nmea.patch](../tools/nordic/serial-modem-1.0.1-nmea.patch)
+from the Serial Modem repository root, then copy
+[qmodem.conf](../tools/nordic/qmodem.conf) into its `app` directory. Committing both on a
+local branch keeps the version clean and the changes tracked:
+
+```sh
+cd ncs-serial-modem
+git switch -c qmodem
+patch -p1 < /path/to/qmodem/tools/nordic/serial-modem-1.0.1-nmea.patch
+cp /path/to/qmodem/tools/nordic/qmodem.conf app/
+git add -A && git commit -m "qmodem: forward NMEA to the host, qmodem.conf"
+```
+
+Installed packages also provide the configuration, the patch and the build script at
+`/usr/share/doc/qmodem/firmware/nordic/`.
+
+Build with [build.sh](../tools/nordic/build.sh), giving it the workspace; add `-p` for a
+pristine rebuild:
+
+```sh
+/path/to/qmodem/tools/nordic/build.sh /path/to/ncs-sm
+```
+
+It runs this command in the toolchain environment:
 
 ```sh
 west build --sysbuild -b thingy91x/nrf9151/ns -d build-gnss-cmux \
   ncs-serial-modem/app -- \
+  -Dapp_SNIPPET=nrf91-modem-trace-uart \
   -DEXTRA_CONF_FILE="overlay-cmux.conf;overlay-ppp.conf;qmodem.conf"
 ```
 
-Adjust the application directory if the checkout has a different name. This uses
-the upstream Thingy UART/RF-switch configuration and the default 127-byte CMUX MTU.
-The application-only USB update is `build-gnss-cmux/dfu_application.zip`.
+`app_SNIPPET` applies Nordic's modem trace snippet to the application only. The
+`west build -S` form also applies it to the b0 bootloader image, which then fails to link
+(`undefined reference to sys_clock_elapsed`). The script also clears `LDFLAGS`,
+`CPPFLAGS` and `CFLAGS`: Homebrew Qt's flags otherwise reach the firmware link.
+
+This uses the upstream Thingy UART/RF-switch configuration and the default 127-byte CMUX
+MTU. The application-only USB update is `build-gnss-cmux/dfu_application.zip`.
 Its SHA-256 for the build installed on this board is
-`cc4f8047e2c2799019cabe839e481a71651bd0d27452b643faeafa29b97d8aa6`;
+`f62b8646da91b0677e03f3106d97dc945872939c9d28ea4263a08dd64b143a6a`;
 rebuilds can differ because the image and ZIP include build timestamps.
 
 Download `mfw_nrf91x1_2.0.4.zip` from the
@@ -111,6 +147,8 @@ application ZIP:
 nrfutil device program --firmware mfw_nrf91x1_2.0.4.zip --serial-number <board-serial>
 nrfutil device program --firmware build-gnss-cmux/dfu_application.zip --serial-number <board-serial>
 ```
+
+An application rebuild only needs the second command; the modem firmware stays in place.
 
 Linux needs write access to the Nordic raw USB device as well as the UART. Follow
 nRF Util's udev instructions or grant temporary access to that device node. The
@@ -132,6 +170,29 @@ messages on the shared AT channel, populating the NMEA view and sky plot before
 a position fix. Give the board's GNSS antenna a clear view of the sky for acquisition.
 The installed build does not automatically attach, configure an APN or connect
 to nRF Cloud. Assisted GNSS needs a separately configured cloud connection.
+
+### Modem traces for Cellular Monitor
+
+nRF Connect for Desktop's Cellular Monitor fills its dashboard from the modem trace, not
+from the AT terminal. On the Thingy:91 X the trace leaves the nRF9151 on UART1 and reaches
+the host on the bridge's second serial port (interface 04: `/dev/ttyACM1` on Linux, the
+second `/dev/cu.usbmodem…` on macOS). Upstream Serial Modem does not enable traces, and
+the Thingy board files leave UART1 disabled. With such a build the trace port stays
+silent: the terminal works, but the dashboard stays empty.
+
+The `nrf91-modem-trace-uart` snippet in `build.sh` enables the modem library's UART trace
+backend on UART1 at 1 Mbaud. In Cellular Monitor, select the trace database for the
+modem firmware (2.0.4), choose the second port as **Modem trace serial port** and the
+first as **Terminal serial port**, then press **Start**. The modem starts with `+CFUN: 0`,
+so turn the radio on (`AT+CFUN=1` or qmodem's **Radio on**) to see network data.
+**Open in Wireshark** decodes the same trace: LTE RRC, NAS, AT commands and notifications,
+and the IP traffic.
+
+Checked on 2026-10-22 from macOS with Cellular Monitor 2.8.0 on LTE-M, band 20. The
+dashboard filled (LTE network, device, SIM, PDN, power saving, connectivity
+statistics), and Wireshark showed RRC, NAS, AT and DTLS packets. AT, CMUX and GNSS behave
+as before; qmodem never opens the trace port. Trace output keeps UART1 active, which
+counts in power measurements.
 
 ### GNSS over CMUX
 

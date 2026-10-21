@@ -62,3 +62,4 @@ install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/M
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(FILES tools/nordic/qmodem.conf tools/nordic/serial-modem-1.0.1-nmea.patch
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)
+install(PROGRAMS tools/nordic/build.sh DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)
