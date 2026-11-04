@@ -42,8 +42,10 @@ public:
     explicit LpaRunner(QObject *parent = nullptr);
     ~LpaRunner() override;
 
-    // The tool on PATH ("lpa", "ipa"); empty when it is not installed.
-    static QString locate(const QString &tool);
+    // The tool ("lpa", "ipa") on PATH, else in the usual install directories (a
+    // Finder-launched app has a minimal PATH); empty when it is not installed.
+    // `extraDirs` replaces those fallback directories.
+    static QString locate(const QString &tool, const QStringList &extraDirs = {});
     // "0.7.0" from `<program> --version`; the whole banner in `banner`.
     static QString versionOf(const QString &program, QString *banner = nullptr);
     // Whether `<tool> <command>` takes --no-notifications: every lpa command,

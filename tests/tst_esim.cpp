@@ -1221,6 +1221,25 @@ private slots:
         sim.waitForFinished(2000);
     }
 
+    // A Finder-launched app has a minimal PATH: the tool is still found in the fallback directories.
+    void locateFallsBackOffPath()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile tool(dir.filePath(QStringLiteral("qmodem-fake-lpa")));
+        QVERIFY(tool.open(QIODevice::WriteOnly));
+        tool.write("#!/bin/sh\n");
+        tool.close();
+        tool.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", "/usr/bin:/bin");
+        const QString found = LpaRunner::locate(QStringLiteral("qmodem-fake-lpa"), { dir.path() });
+        const QString missing = LpaRunner::locate(QStringLiteral("qmodem-fake-lpa"), { dir.path() + QStringLiteral("/none") });
+        qputenv("PATH", oldPath);
+        QCOMPARE(found, tool.fileName());
+        QVERIFY(missing.isEmpty());
+    }
+
     // The real lpa through the service: `info` decoded from the SDK.
     void serviceRealLpa()
     {

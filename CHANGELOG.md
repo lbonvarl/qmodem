@@ -4,6 +4,13 @@ All notable changes to qmodem. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [2.2.2] — 2026-11-04
+
+### Fixed
+- eSIM: `lpa` and `ipa` are found when qmodem is started from Finder or the Dock, which only
+  have a minimal `PATH`. qmodem now also looks in `/usr/local/bin`, `/opt/homebrew/bin`,
+  `/opt/kigen-sdk/bin`, `~/.local/bin` and next to the app.
+
 ### Added
 - Nordic: the Thingy:91 X Serial Modem build sends modem traces to the board's trace port,
   so nRF Connect's Cellular Monitor fills its dashboard and Wireshark decodes the trace.

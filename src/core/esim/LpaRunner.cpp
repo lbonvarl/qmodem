@@ -1,5 +1,7 @@
 #include "esim/LpaRunner.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
@@ -73,9 +75,19 @@ LpaRunner::~LpaRunner()
     }
 }
 
-QString LpaRunner::locate(const QString &tool)
+QString LpaRunner::locate(const QString &tool, const QStringList &extraDirs)
 {
-    return QStandardPaths::findExecutable(tool);
+    const QString onPath = QStandardPaths::findExecutable(tool);
+    if (!onPath.isEmpty()) return onPath;
+    // An app started from Finder or the Dock gets launchd's minimal PATH
+    // (/usr/bin:/bin:...), without /usr/local/bin or Homebrew's directory.
+    QStringList dirs = extraDirs;
+    if (dirs.isEmpty()) {
+        dirs = { QStringLiteral("/usr/local/bin"), QStringLiteral("/opt/homebrew/bin"),
+                 QStringLiteral("/opt/kigen-sdk/bin"), QDir::homePath() + QStringLiteral("/.local/bin"),
+                 QCoreApplication::applicationDirPath() };
+    }
+    return QStandardPaths::findExecutable(tool, dirs);
 }
 
 QString LpaRunner::versionOf(const QString &program, QString *banner)
