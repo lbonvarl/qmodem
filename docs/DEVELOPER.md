@@ -390,6 +390,15 @@ Run them with the GUI closed.
 CTest JUnit results, failure logs and screenshot diagnostics are uploaded even on failure.
 Jobs have time limits; newer commits cancel obsolete runs on the same ref.
 
+**Pinned and rolling jobs.** The Qt 6.5 and macOS jobs pin their Qt version: they fail only when
+qmodem changes (or the runner image does). The two Arch jobs take whatever Arch ships that day
+(`archlinux:latest`, `pacman -Syu`), on purpose: they warn early when a new Qt or compiler, the
+one Arch users get next, breaks qmodem. A red Arch job with no relevant change in the commit
+points at an Arch update; compare the Qt version in its log with the last green run.
+
+**Actions** are pinned to commit SHAs with the version in a comment. Dependabot
+(`.github/dependabot.yml`) proposes updates once a month in a single pull request.
+
 ## Releasing
 
 1. Update `CHANGELOG.md`, the `project(VERSION …)` in `CMakeLists.txt`, and `pkgver`/`pkgrel` in
