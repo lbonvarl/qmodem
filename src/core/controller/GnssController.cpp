@@ -61,6 +61,19 @@ GnssController::GnssController(QObject *parent)
     m_retryTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &GnssController::restart);
 
+    // gpsd on the same machine answers at once (connected, or refused): a connect
+    // still pending after this long means no usable gpsd.
+    m_gpsdTimeout.setSingleShot(true);
+    m_gpsdTimeout.setInterval(1500);
+    connect(&m_gpsdTimeout, &QTimer::timeout, this, [this] {
+        if (!m_gpsd || m_gpsd->state() == QAbstractSocket::ConnectedState) return;
+        m_gpsd->disconnect(this);
+        m_gpsd->abort();
+        m_gpsd->deleteLater();
+        m_gpsd = nullptr;
+        openTty();
+    });
+
     connect(&m_replayTimer, &QTimer::timeout, this, [this] {
         if (m_replayLines.isEmpty()) {
             m_replayTimer.stop();
@@ -127,6 +140,7 @@ void GnssController::sendStartCommand()
 void GnssController::stop()
 {
     m_retryTimer.stop();
+    m_gpsdTimeout.stop();
     if (m_tty) {
         m_tty->close();
         m_tty->deleteLater();
@@ -176,15 +190,21 @@ void GnssController::setSource(const QString &source, const QString &detail)
 
 void GnssController::tryGpsd()
 {
+    if (!m_gpsdEnabled) {
+        openTty();
+        return;
+    }
     // gpsd, when running, owns the NMEA port: share its stream instead of
     // fighting for the device.
     m_gpsd = new QTcpSocket(this);
     connect(m_gpsd, &QTcpSocket::connected, this, [this] {
+        m_gpsdTimeout.stop();
         m_gpsd->write("?WATCH={\"enable\":true,\"nmea\":true};\n");
         setSource(QStringLiteral("gpsd"), QStringLiteral("gpsd on localhost:2947"));
     });
     connect(m_gpsd, &QTcpSocket::readyRead, this, [this] { onBytes(m_gpsd->readAll()); });
     connect(m_gpsd, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
+        m_gpsdTimeout.stop();
         const bool wasConnected = m_source == QLatin1String("gpsd");
         m_gpsd->deleteLater();
         m_gpsd = nullptr;
@@ -196,6 +216,7 @@ void GnssController::tryGpsd()
         }
     });
     m_gpsd->connectToHost(QStringLiteral("127.0.0.1"), 2947);
+    m_gpsdTimeout.start();
 }
 
 void GnssController::openTty()

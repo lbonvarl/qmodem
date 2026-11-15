@@ -14,6 +14,14 @@ All notable changes to qmodem. Versions follow [semantic versioning](https://sem
 - `qmodemctl ports` lists the USB serial ports on Linux too (`usbSerialPorts`), with their
   profile and role.
 
+### Fixed
+- GNSS: when connecting to gpsd on `localhost:2947` hangs, qmodem falls back to the NMEA port
+  after 1.5 seconds instead of waiting with no GNSS source.
+- The GNSS session tests no longer depend on what runs on port 2947 of the test machine: they
+  read the simulator's NMEA port with gpsd turned off. They failed on GitHub's macOS runner, so
+  2.2.2 had no passing CI run on macOS; anything accepting connections on that port reproduces
+  the failure on Linux.
+
 ### Changed
 - GNSS page: the Engine card is at the top left, with the map beside it, so starting and
   stopping the engine no longer needs scrolling. In a one-column window it is above the map.

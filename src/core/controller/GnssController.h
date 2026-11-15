@@ -46,6 +46,9 @@ public:
     // Sierra/Qualcomm ports stream only after "$GPS_START" (profile setting
     // "nmeaStart"). Empty for modems that stream on their own.
     void setStartCommand(const QString &command);
+    // gpsd on localhost:2947 is tried before the NMEA port (default on). Tests turn it
+    // off so whatever listens on that port on the machine cannot take the place of the PTY.
+    void setGpsdEnabled(bool enabled) { m_gpsdEnabled = enabled; }
     Q_INVOKABLE void restart();
     void stop();
 
@@ -97,6 +100,8 @@ private:
 
     SerialPort *m_tty = nullptr;
     QTcpSocket *m_gpsd = nullptr;
+    bool m_gpsdEnabled = true;
+    QTimer m_gpsdTimeout; // a connect that hangs falls back to the NMEA port
     QString m_port;
     QString m_startCommand;
     qint64 m_lastNmeaMs = 0;

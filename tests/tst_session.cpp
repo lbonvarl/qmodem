@@ -295,13 +295,14 @@ private slots:
         // The WP7607's NMEA port is silent until "$GPS_START" (profile setting
         // nmeaStart, passed on by AppContext) is written to it.
         GnssController gnss;
+        gnss.setGpsdEnabled(false); // read the simulator, not a gpsd on the test machine
         gnss.setNmeaPort(nmea);
         QTest::qWait(2500);
         QVERIFY(!gnss.receiving());
         const QString start = modem.profile().value("settings").toMap().value("nmeaStart").toString();
         QCOMPARE(start, QStringLiteral("$GPS_START"));
         gnss.setStartCommand(start);
-        QTRY_VERIFY_WITH_TIMEOUT(gnss.receiving(), 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(gnss.receiving(), qPrintable(gnss.source() + u' ' + gnss.sourceDetail()), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(gnss.satellitesInView() >= 10, 5000);
         QTRY_VERIFY_WITH_TIMEOUT(gnss.fix().value("hasFix").toBool(), 8000);
 
@@ -558,8 +559,9 @@ private slots:
     void gnssFromNmeaPort()
     {
         GnssController gnss;
+        gnss.setGpsdEnabled(false); // read the simulator, not a gpsd on the test machine
         gnss.setNmeaPort(nmeaPort);
-        QTRY_VERIFY_WITH_TIMEOUT(gnss.receiving(), 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(gnss.receiving(), qPrintable(gnss.source() + u' ' + gnss.sourceDetail()), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(gnss.satellitesInView() >= 10, 5000);
         QTRY_VERIFY_WITH_TIMEOUT(gnss.fix().value("hasFix").toBool(), 6000);
         QVERIFY(qAbs(gnss.fix().value("lat").toDouble() - 48.858) < 0.01);
