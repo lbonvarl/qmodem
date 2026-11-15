@@ -2,7 +2,7 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [2.2.3] — 2026-11-15
 
 ### Added
 - Port picker: click the port at the bottom of the sidebar to list the USB serial ports,
