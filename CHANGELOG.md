@@ -4,6 +4,10 @@ All notable changes to qmodem. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Changed
+- GNSS page: the Engine card is at the top left, with the map beside it, so starting and
+  stopping the engine no longer needs scrolling. In a one-column window it is above the map.
+
 ## [2.2.2] — 2026-11-04
 
 ### Fixed

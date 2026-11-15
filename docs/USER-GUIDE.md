@@ -319,6 +319,16 @@ this works and its limits.
 
 ### GNSS (`Ctrl+6`)
 
+- **Engine** (top left, beside the map):
+  - start or stop the engine, and **Cold start** (deletes assistance data, so the next fix
+    measures a true cold TTFF)
+  - EC25: auto-start at boot, NMEA to USB port, and the current output port, constellation
+    configuration and sentence mask
+  - WP76xx: session and last fix status, NMEA output, XTRA assistance, and auto start (disabled,
+    on boot, or when the NMEA port is opened; the factory default is the last one, so the
+    engine runs as soon as qmodem reads the NMEA port). Its NMEA port only streams after
+    `$GPS_START`, which qmodem sends when it opens the port; **Reconnect NMEA source** sends it
+    again.
 - **Map:** OpenStreetMap tiles recoloured to the theme (switch **Theme tint** off for the
   original colours). It shows the fix, an estimated accuracy circle (HDOP × 4 m), heading while
   moving, and the track. Drag to pan (this turns off follow), use the wheel or **+/−** to zoom,
@@ -329,16 +339,6 @@ this works and its limits.
 - **Sky:** a polar plot by constellation. Filled means used in the fix, a ring means tracked,
   faded means not tracked.
 - **Signal strength:** C/N0 per satellite, with the 30 dB-Hz reference line.
-- **Engine:**
-  - start or stop the engine, and **Cold start** (deletes assistance data, so the next fix
-    measures a true cold TTFF)
-  - EC25: auto-start at boot, NMEA to USB port, and the current output port, constellation
-    configuration and sentence mask
-  - WP76xx: session and last fix status, NMEA output, XTRA assistance, and auto start (disabled,
-    on boot, or when the NMEA port is opened; the factory default is the last one, so the
-    engine runs as soon as qmodem reads the NMEA port). Its NMEA port only streams after
-    `$GPS_START`, which qmodem sends when it opens the port; **Reconnect NMEA source** sends it
-    again.
 - **NMEA:** a live console with a sentence filter and pause.
 - **Record track** writes `~/.local/state/qmodem/tracks/qmodem-<date>.gpx` and `.nmea`.
   **Export GPX** saves the current track.
