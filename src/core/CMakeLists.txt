@@ -5,6 +5,8 @@ file(GLOB_RECURSE QMODEM_CORE_SOURCES CONFIGURE_DEPENDS
 qt_add_library(qmodemcore STATIC ${QMODEM_CORE_SOURCES})
 
 target_include_directories(qmodemcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Type information for Qmodem.Core (src/app/QmlTypes.h registers these classes).
+qt_extract_metatypes(qmodemcore)
 target_link_libraries(qmodemcore PUBLIC Qt6::Core Qt6::Network Qt6::DBus)
 # macOS finds USB serial ports through the I/O Registry (Linux reads sysfs).
 if(APPLE)

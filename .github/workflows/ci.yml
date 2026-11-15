@@ -45,6 +45,15 @@ jobs:
           -DQMODEM_ENABLE_SANITIZERS=${{ matrix.sanitizers }}
       - name: Build
         run: cmake --build build --parallel 2
+      - name: QML lint
+        if: matrix.sanitizers == 'OFF'
+        # qmllint exits 0 on warnings: fail on any line it reports.
+        run: |
+          cmake --build build --target qmodem_qmllint 2>&1 | tee qmllint.log
+          if grep -E '^(Warning|Error)' qmllint.log; then
+            echo "::error::qmllint reported problems (see above)"
+            exit 1
+          fi
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen

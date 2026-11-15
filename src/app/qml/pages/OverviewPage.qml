@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Qmodem
@@ -228,18 +229,19 @@ Page {
         Repeater {
             model: App.modem.events.slice(0, 12)
             RowLayout {
+                id: event
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 12
-                Label { text: modelData.time; dim: true; font.pixelSize: Theme.bodySmall }
+                Label { text: event.modelData.time; dim: true; font.pixelSize: Theme.bodySmall }
                 Badge {
-                    text: modelData.kind
-                    tone: modelData.kind === "port" ? Theme.red : modelData.kind === "gnss" ? Theme.cyan
-                        : modelData.kind === "radio" || modelData.kind === "network" ? Theme.accent
-                        : modelData.kind === "data" ? Theme.green : Theme.magenta
+                    text: event.modelData.kind
+                    tone: event.modelData.kind === "port" ? Theme.red : event.modelData.kind === "gnss" ? Theme.cyan
+                        : event.modelData.kind === "radio" || event.modelData.kind === "network" ? Theme.accent
+                        : event.modelData.kind === "data" ? Theme.green : Theme.magenta
                     Layout.preferredWidth: 72
                 }
-                Label { text: App.redactText(modelData.text); Layout.fillWidth: true }
+                Label { text: App.redactText(event.modelData.text); Layout.fillWidth: true }
             }
         }
     }

@@ -110,11 +110,11 @@ Rectangle {
         // Fixed-size AT port activity indicator: idle, sending, receiving.
         Item {
             id: activity
-            readonly property int state: App.modem.engine.activity
+            readonly property int level: App.modem.engine.activity
             readonly property bool open: App.modem.engine.open
             readonly property color tone: !open ? Theme.alpha(Theme.controlColor, 0.25)
-                                        : state === 2 ? Theme.green
-                                        : state === 1 ? Theme.accent
+                                        : level === 2 ? Theme.green
+                                        : level === 1 ? Theme.accent
                                         : Theme.alpha(Theme.controlColor, 0.35)
             implicitWidth: activityRow.implicitWidth
             implicitHeight: activityRow.implicitHeight
@@ -137,7 +137,7 @@ Rectangle {
             C.ToolTip.delay: 300
             C.ToolTip.text: !activity.open ? qsTr("AT port closed")
                           : qsTr("AT %1 — %2 · %3 queued").arg(App.modem.atPort)
-                                .arg(activity.state === 2 ? qsTr("receiving") : activity.state === 1 ? qsTr("sending") : qsTr("idle"))
+                                .arg(activity.level === 2 ? qsTr("receiving") : activity.level === 1 ? qsTr("sending") : qsTr("idle"))
                                 .arg(App.modem.engine.queueLength)
         }
     }

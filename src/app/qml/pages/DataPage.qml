@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Qmodem
@@ -207,10 +208,11 @@ Page {
         Repeater {
             model: App.nm.profiles
             Rectangle {
+                id: profile
                 required property var modelData
                 Layout.fillWidth: true
                 implicitHeight: profRow.implicitHeight + 10
-                color: modelData.uuid === page.editUuid ? Theme.alpha(Theme.controlColor, Theme.selectedFillAlpha)
+                color: profile.modelData.uuid === page.editUuid ? Theme.alpha(Theme.controlColor, Theme.selectedFillAlpha)
                      : profMouse.containsMouse ? Theme.alpha(Theme.controlColor, Theme.hoverFillAlpha) : "transparent"
                 RowLayout {
                     id: profRow
@@ -220,13 +222,13 @@ Page {
                     anchors.leftMargin: 6
                     anchors.rightMargin: 6
                     spacing: 8
-                    Dot { tone: modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.12); pulse: modelData.active }
-                    Label { text: modelData.name; Layout.fillWidth: true }
-                    Label { text: Fmt.dash(modelData.apn); dim: true }
-                    Badge { visible: modelData.autoconnect; text: qsTr("auto"); tone: Theme.cyan }
-                    Label { text: modelData.routeMetric >= 0 ? qsTr("metric %1").arg(modelData.routeMetric) : ""; dim: true; font.pixelSize: Theme.caption }
+                    Dot { tone: profile.modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.12); pulse: profile.modelData.active }
+                    Label { text: profile.modelData.name; Layout.fillWidth: true }
+                    Label { text: Fmt.dash(profile.modelData.apn); dim: true }
+                    Badge { visible: profile.modelData.autoconnect; text: qsTr("auto"); tone: Theme.cyan }
+                    Label { text: profile.modelData.routeMetric >= 0 ? qsTr("metric %1").arg(profile.modelData.routeMetric) : ""; dim: true; font.pixelSize: Theme.caption }
                 }
-                MouseArea { id: profMouse; anchors.fill: parent; hoverEnabled: true; onClicked: page.loadEditor(modelData) }
+                MouseArea { id: profMouse; anchors.fill: parent; hoverEnabled: true; onClicked: page.loadEditor(profile.modelData) }
             }
         }
         Label {

@@ -1,9 +1,25 @@
-qt_add_executable(qmodem
-    main.cpp
+# Qmodem.Core: the C++ types QML uses (App, Theme, charts), declared at build time
+# so qmllint and qmlcachegen check and compile every binding against them.
+qt_add_library(qmodemui STATIC
     AppContext.cpp AppContext.h
     Theme.cpp Theme.h
     LineChart.cpp LineChart.h
     SkyPlot.cpp SkyPlot.h
+    QmlTypes.cpp QmlTypes.h
+)
+qt_add_qml_module(qmodemui
+    URI Qmodem.Core
+    VERSION 1.0
+)
+target_include_directories(qmodemui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(qmodemui PUBLIC
+    qmodemcore
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick)
+
+qt_add_executable(qmodem
+    main.cpp
     TileNetwork.cpp TileNetwork.h
 )
 
@@ -24,6 +40,7 @@ qt_add_qml_module(qmodem
     URI Qmodem
     VERSION 1.0
     QML_FILES ${QMODEM_QML_FILES}
+    DEPENDENCIES Qmodem.Core
 )
 
 # Icon fallback where no Nerd Font is installed (see Theme.cpp).
@@ -54,6 +71,8 @@ qt_add_shaders(qmodem "qmodem_shaders"
 )
 
 target_link_libraries(qmodem PRIVATE
+    qmodemui
+    qmodemuiplugin
     qmodemcore
     Qt6::Gui
     Qt6::Qml

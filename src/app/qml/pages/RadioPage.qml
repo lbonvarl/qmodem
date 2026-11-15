@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Qmodem
@@ -412,23 +413,24 @@ Page {
         Repeater {
             model: App.modem.operators
             RowLayout {
+                id: operatorRow
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 10
                 Badge {
-                    text: modelData.statText
-                    tone: modelData.stat === 2 ? Theme.green : modelData.stat === 3 ? Theme.red : Theme.accent
+                    text: operatorRow.modelData.statText
+                    tone: operatorRow.modelData.stat === 2 ? Theme.green : operatorRow.modelData.stat === 3 ? Theme.red : Theme.accent
                     Layout.preferredWidth: 86
                 }
-                Label { text: modelData.longName; Layout.fillWidth: true }
-                Label { text: modelData.numeric + " · " + Fmt.dash(modelData.actText); dim: true }
+                Label { text: operatorRow.modelData.longName; Layout.fillWidth: true }
+                Label { text: operatorRow.modelData.numeric + " · " + Fmt.dash(operatorRow.modelData.actText); dim: true }
                 QButton {
                     text: qsTr("Select")
                     compact: true
-                    enabled: App.modem.ready && modelData.stat !== 3
+                    enabled: App.modem.ready && operatorRow.modelData.stat !== 3
                     onClicked: Ui.guarded(qsTr("Manual selection"),
-                                          qsTr("Register on %1 (%2)? If it fails the modem stays deregistered until you choose Automatic.").arg(modelData.longName).arg(modelData.numeric),
-                                          "W", () => App.modem.selectOperator(modelData.numeric, modelData.act !== undefined ? modelData.act : 7))
+                                          qsTr("Register on %1 (%2)? If it fails the modem stays deregistered until you choose Automatic.").arg(operatorRow.modelData.longName).arg(operatorRow.modelData.numeric),
+                                          "W", () => App.modem.selectOperator(operatorRow.modelData.numeric, operatorRow.modelData.act !== undefined ? operatorRow.modelData.act : 7))
                 }
             }
         }

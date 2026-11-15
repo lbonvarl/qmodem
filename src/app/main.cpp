@@ -1,6 +1,5 @@
 #include "AppContext.h"
-#include "LineChart.h"
-#include "SkyPlot.h"
+#include "QmlTypes.h"
 #include "Theme.h"
 #include "TileNetwork.h"
 #include "util/Settings.h"
@@ -11,9 +10,12 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlExtensionPlugin>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTimer>
+
+Q_IMPORT_QML_PLUGIN(Qmodem_CorePlugin)
 
 int main(int argc, char *argv[])
 {
@@ -62,10 +64,7 @@ int main(int argc, char *argv[])
     options.profile = cli.value(profileOpt);
     AppContext ctx(options, &theme, &settings);
 
-    qmlRegisterSingletonInstance("Qmodem.Core", 1, 0, "App", &ctx);
-    qmlRegisterSingletonInstance("Qmodem.Core", 1, 0, "Theme", &theme);
-    qmlRegisterType<LineChart>("Qmodem.Core", 1, 0, "LineChart");
-    qmlRegisterType<SkyPlot>("Qmodem.Core", 1, 0, "SkyPlot");
+    QmlTypes::setInstances(&ctx, &theme);
 
     TileNetworkFactory tiles;
     QQmlApplicationEngine engine;

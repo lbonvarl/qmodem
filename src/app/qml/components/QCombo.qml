@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as C
 import Qmodem
@@ -48,17 +49,18 @@ C.ComboBox {
         border.color: combo.activeFocus ? Theme.accent : Theme.alpha(Theme.controlColor, combo.hovered ? 0.6 : Theme.normalBorderAlpha)
     }
     delegate: C.ItemDelegate {
+        id: option
         required property var modelData
         required property int index
         width: combo.width
         height: Theme.controlHeight
-        highlighted: combo.highlightedIndex === index
+        highlighted: combo.highlightedIndex === option.index
         contentItem: Label {
-            text: modelData.label
-            color: highlighted ? Theme.brightForeground : Theme.foreground
+            text: option.modelData.label
+            color: option.highlighted ? Theme.brightForeground : Theme.foreground
         }
         background: Rectangle {
-            color: highlighted ? Theme.alpha(Theme.accent, 0.3) : "transparent"
+            color: option.highlighted ? Theme.alpha(Theme.accent, 0.3) : "transparent"
         }
     }
     popup: C.Popup {

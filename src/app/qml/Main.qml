@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
@@ -85,10 +86,11 @@ C.ApplicationWindow {
     Repeater {
         model: window.pages.length
         Item {
+            id: pageShortcut
             required property int index
             Shortcut {
-                sequence: window.pages[index].shortcut
-                onActivated: window.goTo(window.pages[index].name)
+                sequence: window.pages[pageShortcut.index].shortcut
+                onActivated: window.goTo(window.pages[pageShortcut.index].name)
             }
         }
     }

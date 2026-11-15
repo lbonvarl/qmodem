@@ -17,10 +17,11 @@ C.ScrollView {
     contentWidth: availableWidth
 
     C.ScrollBar.vertical: C.ScrollBar {
+        id: scrollBar
         policy: C.ScrollBar.AsNeeded
         contentItem: Rectangle {
             implicitWidth: 6
-            color: Theme.alpha(Theme.controlColor, parent.pressed ? 0.5 : 0.25)
+            color: Theme.alpha(Theme.controlColor, scrollBar.pressed ? 0.5 : 0.25)
         }
     }
 

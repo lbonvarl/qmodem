@@ -6,16 +6,16 @@ import Qmodem.Core
 // Session problems that need attention, with a direct fix.
 Rectangle {
     id: banner
-    readonly property string state: App.modem.state
+    readonly property string modemState: App.modem.state
     readonly property string message: {
         if (App.integrationIssue.length) return App.integrationIssue
-        if (state === "no-permission") return qsTr("No permission to open %1. Add yourself to the uucp group (Setup).").arg(App.modem.ports.at || "the AT port")
-        if (state === "searching") return App.modem.stateDetail
-        if (state === "port-busy") return qsTr("The AT port is busy: %1").arg(App.modem.stateDetail)
-        if (state === "unresponsive" || state === "error" || state === "lost") return App.modem.stateDetail
+        if (modemState === "no-permission") return qsTr("No permission to open %1. Add yourself to the uucp group (Setup).").arg(App.modem.ports.at || "the AT port")
+        if (modemState === "searching") return App.modem.stateDetail
+        if (modemState === "port-busy") return qsTr("The AT port is busy: %1").arg(App.modem.stateDetail)
+        if (modemState === "unresponsive" || modemState === "error" || modemState === "lost") return App.modem.stateDetail
         return ""
     }
-    readonly property bool severe: state === "no-permission" || state === "error" || state === "lost" || App.integrationIssue.length > 0
+    readonly property bool severe: modemState === "no-permission" || modemState === "error" || modemState === "lost" || App.integrationIssue.length > 0
 
     visible: message.length > 0
     implicitHeight: visible ? row.implicitHeight + 14 : 0

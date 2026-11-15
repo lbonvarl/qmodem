@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
@@ -261,11 +262,12 @@ Page {
             Repeater {
                 model: Object.keys(App.gnss.constellations)
                 RowLayout {
+                    id: constellation
                     required property string modelData
                     spacing: 5
-                    Rectangle { width: 10; height: 10; radius: 5; color: page.systemColors[modelData] || Theme.cyan }
+                    Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: page.systemColors[constellation.modelData] || Theme.cyan }
                     Label {
-                        text: modelData + " " + (App.gnss.constellations[modelData].used || 0) + "/" + App.gnss.constellations[modelData].inView
+                        text: constellation.modelData + " " + (App.gnss.constellations[constellation.modelData].used || 0) + "/" + App.gnss.constellations[constellation.modelData].inView
                         font.pixelSize: Theme.bodySmall
                     }
                 }
@@ -283,6 +285,7 @@ Page {
         Layout.columnSpan: page.columns === 2 ? 2 : 1
         Layout.alignment: Qt.AlignTop
         Item {
+            id: snrChart
             Layout.fillWidth: true
             Layout.preferredHeight: 190
             readonly property var sats: App.gnss.satellites
@@ -301,33 +304,34 @@ Page {
                 height: 190
                 spacing: 4
                 Repeater {
-                    model: parent.parent.sats
+                    model: snrChart.sats
                     Item {
+                        id: satBar
                         required property var modelData
-                        width: parent.parent.barW
+                        width: snrChart.barW
                         height: 190
                         Rectangle {
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 30
                             width: parent.width
-                            height: Math.max(1, 160 * Math.max(0, modelData.snr) / 55)
-                            color: modelData.used ? (page.systemColors[modelData.system] || Theme.cyan)
-                                                  : Theme.alpha(page.systemColors[modelData.system] || Theme.cyan, 0.3)
-                            border.width: modelData.used ? 0 : 1
-                            border.color: page.systemColors[modelData.system] || Theme.cyan
+                            height: Math.max(1, 160 * Math.max(0, satBar.modelData.snr) / 55)
+                            color: satBar.modelData.used ? (page.systemColors[satBar.modelData.system] || Theme.cyan)
+                                                  : Theme.alpha(page.systemColors[satBar.modelData.system] || Theme.cyan, 0.3)
+                            border.width: satBar.modelData.used ? 0 : 1
+                            border.color: page.systemColors[satBar.modelData.system] || Theme.cyan
                         }
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 14
-                            text: modelData.prn
+                            text: satBar.modelData.prn
                             font.pixelSize: Math.max(7, Theme.caption - 2)
                             dim: true
                         }
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
-                            text: modelData.snr > 0 ? modelData.snr : ""
+                            text: satBar.modelData.snr > 0 ? satBar.modelData.snr : ""
                             font.pixelSize: Math.max(7, Theme.caption - 2)
                         }
                     }

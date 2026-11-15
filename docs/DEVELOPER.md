@@ -33,7 +33,8 @@ qmodem/
 │   ├── esim/                 ApduBridge (Kigen SDK TCP transport), Ndxml + LpaRunner (lpa/ipa), EsimService
 │   └── util/                 Settings, Series (time series), TomlLite
 ├── src/app/                  the GUI
-│   ├── main.cpp              options, singletons, QML engine
+│   ├── main.cpp              options, QML engine
+│   ├── QmlTypes.h            the Qmodem.Core QML module: App, Theme, charts and the core types
 │   ├── AppContext            builds and wires the backend; QML singleton "App"
 │   ├── Theme                 Omarchy colors.toml/shell.toml → tokens; QML singleton "Theme"
 │   ├── LineChart, SkyPlot    QQuickPaintedItem charts
@@ -184,9 +185,18 @@ value didn't change.
 ### QML
 
 - **Singletons:**
-  - `App` (backend) and `Theme` are registered at runtime under `Qmodem.Core`
+  - `App` (backend) and `Theme` are the `Qmodem.Core` module's singletons. `main()` creates
+    them and `QmlTypes::setInstances` hands them to QML.
   - `Fmt` (formatting), `Icons` (Nerd Font glyphs) and `Ui` (confirm, toast and navigation bus)
     are QML singletons of the `Qmodem` module
+- **Qmodem.Core is declared at build time** (`src/app/QmlTypes.h`, built as the `qmodemui`
+  library), so qmllint and qmlcachegen know every C++ type QML reaches. The classes carry no QML
+  macros: `QML_FOREIGN` declarations register them. A new backend object exposed as a property
+  of `App` (or of anything below it) needs a `QML_ANONYMOUS` declaration there, or QML using it
+  is no longer checked.
+- **Lint:** `cmake --build build --target qmodem_qmllint` must print no warnings; CI fails on
+  any. Delegates use `pragma ComponentBehavior: Bound` and `required property` for `index` and
+  `modelData`; nested items reach them through the delegate's id.
 - **Components:** reusable building blocks such as `Card`, `Field`, `DataTable`, `QButton`,
   `QToggle`, `QField`, `QCombo`, `SlippyMap` and `TerminalView`.
 - **Module location:** the module is embedded at `:/qt/qml/Qmodem`. Files in `components/` and
@@ -366,7 +376,8 @@ Run them with the GUI closed.
 
 `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
 - **Rolling Linux/Qt (Arch):** a GCC release build and a Clang debug build with ASan/UBSan;
-  both run all tests, with leak detection enabled on the sanitizer job.
+  both run all tests, with leak detection enabled on the sanitizer job. The release build also
+  runs qmllint on every QML file and fails on any warning.
 - **Minimum Qt:** a Linux build, all tests and UI screenshot smoke tests against Qt 6.5.3.
 - **macOS:** Qt 6.8.3 for `arm64;x86_64`, macOS 12 target, on a case-insensitive filesystem:
   all tests, installed-app and simulator screenshot smoke tests. `packaging/macos/make-app.sh`

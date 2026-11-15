@@ -44,6 +44,7 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 6
         Glyph {
+            id: spinner
             visible: button.glyph.length > 0 || button.busy
             text: button.busy ? Icons.refresh : button.glyph
             color: button.tone
@@ -52,7 +53,7 @@ Rectangle {
                 running: button.busy
                 from: 0; to: 360; duration: 900
                 loops: Animation.Infinite
-                onStopped: parent.rotation = 0
+                onStopped: spinner.rotation = 0
             }
         }
         Label {
