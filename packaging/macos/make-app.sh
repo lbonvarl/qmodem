@@ -2,7 +2,7 @@
 # Assemble a self-contained, ad-hoc signed qmodem.app (the GUI, qmodemctl and
 # qmodem-sim) from a macOS build, then zip it.
 #   packaging/macos/make-app.sh <build-dir> <out-dir>
-# Needs Qt's macdeployqt and qmake on PATH. Prints the zip's path.
+# Needs Qt's macdeployqt and qmake, and python3, on PATH. Prints the zip's path.
 set -euo pipefail
 
 BUILD=${1:?usage: make-app.sh <build-dir> <out-dir>}
@@ -31,6 +31,11 @@ PLUGINS=$(qmake -query QT_INSTALL_PLUGINS)
 mkdir -p "$APP/Contents/PlugIns/platforms"
 cp "$PLUGINS/platforms/libqoffscreen.dylib" "$APP/Contents/PlugIns/platforms/"
 install_name_tool -add_rpath @loader_path/../../Frameworks "$APP/Contents/PlugIns/platforms/libqoffscreen.dylib"
+
+# macdeployqt brings every Qt Quick Controls style and what they pull in (Dialogs,
+# QtWidgets, SQL drivers…): keep what the Basic style and the pages use. This
+# takes a third off the bundle and the zip.
+python3 "$ROOT/packaging/macos/prune-bundle.py" "$APP" "$ROOT/src/app/qml"
 
 # Ad hoc: Apple silicon runs only signed code, and editing the binaries above
 # invalidated the linker's signatures. Not notarized.

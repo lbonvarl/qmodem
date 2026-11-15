@@ -2,6 +2,17 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- macOS: `qmodem.app` carries only the parts of Qt it loads. The 2.2.4 bundle shrinks from
+  157 MB to 98 MB and its zip from 58 MB to 36 MB. macdeployqt copied all eight Qt Quick
+  Controls styles and what they bring (Dialogs, Particles, QtWidgets, SQL drivers); qmodem uses
+  the Basic style. `packaging/macos/prune-bundle.py` removes the rest and fails the build if
+  anything left links against something removed.
+- CI: the bundle smoke test fails when the bundled app reports a missing QML module. The app
+  itself keeps running without the control, so the test passed before.
+
 ## [2.2.4] — 2026-11-15
 
 A quality release: QML checked at build time, and releases built by CI.

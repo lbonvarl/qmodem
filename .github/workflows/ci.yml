@@ -230,6 +230,12 @@ jobs:
           trap 'mv "$QT_ROOT_DIR.hidden" "$QT_ROOT_DIR"' EXIT
           unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
           tools/screenshots.sh
+          # A QML module missing from the bundle does not stop the app: Qt logs
+          # it and leaves the control out (packaging/macos/prune-bundle.py).
+          if grep -l -E 'Component is not ready|is not installed' "$OUT"/*.log; then
+            echo "The bundle lacks a QML module the app loads" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qmodem-macos

@@ -382,7 +382,14 @@ Run them with the GUI closed.
 - **macOS:** Qt 6.8.3 for `arm64;x86_64`, macOS 12 target, on a case-insensitive filesystem:
   all tests, installed-app and simulator screenshot smoke tests. `packaging/macos/make-app.sh`
   then builds `qmodem.app`; with the Qt installation hidden, the bundle's own simulator and GUI
-  render the nRF9151 pages. The zip is uploaded as the `qmodem-macos` artifact.
+  render the nRF9151 pages, and a missing QML module in their logs fails the job. The zip is
+  uploaded as the `qmodem-macos` artifact.
+  - `packaging/macos/prune-bundle.py` (run by `make-app.sh`) keeps the QML modules the pages
+    import, their plugins, and the frameworks those link against; macdeployqt alone ships every
+    Qt Quick Controls style. A page that imports a new Qt module gets it without a change here.
+    A module Qt imports by itself goes in the script's `IMPLIED_MODULES`: `QtQuick.Controls`
+    is there because the attached `ToolTip` imports it. Without it the app runs, logs
+    "QQmlComponent: Component is not ready" and draws no tooltip.
 - **Release screenshots:** EC25 including eSIM, WP76, all three Nordic firmware modes,
   Cinterion ELS61, EG91 and the SGP.32 eSIM page. Both Linux and macOS run the installed
   executable from outside the build tree, catching embedded-QML packaging regressions.
