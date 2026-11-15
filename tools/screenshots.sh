@@ -8,10 +8,24 @@ set -euo pipefail
 
 BUILD=${1:-build}
 shift || true
+# A relative build directory is looked up from here, then from the repository root, so
+# the script runs from any directory (tools/screenshots.sh build, ./screenshots.sh build).
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ $BUILD != /* && ! -d $BUILD && -d $ROOT/$BUILD ]]; then
+  BUILD=$ROOT/$BUILD
+fi
 OUT=${OUT:-screenshots}
 MODEL=${MODEL:-ec25}
 QMODEM_BIN=${QMODEM_BIN:-$BUILD/src/app/qmodem}
 QMODEM_SIM_BIN=${QMODEM_SIM_BIN:-$BUILD/tools/sim/qmodem-sim}
+for bin in "$QMODEM_BIN" "$QMODEM_SIM_BIN"; do
+  if [[ ! -x $bin ]]; then
+    echo "screenshots.sh: no executable at $bin" >&2
+    echo "Build first (cmake --build <build-dir>), then pass the build directory:" >&2
+    echo "  tools/screenshots.sh <build-dir>    (default: build)" >&2
+    exit 2
+  fi
+done
 # Keep Qt diagnostics in the capture logs, not journald or macOS unified logs.
 export QT_FORCE_STDERR_LOGGING=1
 mkdir -p "$OUT"

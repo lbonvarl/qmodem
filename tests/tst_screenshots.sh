@@ -58,4 +58,11 @@ if run; then
   echo "Screenshot driver accepted a failed simulator" >&2
   exit 1
 fi
-echo "Screenshot driver success, failure, missing/stale image and simulator checks passed"
+unset SIM_FAIL
+# A build directory without the executables: a clear message, not "failed to publish PTYs".
+if "$ROOT/tools/screenshots.sh" "$WORK/no-build" >"$WORK/output.log" 2>&1; then
+  echo "Screenshot driver accepted a missing build directory" >&2
+  exit 1
+fi
+grep -q "Build first" "$WORK/output.log"
+echo "Screenshot driver success, failure, missing/stale image, simulator and build directory checks passed"
