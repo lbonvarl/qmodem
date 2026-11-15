@@ -2,6 +2,27 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.2.4] — 2026-11-15
+
+A quality release: QML checked at build time, and releases built by CI.
+
+### Fixed
+- The status strip's AT activity dot and the banner each declared a `state` property, which
+  hid Qt's own `Item.state`; they are renamed. Found by qmllint, with a few other spots Qt calls
+  undefined behaviour (an item sized inside a layout, `pressed` read on a plain item).
+- `tools/screenshots.sh` runs from any directory (it failed from `tools/` with "qmodem-sim
+  failed to publish PTYs"), and says "Build first" when the build directory has no executables.
+
+### Changed
+- The `Qmodem.Core` QML module (`App`, `Theme`, the charts and the types under `App`) is declared
+  at build time instead of registered at run time, so qmllint checks every binding and
+  qmlcachegen compiles them. CI fails on any qmllint warning.
+- CI: GitHub Actions on Node.js 24 (checkout v7, upload-artifact v7, install-qt-action v4.5),
+  pinned to commit SHAs and kept current by Dependabot.
+- Releases: a `v*` tag runs the whole CI, builds the Arch Linux x86_64 and ARM packages and the
+  macOS bundle, and drafts the GitHub release with all three
+  ([Releasing](docs/DEVELOPER.md#releasing)).
+
 ## [2.2.3] — 2026-11-15
 
 ### Added
