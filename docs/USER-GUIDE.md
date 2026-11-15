@@ -144,6 +144,27 @@ editor, and no cell lock. **Device → Modem profile** shows how the modem was r
 lets you force a profile. [MODEMS.md](MODEMS.md) lists what each modem supports and how to
 customise a profile or add a modem.
 
+### Choosing the port, connecting and disconnecting
+
+At start, qmodem opens the first modem it recognises, or the ports given with `--at` and
+`--nmea`. Click the port line at the bottom of the sidebar to open the **port picker**. It
+lists every USB serial port, grouped by USB device. Each device shows its product name, its
+USB ids and serial number, and the modem profile it matches. Each port shows its role in that
+profile: **AT**, **NMEA**, **DM**, or **AT 2** (a secondary AT port). The list follows plug and
+unplug.
+
+- **Connect** on a port uses it as the AT port. When the port belongs to a known modem, qmodem
+  also takes that modem's profile and NMEA port. Any port can be chosen, including one the
+  profile gives another role or a device qmodem doesn't know.
+- **Disconnect** closes the AT and NMEA ports and keeps them closed. Another tool (a terminal,
+  `lpa`, nRF Connect's Cellular Monitor) can then use them without quitting qmodem.
+  **Connect** at the bottom of the picker opens them again. If a band or RAT change is still
+  running, wait for it to finish first: qmodem won't leave the radio offline.
+- **Auto** goes back to finding the first supported modem, as at start.
+
+The choice lasts until qmodem quits. None of these actions write to the modem, so they work in
+read-only mode. Redaction mode masks the serial numbers.
+
 ---
 
 ## 3. The window
@@ -163,7 +184,8 @@ customise a profile or add a modem.
     closed. Hover it for the port, its state and the queue length. The dot never changes size,
     so polling doesn't move anything.
 - **Sidebar:** the eleven pages, with their shortcuts. At the bottom are the port state
-  and the read-only state.
+  and the read-only state. Click the port to open the port picker
+  ([Choosing the port](#choosing-the-port-connecting-and-disconnecting)).
 - **Banner:** permission problems, a missing modem, a port conflict with ModemManager, or a
   lost port. It has buttons to open Setup or retry.
 

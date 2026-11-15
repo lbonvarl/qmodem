@@ -134,6 +134,62 @@ private slots:
         modem.shutdown();
     }
 
+    void connectDisconnectAuto()
+    {
+        Settings settings;
+        settings.setReadOnly(true); // opening and closing ports is not a write
+        ModemController modem(&settings);
+        QTemporaryDir noUsb; // Auto must not find the developer's modem
+        modem.setDiscoveryRoot(noUsb.path());
+        modem.setPortOverrides(atPort, nmeaPort);
+        QCOMPARE(modem.portMode(), QStringLiteral("manual"));
+        modem.start();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QCOMPARE(modem.nmeaPort(), nmeaPort);
+
+        // Disconnect frees the AT and NMEA ports and keeps them closed.
+        QSignalSpy finished(&modem, &ModemController::actionFinished);
+        modem.disconnectPort();
+        QCOMPARE(modem.state(), QStringLiteral("disconnected"));
+        QCOMPARE(modem.portMode(), QStringLiteral("disconnected"));
+        QVERIFY(!modem.engine()->isOpen());
+        QVERIFY(modem.nmeaPort().isEmpty());
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(finished.at(0).at(1).toBool());
+        modem.reconnect(); // Retry in the banner, a profile reload
+        QVERIFY(!modem.engine()->isOpen());
+        // ModemManager taking and releasing the port does not reopen it.
+        modem.setHold(QStringLiteral("ModemManager is using it"));
+        modem.setHold(QString());
+        QCOMPARE(modem.state(), QStringLiteral("disconnected"));
+        QTest::qWait(300);
+        QVERIFY(!modem.engine()->isOpen());
+
+        // Connect again the way it was.
+        modem.resume();
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QCOMPARE(modem.atPort(), atPort);
+        QCOMPARE(modem.nmeaPort(), nmeaPort);
+
+        // Connect to a chosen port (a PTY: no USB device behind it).
+        modem.disconnectPort();
+        modem.connectPort(atPort);
+        QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
+        QCOMPARE(modem.portMode(), QStringLiteral("manual"));
+        QCOMPARE(modem.ports().value("product").toString(), QStringLiteral("override"));
+        QVERIFY(modem.nmeaPort().isEmpty()); // not given, and no device to take it from
+        modem.connectPort(atPort, nmeaPort); // same AT port: no reconnect
+        QVERIFY(modem.ready());
+        QCOMPARE(modem.nmeaPort(), nmeaPort);
+
+        // Auto goes back to discovery and lets go of the chosen port.
+        modem.autoConnect();
+        QCOMPARE(modem.portMode(), QStringLiteral("auto"));
+        QCOMPARE(modem.state(), QStringLiteral("searching"));
+        QVERIFY(!modem.engine()->isOpen());
+        modem.shutdown();
+    }
+
     void quickCommands()
     {
         Settings settings;

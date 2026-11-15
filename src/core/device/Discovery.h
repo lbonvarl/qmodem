@@ -41,8 +41,13 @@ inline constexpr const char *SysfsUsbDevices = "/sys/bus/usb/devices";
 ModemPorts find(const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
 // Resolve the ports of one device directory against a profile.
 ModemPorts portsFor(const QString &deviceDir, const ModemProfile &profile);
-// Every USB serial port with its USB ids and interface (macOS only, for
-// `qmodemctl ports`); empty on Linux, where sysfs shows the same.
-QVariantList usbSerialPorts();
+// Every USB serial port: path, device (USB bus path or macOS location), USB ids,
+// interface number, strings, and the matched profile and role ("at", "nmea", "dm",
+// "modem"; empty for unknown devices). On macOS the default root reads the I/O Registry.
+QVariantList usbSerialPorts(const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
+// The ports to use when `path` is chosen as the AT port: the full ModemPorts of its
+// device when the device matches a profile (with `at` = path), else just `at` and
+// the USB strings. `found` is always true; unknown paths (PTYs) give only `at`.
+ModemPorts findByPort(const QString &path, const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
 
 } // namespace Discovery

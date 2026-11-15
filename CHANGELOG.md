@@ -4,6 +4,16 @@ All notable changes to qmodem. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- Port picker: click the port at the bottom of the sidebar to list the USB serial ports,
+  grouped by device, with each port's modem profile and role (AT, NMEA, DM). **Connect**
+  uses a chosen port. **Disconnect** closes the AT and NMEA ports and keeps them closed so
+  another tool can use them without quitting qmodem. **Auto** returns to finding the modem
+  automatically. The list follows plug and unplug. See the
+  [user guide](docs/USER-GUIDE.md#choosing-the-port-connecting-and-disconnecting).
+- `qmodemctl ports` lists the USB serial ports on Linux too (`usbSerialPorts`), with their
+  profile and role.
+
 ### Changed
 - GNSS page: the Engine card is at the top left, with the map beside it, so starting and
   stopping the engine no longer needs scrolling. In a one-column window it is above the map.

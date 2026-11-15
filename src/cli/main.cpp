@@ -214,7 +214,7 @@ int main(int argc, char *argv[])
     const ModemPorts ports = cli.isSet(portOpt) ? ModemPorts() : Discovery::find();
     if (command == QLatin1String("ports")) {
         QVariantMap out = ports.toMap();
-        // macOS: what the I/O Registry reports, to check the interface mapping.
+        // Every USB serial port with its profile and role (I/O Registry on macOS, sysfs on Linux).
         const QVariantList serial = Discovery::usbSerialPorts();
         if (!serial.isEmpty()) out.insert(QStringLiteral("usbSerialPorts"), serial);
         printJson(out);

@@ -195,14 +195,100 @@ void ModemController::setHold(const QString &reason)
 {
     if (m_hold == reason) return;
     m_hold = reason;
-    if (!m_hold.isEmpty()) {
-        stopPolling();
-        m_discoveryTimer.stop();
-        if (m_engine->isOpen()) m_engine->close();
-        setState(QStringLiteral("hold"), m_hold);
-    } else {
-        start();
+    if (held()) enterHold();
+    else start();
+}
+
+void ModemController::enterHold()
+{
+    stopPolling();
+    m_discoveryTimer.stop();
+    if (m_engine->isOpen()) m_engine->close();
+    if (m_userHold) setState(QStringLiteral("disconnected"), tr("Disconnected; the ports are free for other tools"));
+    else setState(QStringLiteral("hold"), m_hold);
+}
+
+QString ModemController::portMode() const
+{
+    if (m_userHold) return QStringLiteral("disconnected");
+    return m_overrideAt.isEmpty() ? QStringLiteral("auto") : QStringLiteral("manual");
+}
+
+void ModemController::connectPort(const QString &atPort, const QString &nmeaPort)
+{
+    if (atPort.isEmpty()) return;
+    const bool same = !m_userHold && m_overrideAt == atPort && m_engine->isOpen();
+    m_overrideAt = atPort;
+    m_overrideNmea = nmeaPort;
+    m_userHold = false;
+    if (same) {
+        if (!nmeaPort.isEmpty()) m_ports.nmea = nmeaPort;
+        emit sessionChanged(); // the NMEA port may have changed
+        return;
     }
+    logEvent(QStringLiteral("port"), tr("Connecting to %1").arg(atPort));
+    reconnect();
+}
+
+void ModemController::disconnectPort()
+{
+    if (m_userHold) return;
+    // A band or RAT change has the radio offline until it completes or its
+    // recovery command runs: closing the port now would leave it there.
+    if (!m_offlineActions.isEmpty()) {
+        emit actionFinished(QStringLiteral("disconnect"), false,
+                            tr("Wait for %1 to finish before disconnecting").arg(QStringList(m_offlineActions.begin(), m_offlineActions.end()).join(QStringLiteral(", "))));
+        return;
+    }
+    m_userHold = true;
+    const QString port = m_ports.at.isEmpty() ? tr("the modem") : m_ports.at;
+    auto finish = [this, port] {
+        if (!m_userHold) return; // connected again meanwhile
+        logEvent(QStringLiteral("port"), tr("Disconnected from %1").arg(port));
+        enterHold();
+        emit sessionChanged(); // nmeaPort() is now empty
+        emit actionFinished(QStringLiteral("disconnect"), true, {});
+    };
+    if (m_openChannels.isEmpty() || !m_engine->isOpen()) { finish(); return; }
+    // Logical channels we opened would stay open on the card: close them first.
+    stopPolling();
+    auto remaining = std::make_shared<int>(int(m_openChannels.size()));
+    const QList<int> channels = openChannels();
+    for (int ch : channels) {
+        closeChannel(ch, [remaining, finish] {
+            if (--*remaining == 0) finish();
+        }, AtRequest::Interactive);
+    }
+}
+
+void ModemController::resume()
+{
+    if (!m_userHold) return;
+    m_userHold = false;
+    logEvent(QStringLiteral("port"), tr("Connecting again"));
+    reconnect();
+}
+
+void ModemController::autoConnect()
+{
+    m_overrideAt.clear();
+    m_overrideNmea.clear();
+    m_userHold = false;
+    logEvent(QStringLiteral("port"), tr("Looking for the modem automatically"));
+    reconnect();
+}
+
+// Profile from the USB id, so the UI knows the modem even while the port is on
+// hold; ATI confirms or refines it once the port is open.
+void ModemController::provisionalProfile()
+{
+    if (!m_ports.found || m_ports.profileId.isEmpty()) return;
+    if (m_driver && m_driver->profile().id == m_ports.profileId) return;
+    QString reason;
+    const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
+                         : m_settings ? m_settings->modemProfile() : QString();
+    const ModemProfile p = ModemProfiles::resolve(m_ports.vendorId, m_ports.productId, {}, forced, &reason);
+    if (!m_driver || m_driver->profile().id != p.id) useProfile(p, reason);
 }
 
 void ModemController::setState(const QString &state, const QString &detail)
@@ -215,30 +301,22 @@ void ModemController::setState(const QString &state, const QString &detail)
 
 void ModemController::start()
 {
-    if (!m_hold.isEmpty()) {
-        setState(QStringLiteral("hold"), m_hold);
+    if (held()) {
+        enterHold();
         return;
     }
     if (m_engine->isOpen()) return;
 
     if (!m_overrideAt.isEmpty()) {
-        m_ports = ModemPorts();
-        m_ports.found = true;
-        m_ports.at = m_overrideAt;
-        m_ports.nmea = m_overrideNmea;
-        m_ports.product = QStringLiteral("override");
+        // A chosen port: the rest of its device (profile, NMEA, QMI) when it is a
+        // known modem; just the port otherwise (PTYs, other hardware).
+        m_ports = Discovery::findByPort(m_overrideAt, m_discoveryRoot);
+        if (!m_overrideNmea.isEmpty()) m_ports.nmea = m_overrideNmea;
+        if (m_ports.product.isEmpty()) m_ports.product = QStringLiteral("override");
     } else {
-        m_ports = Discovery::find();
-        // Provisional profile from the USB id, so the UI knows the modem even while the
-        // port is on hold; ATI confirms or refines it once the port is open.
-        if (m_ports.found && (!m_driver || m_driver->profile().id != m_ports.profileId)) {
-            QString reason;
-            const QString forced = !m_profileOverride.isEmpty() ? m_profileOverride
-                                 : m_settings ? m_settings->modemProfile() : QString();
-            const ModemProfile p = ModemProfiles::resolve(m_ports.vendorId, m_ports.productId, {}, forced, &reason);
-            if (!m_driver || m_driver->profile().id != p.id) useProfile(p, reason);
-        }
+        m_ports = Discovery::find(m_discoveryRoot);
     }
+    provisionalProfile();
     emit sessionChanged();
 
     if (!m_ports.found || m_ports.at.isEmpty()) {

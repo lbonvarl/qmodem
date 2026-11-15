@@ -5,6 +5,7 @@
 
 #include "controller/GnssController.h"
 #include "controller/ModemController.h"
+#include "device/SerialPorts.h"
 #include "esim/EsimService.h"
 #include "library/CommandLibrary.h"
 #include "system/ModemManagerClient.h"
@@ -32,6 +33,8 @@ class AppContext : public QObject
     Q_OBJECT
     Q_PROPERTY(Settings *settings READ settings CONSTANT)
     Q_PROPERTY(ModemController *modem READ modem CONSTANT)
+    // USB serial ports for the port picker.
+    Q_PROPERTY(SerialPorts *serialPorts READ serialPorts CONSTANT)
     Q_PROPERTY(EsimService *esim READ esim CONSTANT)
     Q_PROPERTY(GnssController *gnss READ gnss CONSTANT)
     Q_PROPERTY(ModemManagerClient *mm READ mm CONSTANT)
@@ -58,6 +61,7 @@ public:
 
     Settings *settings() const { return m_settings; }
     ModemController *modem() const { return m_modem; }
+    SerialPorts *serialPorts() const { return m_serialPorts; }
     EsimService *esim() const { return m_esim; }
     GnssController *gnss() const { return m_gnss; }
     ModemManagerClient *mm() const { return m_mm; }
@@ -77,7 +81,7 @@ public:
     Q_INVOKABLE void reloadModemProfiles();
 
     // Masks identifiers when redaction mode is on. kind: imei, imsi, iccid,
-    // eid, msisdn, ip, location, cell.
+    // eid, msisdn, ip, location, cell, serial (USB serial number).
     Q_INVOKABLE QString redact(const QString &kind, const QVariant &value) const;
     Q_INVOKABLE QString redactText(const QString &text) const;
     Q_INVOKABLE void copyToClipboard(const QString &text) const;
@@ -99,6 +103,7 @@ private:
     Settings *m_settings;
     CommandLibrary *m_library;
     ModemController *m_modem;
+    SerialPorts *m_serialPorts;
     EsimService *m_esim;
     GnssController *m_gnss;
     ModemManagerClient *m_mm;

@@ -30,6 +30,8 @@ class ModemController : public QObject, public EuiccLink
     Q_PROPERTY(QVariantMap ports READ ports NOTIFY sessionChanged)
     Q_PROPERTY(QString atPort READ atPort NOTIFY sessionChanged)
     Q_PROPERTY(QString holdReason READ holdReason NOTIFY sessionChanged)
+    // "auto" (discovery), "manual" (a chosen or --at port) or "disconnected".
+    Q_PROPERTY(QString portMode READ portMode NOTIFY sessionChanged)
     Q_PROPERTY(bool readOnly READ readOnly NOTIFY readOnlyChanged)
     Q_PROPERTY(AtEngine *engine READ engine CONSTANT)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
@@ -69,6 +71,17 @@ public:
     // A non-empty reason closes the AT port and keeps it closed (for example
     // while ModemManager still uses it).
     void setHold(const QString &reason);
+    // Port picker. connectPort uses `atPort` (and the NMEA port of its device, or
+    // `nmeaPort`); disconnectPort closes the AT port, releases the NMEA port and keeps
+    // both closed until connectPort or autoConnect; autoConnect returns to discovery.
+    // None of them write to the modem, so read-only mode allows them.
+    Q_INVOKABLE void connectPort(const QString &atPort, const QString &nmeaPort = {});
+    Q_INVOKABLE void disconnectPort();
+    Q_INVOKABLE void autoConnect();
+    // After disconnectPort: connect again the way it was (chosen port or discovery).
+    Q_INVOKABLE void resume();
+    // Tests: discover in this sysfs tree instead of the machine's USB devices.
+    void setDiscoveryRoot(const QString &sysfsRoot) { m_discoveryRoot = sysfsRoot; }
     // Use this modem profile instead of recognising the modem (--profile).
     void setProfileOverride(const QString &id) { m_profileOverride = id; }
 
@@ -82,8 +95,10 @@ public:
     bool ready() const { return m_state == QLatin1String("ready"); }
     QVariantMap ports() const { return m_ports.toMap(); }
     QString atPort() const { return m_engine->portPath(); }
-    QString nmeaPort() const { return m_overrideNmea.isEmpty() ? m_ports.nmea : m_overrideNmea; }
+    // Empty while disconnected: GNSS lets go of the port too.
+    QString nmeaPort() const { return m_userHold ? QString() : m_overrideNmea.isEmpty() ? m_ports.nmea : m_overrideNmea; }
     QString holdReason() const { return m_hold; }
+    QString portMode() const;
     bool readOnly() const;
     AtEngine *engine() const { return m_engine; }
     QVariantMap profile() const { return m_profileMap; }
@@ -204,6 +219,9 @@ private:
     using ActionDone = std::function<void(bool ok, const QList<AtResult> &results)>;
 
     void setState(const QString &state, const QString &detail = {});
+    bool held() const { return m_userHold || !m_hold.isEmpty(); }
+    void enterHold(); // close the port and stay closed (user or system hold)
+    void provisionalProfile();
     void tryOpen();
     void onPortLost(const QString &reason);
     void initSession();
@@ -257,10 +275,12 @@ private:
     AtEngine *m_engine;
     QString m_state = QStringLiteral("idle");
     QString m_stateDetail;
-    QString m_hold;
+    QString m_hold;      // system hold (ModemManager uses the port)
+    bool m_userHold = false; // Disconnect in the port picker
     QString m_overrideAt;
     QString m_overrideNmea;
     QString m_profileOverride;
+    QString m_discoveryRoot = QString::fromLatin1(Discovery::SysfsUsbDevices);
     ModemPorts m_ports;
     std::unique_ptr<ModemDriver> m_driver;
     QVariantMap m_profileMap;

@@ -4,12 +4,12 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <algorithm>
+
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/serial/IOSerialKeys.h>
-
-#include <algorithm>
 #endif
 
 namespace {
@@ -97,33 +97,37 @@ int profileInterface(const IoSerialPort &port)
     return port.interfaceClass == 0x0a ? port.interfaceNumber - 1 : port.interfaceNumber;
 }
 
+ModemPorts portsForLocation(const QList<IoSerialPort> &ports, const IoSerialPort &first, const ModemProfile &profile)
+{
+    ModemPorts p;
+    p.found = true;
+    p.profileId = profile.id;
+    p.vendorId = first.vendorId;
+    p.productId = first.productId;
+    p.manufacturer = first.manufacturer;
+    p.product = first.product;
+    p.serial = first.serial;
+    for (auto role = profile.ports.cbegin(); role != profile.ports.cend(); ++role) {
+        bool ok = false;
+        const int number = role.value().toInt(&ok);
+        if (!ok) continue;
+        for (const IoSerialPort &port : ports) {
+            if (port.location != first.location || port.interfaceNumber < 0 || profileInterface(port) != number) continue;
+            if (role.key() == QLatin1String("dm")) p.dm = port.path;
+            else if (role.key() == QLatin1String("nmea")) p.nmea = port.path;
+            else if (role.key() == QLatin1String("at")) p.at = port.path;
+            else if (role.key() == QLatin1String("modem")) p.modem = port.path;
+        }
+    }
+    return p;
+}
+
 ModemPorts findIoRegistry()
 {
     const QList<IoSerialPort> ports = ioSerialPorts();
     for (const IoSerialPort &first : ports) {
         const ModemProfile profile = ModemProfiles::findByUsb(first.vendorId, first.productId);
-        if (!profile.isValid()) continue;
-        ModemPorts p;
-        p.found = true;
-        p.profileId = profile.id;
-        p.vendorId = first.vendorId;
-        p.productId = first.productId;
-        p.manufacturer = first.manufacturer;
-        p.product = first.product;
-        p.serial = first.serial;
-        for (auto role = profile.ports.cbegin(); role != profile.ports.cend(); ++role) {
-            bool ok = false;
-            const int number = role.value().toInt(&ok);
-            if (!ok) continue;
-            for (const IoSerialPort &port : ports) {
-                if (port.location != first.location || port.interfaceNumber < 0 || profileInterface(port) != number) continue;
-                if (role.key() == QLatin1String("dm")) p.dm = port.path;
-                else if (role.key() == QLatin1String("nmea")) p.nmea = port.path;
-                else if (role.key() == QLatin1String("at")) p.at = port.path;
-                else if (role.key() == QLatin1String("modem")) p.modem = port.path;
-            }
-        }
-        return p;
+        if (profile.isValid()) return portsForLocation(ports, first, profile);
     }
     return {};
 }
@@ -146,6 +150,26 @@ QString firstChildMatching(const QString &dir, const QString &pattern)
 {
     const QStringList hits = QDir(dir).entryList({ pattern }, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     return hits.value(0);
+}
+
+// The tty a USB interface directory carries: ttyUSB* (option, qcserial) or
+// ttyACM* (cdc_acm, under tty/ on current kernels).
+QString interfaceTty(const QString &ifDir)
+{
+    QString tty = firstChildMatching(ifDir, QStringLiteral("ttyUSB*"));
+    if (tty.isEmpty()) tty = firstChildMatching(ifDir + QStringLiteral("/tty"), QStringLiteral("ttyACM*"));
+    if (tty.isEmpty()) tty = firstChildMatching(ifDir, QStringLiteral("ttyACM*"));
+    return tty;
+}
+
+// Role of a USB interface in a profile's "ports" map ("at", "nmea", "dm", …).
+QString roleFor(const ModemProfile &profile, int interfaceNumber)
+{
+    for (auto it = profile.ports.cbegin(); it != profile.ports.cend(); ++it) {
+        bool ok = false;
+        if (it.value().toInt(&ok) == interfaceNumber && ok) return it.key();
+    }
+    return {};
 }
 
 } // namespace
@@ -202,9 +226,7 @@ ModemPorts portsFor(const QString &dev, const ModemProfile &profile)
         if (!ok) continue;
         const QString role = roleOf.value(num);
 
-        QString tty = firstChildMatching(ifDir, QStringLiteral("ttyUSB*"));
-        if (tty.isEmpty()) tty = firstChildMatching(ifDir + QStringLiteral("/tty"), QStringLiteral("ttyACM*"));
-        if (tty.isEmpty()) tty = firstChildMatching(ifDir, QStringLiteral("ttyACM*"));
+        const QString tty = interfaceTty(ifDir);
         if (!tty.isEmpty()) {
             const QString path = QStringLiteral("/dev/") + tty;
             if (p.serialDriver.isEmpty()) p.serialDriver = driverName(ifDir);
@@ -248,26 +270,117 @@ ModemPorts find(const QString &sysfsRoot)
     return {};
 }
 
-QVariantList usbSerialPorts()
+QVariantList usbSerialPorts(const QString &sysfsRoot)
 {
     QVariantList out;
 #ifdef Q_OS_MACOS
-    for (const IoSerialPort &port : ioSerialPorts()) {
-        out << QVariantMap{
-            { QStringLiteral("path"), port.path },
-            { QStringLiteral("vendorId"), port.vendorId },
-            { QStringLiteral("productId"), port.productId },
-            { QStringLiteral("interface"), port.interfaceNumber },
-            { QStringLiteral("interfaceClass"), port.interfaceClass },
-            { QStringLiteral("profileInterface"), profileInterface(port) },
-            { QStringLiteral("location"), QStringLiteral("0x%1").arg(port.location, 8, 16, QLatin1Char('0')) },
-            { QStringLiteral("manufacturer"), port.manufacturer },
-            { QStringLiteral("product"), port.product },
-            { QStringLiteral("serial"), port.serial },
-        };
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) {
+        for (const IoSerialPort &port : ioSerialPorts()) {
+            const ModemProfile profile = ModemProfiles::findByUsb(port.vendorId, port.productId);
+            const QString location = QStringLiteral("0x%1").arg(port.location, 8, 16, QLatin1Char('0'));
+            out << QVariantMap{
+                { QStringLiteral("path"), port.path },
+                { QStringLiteral("device"), location },
+                { QStringLiteral("vendorId"), port.vendorId },
+                { QStringLiteral("productId"), port.productId },
+                { QStringLiteral("interface"), port.interfaceNumber },
+                { QStringLiteral("interfaceClass"), port.interfaceClass },
+                { QStringLiteral("profileInterface"), profileInterface(port) },
+                { QStringLiteral("location"), location },
+                { QStringLiteral("manufacturer"), port.manufacturer },
+                { QStringLiteral("product"), port.product },
+                { QStringLiteral("serial"), port.serial },
+                { QStringLiteral("profileId"), profile.id },
+                { QStringLiteral("profileName"), profile.isValid() ? profile.vendor + u' ' + profile.name : QString() },
+                { QStringLiteral("role"), profile.isValid() ? roleFor(profile, profileInterface(port)) : QString() },
+            };
+        }
+        return out;
     }
 #endif
+    const QDir root(sysfsRoot);
+    const QStringList devices = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QString &name : devices) {
+        if (name.contains(u':')) continue; // interfaces, not devices
+        const QString dev = root.absoluteFilePath(name);
+        const QString vid = readAttr(dev, QStringLiteral("idVendor"));
+        if (vid.isEmpty()) continue;
+        const QString pid = readAttr(dev, QStringLiteral("idProduct"));
+        const ModemProfile profile = ModemProfiles::findByUsb(vid, pid);
+        QList<QVariantMap> ports;
+        const QStringList ifaces = QDir(dev).entryList({ name + QStringLiteral(":*") }, QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QString &iface : ifaces) {
+            const QString ifDir = dev + u'/' + iface;
+            const QString tty = interfaceTty(ifDir);
+            if (tty.isEmpty()) continue;
+            bool ok = false;
+            const int number = readAttr(ifDir, QStringLiteral("bInterfaceNumber")).toInt(&ok, 16);
+            ports << QVariantMap{
+                { QStringLiteral("path"), QStringLiteral("/dev/") + tty },
+                { QStringLiteral("device"), name },
+                { QStringLiteral("usbPath"), dev },
+                { QStringLiteral("vendorId"), vid },
+                { QStringLiteral("productId"), pid },
+                { QStringLiteral("interface"), ok ? number : -1 },
+                { QStringLiteral("manufacturer"), readAttr(dev, QStringLiteral("manufacturer")) },
+                { QStringLiteral("product"), readAttr(dev, QStringLiteral("product")) },
+                { QStringLiteral("serial"), readAttr(dev, QStringLiteral("serial")) },
+                { QStringLiteral("driver"), driverName(ifDir) },
+                { QStringLiteral("profileId"), profile.id },
+                { QStringLiteral("profileName"), profile.isValid() ? profile.vendor + u' ' + profile.name : QString() },
+                { QStringLiteral("role"), profile.isValid() && ok ? roleFor(profile, number) : QString() },
+            };
+        }
+        std::sort(ports.begin(), ports.end(), [](const QVariantMap &a, const QVariantMap &b) {
+            return a.value(QStringLiteral("interface")).toInt() < b.value(QStringLiteral("interface")).toInt();
+        });
+        for (const QVariantMap &p : ports) out << p;
+    }
     return out;
+}
+
+ModemPorts findByPort(const QString &path, const QString &sysfsRoot)
+{
+    ModemPorts p;
+    p.found = true;
+    p.at = path;
+#ifdef Q_OS_MACOS
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) {
+        const QList<IoSerialPort> ports = ioSerialPorts();
+        for (const IoSerialPort &port : ports) {
+            if (port.path != path) continue;
+            const ModemProfile profile = ModemProfiles::findByUsb(port.vendorId, port.productId);
+            if (profile.isValid()) p = portsForLocation(ports, port, profile);
+            p.vendorId = port.vendorId;
+            p.productId = port.productId;
+            p.manufacturer = port.manufacturer;
+            p.product = port.product;
+            p.serial = port.serial;
+            p.at = path;
+            return p;
+        }
+        return p;
+    }
+#endif
+    for (const QVariant &v : usbSerialPorts(sysfsRoot)) {
+        const QVariantMap port = v.toMap();
+        if (port.value(QStringLiteral("path")).toString() != path) continue;
+        const ModemProfile profile = ModemProfiles::byId(port.value(QStringLiteral("profileId")).toString());
+        if (profile.isValid()) {
+            p = portsFor(port.value(QStringLiteral("usbPath")).toString(), profile);
+        } else {
+            p.usbPath = port.value(QStringLiteral("usbPath")).toString();
+            p.vendorId = port.value(QStringLiteral("vendorId")).toString();
+            p.productId = port.value(QStringLiteral("productId")).toString();
+            p.manufacturer = port.value(QStringLiteral("manufacturer")).toString();
+            p.product = port.value(QStringLiteral("product")).toString();
+            p.serial = port.value(QStringLiteral("serial")).toString();
+            p.serialDriver = port.value(QStringLiteral("driver")).toString();
+        }
+        p.at = path; // the chosen port, even when the profile names another
+        break;
+    }
+    return p;
 }
 
 } // namespace Discovery

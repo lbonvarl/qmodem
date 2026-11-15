@@ -1,9 +1,11 @@
 #include "device/Discovery.h"
+#include "device/SerialPorts.h"
 #include "system/ModemManagerClient.h"
 #include "system/NetworkManagerClient.h"
 #include "system/SystemStatus.h"
 
 #include <QDir>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -308,6 +310,108 @@ private slots:
         QVERIFY(p.nmea.isEmpty());
         QCOMPARE(p.ecm, QStringLiteral("enx-cinterion0"));
         QCOMPARE(p.netdev, QStringLiteral("enx-cinterion1"));
+    }
+
+    void serialPortsFromFakeSysfs()
+    {
+        // An EC25, an unknown FTDI adapter and a Nordic CDC-ACM board.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        auto write = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        };
+        const QString ec25 = root.filePath(QStringLiteral("1-1.5"));
+        write(ec25 + "/idVendor", "2c7c\n");
+        write(ec25 + "/idProduct", "0125\n");
+        write(ec25 + "/manufacturer", "Quectel\n");
+        write(ec25 + "/product", "EC25-E\n");
+        write(ec25 + "/serial", "0123456789ABCDEF\n");
+        for (int i = 3; i >= 0; --i) { // created out of order: the list sorts by interface
+            const QString iface = ec25 + QStringLiteral("/1-1.5:1.%1").arg(i);
+            write(iface + "/bInterfaceNumber", QStringLiteral("%1\n").arg(i, 2, 10, QLatin1Char('0')).toLatin1());
+            QDir().mkpath(iface + QStringLiteral("/ttyUSB%1").arg(i + 1));
+        }
+        const QString qmi = ec25 + QStringLiteral("/1-1.5:1.4");
+        write(qmi + "/bInterfaceNumber", "04\n");
+        QDir().mkpath(qmi + "/usbmisc/cdc-wdm0");
+        QDir().mkpath(qmi + "/net/wwp0s29u1u5i4");
+
+        const QString ftdi = root.filePath(QStringLiteral("1-2"));
+        write(ftdi + "/idVendor", "0403\n");
+        write(ftdi + "/idProduct", "6001\n");
+        write(ftdi + "/product", "FT232R USB UART\n");
+        write(ftdi + "/1-2:1.0/bInterfaceNumber", "00\n");
+        QDir().mkpath(ftdi + "/1-2:1.0/ttyUSB0");
+
+        const QString nordic = root.filePath(QStringLiteral("3-1"));
+        write(nordic + "/idVendor", "1915\n");
+        write(nordic + "/idProduct", "910a\n");
+        write(nordic + "/product", "Thingy:91 X UART\n");
+        write(nordic + "/3-1:1.1/bInterfaceNumber", "01\n");
+        QDir().mkpath(nordic + "/3-1:1.1/tty/ttyACM0");
+        write(nordic + "/3-1:1.0/bInterfaceNumber", "00\n"); // CDC data interface: no tty
+        // A hub: a USB device without serial ports.
+        write(root.filePath(QStringLiteral("usb1/idVendor")), "1d6b\n");
+
+        const QVariantList ports = Discovery::usbSerialPorts(root.path());
+        QCOMPARE(ports.size(), 6);
+        QStringList paths;
+        for (const QVariant &v : ports) paths << v.toMap().value("path").toString();
+        QCOMPARE(paths, QStringList({ "/dev/ttyUSB1", "/dev/ttyUSB2", "/dev/ttyUSB3", "/dev/ttyUSB4", "/dev/ttyUSB0", "/dev/ttyACM0" }));
+
+        const QVariantMap at = ports.at(2).toMap();
+        QCOMPARE(at.value("device").toString(), QStringLiteral("1-1.5"));
+        QCOMPARE(at.value("vendorId").toString(), QStringLiteral("2c7c"));
+        QCOMPARE(at.value("interface").toInt(), 2);
+        QCOMPARE(at.value("product").toString(), QStringLiteral("EC25-E"));
+        QCOMPARE(at.value("serial").toString(), QStringLiteral("0123456789ABCDEF"));
+        QCOMPARE(at.value("profileId").toString(), QStringLiteral("quectel-ec25"));
+        QCOMPARE(at.value("profileName").toString(), QStringLiteral("Quectel EC25"));
+        QCOMPARE(at.value("role").toString(), QStringLiteral("at"));
+        QCOMPARE(ports.at(0).toMap().value("role").toString(), QStringLiteral("dm"));
+        QCOMPARE(ports.at(1).toMap().value("role").toString(), QStringLiteral("nmea"));
+        QCOMPARE(ports.at(3).toMap().value("role").toString(), QStringLiteral("modem"));
+
+        const QVariantMap unknown = ports.at(4).toMap();
+        QCOMPARE(unknown.value("device").toString(), QStringLiteral("1-2"));
+        QVERIFY(unknown.value("profileId").toString().isEmpty());
+        QVERIFY(unknown.value("role").toString().isEmpty());
+
+        const QVariantMap acm = ports.at(5).toMap();
+        QCOMPARE(acm.value("profileId").toString(), QStringLiteral("nordic-nrf9151"));
+        QCOMPARE(acm.value("role").toString(), QStringLiteral("at"));
+
+        // Choosing a port: the rest of a known modem comes along.
+        ModemPorts p = Discovery::findByPort(QStringLiteral("/dev/ttyUSB4"), root.path());
+        QVERIFY(p.found);
+        QCOMPARE(p.profileId, QStringLiteral("quectel-ec25"));
+        QCOMPARE(p.at, QStringLiteral("/dev/ttyUSB4")); // the chosen port, not the profile's AT
+        QCOMPARE(p.nmea, QStringLiteral("/dev/ttyUSB2"));
+        QCOMPARE(p.qmi, QStringLiteral("/dev/cdc-wdm0"));
+        QCOMPARE(p.serial, QStringLiteral("0123456789ABCDEF"));
+        p = Discovery::findByPort(QStringLiteral("/dev/ttyUSB0"), root.path());
+        QVERIFY(p.profileId.isEmpty());
+        QCOMPARE(p.at, QStringLiteral("/dev/ttyUSB0"));
+        QCOMPARE(p.product, QStringLiteral("FT232R USB UART"));
+        QVERIFY(p.nmea.isEmpty());
+        p = Discovery::findByPort(QStringLiteral("/dev/pts/7"), root.path());
+        QVERIFY(p.found);
+        QCOMPARE(p.at, QStringLiteral("/dev/pts/7"));
+        QVERIFY(p.profileId.isEmpty() && p.product.isEmpty());
+
+        // The list follows plug and unplug through the device directory.
+        QTemporaryDir dev;
+        SerialPorts list;
+        list.setRoots(root.path(), dev.path());
+        QCOMPARE(list.ports().size(), 6);
+        QSignalSpy changed(&list, &SerialPorts::portsChanged);
+        QVERIFY(QDir(ftdi).removeRecursively());
+        write(dev.filePath(QStringLiteral("ttyUSB0.gone")), "");
+        QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 3000);
+        QCOMPARE(list.ports().size(), 5);
     }
 
     void discoveryIgnoresUnknownDevices()

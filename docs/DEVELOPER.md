@@ -16,7 +16,7 @@ qmodem/
 ├── src/core/                 libqmodem: QtCore/Network/DBus only, no GUI
 │   ├── at/                   AtEngine, AtParse (field tokenizer), ErrorCodes (CME/CMS/SW)
 │   ├── controller/           ModemController (session, polling, actions), GnssController
-│   ├── device/               Discovery (sysfs → profile → port roles)
+│   ├── device/               Discovery (sysfs → profile → port roles), SerialPorts (port picker list)
 │   ├── modems/               ModemProfile (registry), ModemDriver (+ ModemState, Common3gpp),
 │   │                         QuectelEc25Driver, SierraWp76Driver, NordicNrf91Driver, GenericDriver
 │   ├── ec25/                 Ec25Parsers (3GPP + Quectel, pure functions), Ec25Tables (EARFCN, bands, codes)
