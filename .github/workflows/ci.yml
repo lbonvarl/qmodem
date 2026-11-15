@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs the whole CI on the tag; its macOS job builds the bundle.
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -37,6 +44,8 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel clang llvm cmake ninja git \
             qt6-base qt6-declarative qt6-shadertools qt6-wayland
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
@@ -113,6 +122,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -155,6 +166,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - name: Install build tools
         run: brew install ninja
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0

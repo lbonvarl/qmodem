@@ -8,6 +8,13 @@ on:
         required: true
         type: string
         default: main
+  # Called by the release workflow.
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Git tag or ref to package
+        required: true
+        type: string
 
 permissions:
   contents: read

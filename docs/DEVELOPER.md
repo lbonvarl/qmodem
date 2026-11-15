@@ -401,28 +401,26 @@ points at an Arch update; compare the Qt version in its log with the last green 
 
 ## Releasing
 
-1. Update `CHANGELOG.md`, the `project(VERSION …)` in `CMakeLists.txt`, and `pkgver`/`pkgrel` in
-   `packaging/PKGBUILD`.
-2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI changed.
-3. Commit, push and wait for CI to pass.
-4. Tag and push the release commit:
+1. Update `CHANGELOG.md` (a `## [X.Y.Z] — date` section), the `project(VERSION …)` in
+   `CMakeLists.txt`, `pkgver`/`pkgrel` in `packaging/PKGBUILD`, the version in the man pages
+   (`docs/man/*.1`) and the download names in `README.md` and `docs/MACOS.md`.
+2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI
+   changed. The map's theme tint needs GPU rendering: render on a machine with a GPU.
+3. Open a pull request and merge it once CI is green.
+4. Tag the release commit on `main` and push the tag:
    ```sh
    git tag -a vX.Y.Z -m "qmodem X.Y.Z" && git push origin vX.Y.Z
    ```
-5. Build the x86_64 Arch package, download the macOS bundle from that commit's CI run, and build
-   the Arch Linux ARM package on a native ARM64 runner, checking out the release tag:
-   ```sh
-   (cd packaging && makepkg -fC)
-   gh run download <run-id> --name qmodem-macos --dir dist
-   gh workflow run package-aarch64.yml --ref main -f source_ref=vX.Y.Z
-   gh run list --workflow package-aarch64.yml --limit 1
-   gh run download <arm-run-id> --name qmodem-aarch64 --dir dist
-   ```
-6. Publish, attaching both Linux packages and the macOS bundle:
-   ```sh
-   gh release create vX.Y.Z packaging/qmodem-X.Y.Z-1-x86_64.pkg.tar.zst \
-     dist/qmodem-X.Y.Z-1-aarch64.pkg.tar.zst dist/qmodem-X.Y.Z-macos.zip --notes-file <notes>
-   ```
+5. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag, `CMakeLists.txt`,
+   `PKGBUILD` and `CHANGELOG.md` agree, runs the whole CI on the tag, builds the Arch Linux
+   x86_64 and ARM packages, and creates a **draft** release with the three assets
+   (`qmodem-X.Y.Z-1-x86_64.pkg.tar.zst`, `qmodem-X.Y.Z-1-aarch64.pkg.tar.zst`,
+   `qmodem-X.Y.Z-macos.zip`) and the version's changelog section.
+6. Review the draft on GitHub (add a one-line summary at the top), then publish it.
+
+A pull request that changes `packaging/`, `release.yml` or `package-aarch64.yml` builds both
+packages as a dry run. By hand, `(cd packaging && makepkg -fC)` builds the x86_64 package from
+the checkout, and `gh workflow run package-aarch64.yml -f source_ref=vX.Y.Z` the ARM one.
 
 ## Privacy rule for fixtures
 

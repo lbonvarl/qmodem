@@ -1,0 +1,154 @@
+name: Release
+
+# A v* tag builds every release asset and drafts the GitHub release:
+#   - the whole CI on the tag (tests; its macOS job builds qmodem.app),
+#   - the Arch Linux x86_64 package (packaging/PKGBUILD in an Arch container),
+#   - the Arch Linux ARM package (package-aarch64.yml),
+# then a draft release with the three assets and the version's CHANGELOG section.
+# Review the draft and publish it. A pull request that changes packaging or this
+# workflow builds both packages as a dry run; nothing is released.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/package-aarch64.yml
+      - packaging/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Check version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag, CMakeLists.txt, PKGBUILD and CHANGELOG agree
+        id: read
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ *VERSION \([0-9][0-9.]*\)$/\1/p' CMakeLists.txt | head -n1)
+          pkgver=$(sed -n 's/^pkgver=//p' packaging/PKGBUILD)
+          echo "CMakeLists.txt: $version, PKGBUILD: $pkgver"
+          test -n "$version"
+          test "$version" = "$pkgver"
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "v$version" || {
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version"
+              exit 1
+            }
+            grep -q "^## \[$version\]" CHANGELOG.md || {
+              echo "::error::CHANGELOG.md has no section for $version"
+              exit 1
+            }
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    # Pull requests already run CI on their own.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.ref }}
+
+  aarch64:
+    name: Arch Linux ARM
+    needs: version
+    uses: ./.github/workflows/package-aarch64.yml
+    with:
+      source_ref: ${{ github.ref }}
+
+  x86_64:
+    name: Arch Linux x86_64
+    needs: version
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake ninja git \
+            qt6-base qt6-declarative qt6-shadertools qt6-wayland polkit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build package
+        # makepkg refuses to run as root.
+        shell: bash
+        run: |
+          set -euo pipefail
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- bash -c "cd '$GITHUB_WORKSPACE/packaging' && makepkg -fC --noconfirm"
+          mkdir -p dist
+          cp packaging/qmodem-${{ needs.version.outputs.version }}-*-x86_64.pkg.tar.zst dist/
+          package=(dist/qmodem-[0-9]*.pkg.tar.zst)
+          tar -xOf "${package[0]}" .PKGINFO | grep -Fx 'arch = x86_64'
+          tar -xOf "${package[0]}" .PKGINFO | grep -Fx 'pkgver = ${{ needs.version.outputs.version }}-1'
+          mkdir -p "$RUNNER_TEMP/x" && tar -xf "${package[0]}" -C "$RUNNER_TEMP/x"
+          QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/x/usr/bin/qmodem" --version \
+            | grep -Fx 'qmodem ${{ needs.version.outputs.version }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qmodem-x86_64
+          path: dist/qmodem-[0-9]*.pkg.tar.zst
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: [version, ci, aarch64, x86_64]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qmodem-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l dist
+          assets=("dist/qmodem-$VERSION-1-x86_64.pkg.tar.zst"
+                  "dist/qmodem-$VERSION-1-aarch64.pkg.tar.zst"
+                  "dist/qmodem-$VERSION-macos.zip")
+          for a in "${assets[@]}"; do test -s "$a"; done
+          {
+            echo "## Downloads"
+            echo
+            echo "- **Arch Linux:** \`sudo pacman -U qmodem-$VERSION-1-x86_64.pkg.tar.zst\`, or \`qmodem-$VERSION-1-aarch64.pkg.tar.zst\` on Arch Linux ARM"
+            echo "- **macOS:** \`qmodem-$VERSION-macos.zip\`, a universal \`qmodem.app\` (Apple silicon and Intel, macOS 12 or later) with \`qmodemctl\` and \`qmodem-sim\` inside. It is signed ad hoc, not notarized: download it with \`gh\` (no quarantine), or run \`xattr -dr com.apple.quarantine qmodem.app\` after a browser download."
+            echo "  \`\`\`sh"
+            echo "  gh release download v$VERSION --repo $GITHUB_REPOSITORY --pattern 'qmodem-*-macos.zip'"
+            echo "  ditto -x -k qmodem-$VERSION-macos.zip ."
+            echo "  qmodem.app/Contents/MacOS/qmodemctl ports"
+            echo "  \`\`\`"
+            echo
+            # The version's CHANGELOG section, without its heading.
+            awk -v v="$VERSION" '
+              index($0, "## [" v "]") == 1 { on = 1; next }
+              on && /^## \[/ { exit }
+              on { print }
+            ' CHANGELOG.md
+          } >notes.md
+          gh release create "v$VERSION" "${assets[@]}" --draft --verify-tag \
+            --title "qmodem $VERSION" --notes-file notes.md
