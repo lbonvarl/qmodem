@@ -401,7 +401,8 @@ points at an Arch update; compare the Qt version in its log with the last green 
 
 ## Releasing
 
-1. Update `CHANGELOG.md` (a `## [X.Y.Z] — date` section), the `project(VERSION …)` in
+1. Update `CHANGELOG.md` (a `## [X.Y.Z] — date` section; a paragraph under the heading
+   becomes the release's first line), the `project(VERSION …)` in
    `CMakeLists.txt`, `pkgver`/`pkgrel` in `packaging/PKGBUILD`, the version in the man pages
    (`docs/man/*.1`) and the download names in `README.md` and `docs/MACOS.md`.
 2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI
@@ -416,7 +417,8 @@ points at an Arch update; compare the Qt version in its log with the last green 
    x86_64 and ARM packages, and creates a **draft** release with the three assets
    (`qmodem-X.Y.Z-1-x86_64.pkg.tar.zst`, `qmodem-X.Y.Z-1-aarch64.pkg.tar.zst`,
    `qmodem-X.Y.Z-macos.zip`) and the version's changelog section.
-6. Review the draft on GitHub (add a one-line summary at the top), then publish it.
+6. Review the draft on GitHub, then publish it. `tools/release-notes.py X.Y.Z owner/repo`
+   prints the same notes locally.
 
 A pull request that changes `packaging/`, `release.yml` or `package-aarch64.yml` builds both
 packages as a dry run. By hand, `(cd packaging && makepkg -fC)` builds the x86_64 package from

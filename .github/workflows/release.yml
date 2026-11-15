@@ -132,23 +132,7 @@ jobs:
                   "dist/qmodem-$VERSION-1-aarch64.pkg.tar.zst"
                   "dist/qmodem-$VERSION-macos.zip")
           for a in "${assets[@]}"; do test -s "$a"; done
-          {
-            echo "## Downloads"
-            echo
-            echo "- **Arch Linux:** \`sudo pacman -U qmodem-$VERSION-1-x86_64.pkg.tar.zst\`, or \`qmodem-$VERSION-1-aarch64.pkg.tar.zst\` on Arch Linux ARM"
-            echo "- **macOS:** \`qmodem-$VERSION-macos.zip\`, a universal \`qmodem.app\` (Apple silicon and Intel, macOS 12 or later) with \`qmodemctl\` and \`qmodem-sim\` inside. It is signed ad hoc, not notarized: download it with \`gh\` (no quarantine), or run \`xattr -dr com.apple.quarantine qmodem.app\` after a browser download."
-            echo "  \`\`\`sh"
-            echo "  gh release download v$VERSION --repo $GITHUB_REPOSITORY --pattern 'qmodem-*-macos.zip'"
-            echo "  ditto -x -k qmodem-$VERSION-macos.zip ."
-            echo "  qmodem.app/Contents/MacOS/qmodemctl ports"
-            echo "  \`\`\`"
-            echo
-            # The version's CHANGELOG section, without its heading.
-            awk -v v="$VERSION" '
-              index($0, "## [" v "]") == 1 { on = 1; next }
-              on && /^## \[/ { exit }
-              on { print }
-            ' CHANGELOG.md
-          } >notes.md
+          python3 tools/release-notes.py "$VERSION" "$GITHUB_REPOSITORY" >notes.md
+          cat notes.md
           gh release create "v$VERSION" "${assets[@]}" --draft --verify-tag \
             --title "qmodem $VERSION" --notes-file notes.md
