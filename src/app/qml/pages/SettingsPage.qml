@@ -29,6 +29,8 @@ Page {
             onToggled: (on) => App.settings.confirmWrites = on
         }
         QToggle {
+            // Windows never shares a COM port, so there is nothing to choose there.
+            visible: Qt.platform.os !== "windows"
             text: qsTr("Exclusive AT port")
             hint: qsTr("Locks the AT port (TIOCEXCL) so other programs cannot interleave commands. Applies on reconnect.")
             checked: App.settings.exclusivePort
@@ -36,7 +38,9 @@ Page {
         }
         QToggle {
             text: qsTr("Nordic CMUX transport")
-            hint: qsTr("Automatically multiplex supported Nordic firmware. AT and GNSS share one channel; PPP has a separate serial port. Applies on reconnect.")
+            hint: Qt.platform.os === "windows"
+                  ? qsTr("Automatically multiplex supported Nordic firmware. AT and GNSS share one channel. Applies on reconnect.")
+                  : qsTr("Automatically multiplex supported Nordic firmware. AT and GNSS share one channel; PPP has a separate serial port. Applies on reconnect.")
             checked: App.settings.cmuxEnabled
             onToggled: (on) => App.settings.cmuxEnabled = on
         }

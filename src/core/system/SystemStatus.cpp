@@ -6,7 +6,10 @@
 #include <QFile>
 #include <QFileInfo>
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#include <iterator>
+#include <windows.h>
+#else
 #include <grp.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -120,7 +123,13 @@ bool SystemStatus::canAccess(const QString &devicePath)
 {
     if (devicePath.isEmpty()) return false;
 #ifdef Q_OS_WIN
-    return false; // stub: no serial ports on Windows yet (docs/WINDOWS-PORT.md, phase 2)
+    // Any user may open a COM port on Windows; there is no group to be in. Check
+    // only that the device exists: opening it to find out would take it from
+    // whoever holds it, and toggle its DTR.
+    QString name = devicePath;
+    if (name.startsWith(QLatin1String("\\\\.\\"))) name = name.mid(4);
+    wchar_t target[512];
+    return QueryDosDeviceW(reinterpret_cast<const wchar_t *>(name.utf16()), target, DWORD(std::size(target))) != 0;
 #else
     return ::access(QFile::encodeName(devicePath).constData(), R_OK | W_OK) == 0;
 #endif

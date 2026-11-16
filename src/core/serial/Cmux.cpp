@@ -83,7 +83,13 @@ void Cmux::start(int atDlci, int channelCount, std::function<bool(const QByteArr
     m_transmit = std::move(transmit);
     if (atDlci < 1 || atDlci > channelCount || channelCount > 63) { fail(QStringLiteral("Invalid CMUX channel layout")); return; }
     m_at = atDlci; m_count = channelCount;
+#ifdef Q_OS_WIN
+    // No PTY to hand the PPP channel to (docs/WINDOWS-PORT.md): it stays closed,
+    // and the modem's SABM for it gets DM. AT and GNSS share the AT channel.
+    m_ppp = -1;
+#else
     m_ppp = channelCount >= 2 ? (atDlci == 1 ? 2 : 1) : -1;
+#endif
     m_state = Connecting;
     m_opening = 0; m_tries = 0;
     m_retry.start();
@@ -117,11 +123,7 @@ void Cmux::openNext()
     else if (m_ppp > 0 && !m_open.contains(m_ppp)) m_opening = m_ppp;
     else {
         m_retry.stop();
-#ifdef Q_OS_WIN
-        if (m_ppp > 0 && !openPty()) { fail(QStringLiteral("The CMUX PPP serial port is not supported on Windows yet")); return; }
-#else
         if (m_ppp > 0 && !openPty()) { fail(QStringLiteral("Cannot create CMUX PPP serial port")); return; }
-#endif
         m_state = Connected; emit changed(); emit connected(); return;
     }
     m_tries = 0; m_retry.start(); send(m_opening, sabm | 0x10);
@@ -250,8 +252,8 @@ void Cmux::receiveFlow(bool paused)
 
 #ifdef Q_OS_WIN
 
-// No PTY on Windows (docs/WINDOWS-PORT.md: the PPP port over CMUX is left out),
-// so a layout with a PPP channel fails to connect; see openNext().
+// No PTY on Windows (docs/WINDOWS-PORT.md: the PPP port over CMUX is left out):
+// start() opens no PPP channel there, so none of these is reached.
 bool Cmux::openPty() { return false; }
 void Cmux::closePty() { m_pty.clear(); m_ptyPending.clear(); }
 void Cmux::readPty() {}
