@@ -79,9 +79,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure --output-junit results.xml
       - name: GUI screenshot
-        # The QML, fonts and shaders load: the settings page, rendered offscreen.
+        # The QML, fonts and shaders load: the settings page, rendered offscreen. The
+        # offscreen platform reads fonts from a directory, not from Windows' font database.
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
           QT_QUICK_BACKEND: software
           QT_FORCE_STDERR_LOGGING: "1"
         run: |

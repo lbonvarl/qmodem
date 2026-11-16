@@ -111,6 +111,9 @@ What phase 1 found that the plan did not say:
   and CMake 4.4; Qt's `msvc2022_64` build links with it. the test PC has Build Tools 2022
   17.14. MSVC needs `/utf-8`; C4702 (unreachable code) is turned off because the code
   generator reports it inside Qt's inline headers, where `/external:W0` does not reach.
+- **Offscreen rendering** (screenshots, CI) draws every letter as a box unless
+  `QT_QPA_FONTDIR` points at `C:\Windows\Fonts`: the offscreen platform reads a font
+  directory, not Windows' font database. The windowed app should not need it (not checked).
 - **the test PC** answers SSH now; it has Qt 6.8.3 `msvc2022_64` (qtbase, qtdeclarative,
   qtsvg, qtshadertools), Python 3.13 and Git for Windows, and builds the branch as CI does.
 
