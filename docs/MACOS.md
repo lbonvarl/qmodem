@@ -15,14 +15,14 @@ simulated nRF9151.
 
 ## Install
 
-Download `qmodem-2.2.4-macos.zip` from the
+Download `qmodem-2.2.5-macos.zip` from the
 [GitHub release](https://github.com/lbonvarl/qmodem/releases). The app is signed ad hoc but not
 notarized, so macOS refuses to open a copy downloaded with a browser. Download it with `gh` (or
 `curl`), which does not quarantine files:
 
 ```sh
-gh release download v2.2.4 --repo lbonvarl/qmodem --pattern 'qmodem-*-macos.zip'
-ditto -x -k qmodem-2.2.4-macos.zip .
+gh release download v2.2.5 --repo lbonvarl/qmodem --pattern 'qmodem-*-macos.zip'
+ditto -x -k qmodem-2.2.5-macos.zip .
 ```
 
 After a browser download, remove the quarantine instead:

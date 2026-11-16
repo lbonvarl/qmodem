@@ -78,8 +78,8 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-2.2.4-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
-`qmodem-2.2.4-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
+`sudo pacman -U qmodem-2.2.5-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
+`qmodem-2.2.5-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
 
 From source:
 
