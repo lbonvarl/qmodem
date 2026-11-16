@@ -9,7 +9,8 @@ class QSocketNotifier;
 // Minimal raw termios port. The Quectel `option` driver rejects some termios
 // changes (minicom's "Failed to set baud rate"), so settings are best effort:
 // the port is usable as long as open() succeeds. USB serial ignores the baud
-// rate anyway.
+// rate anyway. On Windows, open() fails until the Win32 backend exists
+// (docs/WINDOWS-PORT.md, phase 2).
 class SerialPort : public QObject
 {
     Q_OBJECT

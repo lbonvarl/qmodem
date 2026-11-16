@@ -19,6 +19,13 @@ set(QMODEM_VERSION_SUFFIX "" CACHE STRING "Suffix of the version string (\"-dev\
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+elseif(MSVC)
+    # String literals hold UTF-8 (…, °, ±). /W4 without C4100 (unreferenced parameter)
+    # is the closest to the flags above.
+    add_compile_options(/utf-8 /W4 /wd4100)
+endif()
+if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
 if(QMODEM_ENABLE_SANITIZERS)
@@ -42,7 +49,11 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/app)
 add_subdirectory(src/cli)
-add_subdirectory(tools/sim)
+# qmodem-sim serves PTYs, which Windows lacks until it serves named pipes
+# (docs/WINDOWS-PORT.md, phase 4).
+if(NOT WIN32)
+    add_subdirectory(tools/sim)
+endif()
 
 if(QMODEM_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)

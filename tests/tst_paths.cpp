@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifndef Q_OS_WIN
 #include <sys/stat.h>
 
 namespace {
@@ -16,6 +17,7 @@ int modeOf(const QString &path)
 }
 
 } // namespace
+#endif
 
 class TstPaths : public QObject
 {
@@ -44,6 +46,8 @@ private slots:
 #ifdef Q_OS_MACOS
             QCOMPARE(Paths::genericStateLocation(),
                      QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/State"));
+#elif defined(Q_OS_WIN)
+            QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/AppData/Local"));
 #else
             QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/.local/state"));
 #endif
@@ -60,6 +64,9 @@ private slots:
     // and exports: owner only under the default umask, and when the files exist already.
     void privateFiles()
     {
+#ifdef Q_OS_WIN
+        QSKIP("owner-only modes are POSIX: on Windows the user profile's ACLs protect these files (phase 5)");
+#else
         const mode_t previousMask = ::umask(022);
         const auto restore = qScopeGuard([&] {
             ::umask(previousMask);
@@ -94,6 +101,7 @@ private slots:
         QCOMPARE(modeOf(state), 0700);
         QVERIFY(QFile::setPermissions(state, ownerFile | QFileDevice::ExeOwner | QFileDevice::ReadGroup | QFileDevice::ExeGroup));
         QCOMPARE(modeOf(Paths::privateStateDir()), 0700);
+#endif
     }
 };
 

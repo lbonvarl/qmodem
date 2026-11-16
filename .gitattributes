@@ -1,0 +1,3 @@
+# Text files keep LF on every checkout, Windows included: the tests compare fixtures,
+# recorded transcripts (tools/sim/*.at) and packaging files byte for byte.
+* text=auto eol=lf

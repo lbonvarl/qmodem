@@ -1,6 +1,19 @@
 #include "serial/Pty.h"
 
 #include <cerrno>
+
+#ifdef Q_OS_WIN
+
+bool openRawPty(int &master, int &slave, QString &path)
+{
+    master = slave = -1;
+    path.clear();
+    errno = ENOSYS;
+    return false;
+}
+
+#else
+
 #include <cstdlib>
 #include <fcntl.h>
 #include <termios.h>
@@ -51,3 +64,5 @@ bool openRawPty(int &master, int &slave, QString &path)
     path = QString::fromLocal8Bit(name);
     return true;
 }
+
+#endif // Q_OS_WIN

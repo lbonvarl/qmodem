@@ -32,6 +32,17 @@
 #define REQUIRE_PEER_CHECK() QSKIP("the APDU bridge authenticates TCP peers through Linux /proc")
 #endif
 
+// Windows has neither qmodem-sim (PTYs) nor /bin/sh for the stand-in tools until
+// docs/WINDOWS-PORT.md, phase 4: those cases skip there.
+#ifdef Q_OS_WIN
+#define QMODEM_SIM_PATH ""
+#define REQUIRE_SIM() QSKIP("qmodem-sim serves PTYs, which Windows lacks (named pipes come in phase 4)")
+#define REQUIRE_SHELL() QSKIP("the stand-in tools are POSIX shell scripts")
+#else
+#define REQUIRE_SIM()
+#define REQUIRE_SHELL()
+#endif
+
 namespace {
 
 const QByteArray kIsdr = QByteArray::fromHex("A0000005591010FFFFFFFF8900000100");
@@ -798,6 +809,7 @@ private slots:
 
     void runnerPrompts()
     {
+        REQUIRE_SHELL();
         QTemporaryDir dir;
         const QString tool = script(dir, QStringLiteral("lpa"),
             "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"0.7.0\"/>'\n"
@@ -831,6 +843,7 @@ private slots:
 
     void runnerConfirmationCode()
     {
+        REQUIRE_SHELL();
         QTemporaryDir dir;
         const QString tool = script(dir, QStringLiteral("lpa"),
             "echo '<request program=\"lpa\" command=\"download\" sdkVersion=\"0.7.0\"/>'\n"
@@ -854,6 +867,7 @@ private slots:
     // JSON) shows them redacted.
     void runnerRedaction()
     {
+        REQUIRE_SHELL();
         QCOMPARE(LpaRunner::redactedArguments({ QStringLiteral("download"), QStringLiteral("1$smdp.example.com$SECRET"),
                                                 QStringLiteral("--confirmation-code=1234"), QStringLiteral("--confirmation-code"),
                                                 QStringLiteral("5678"), QStringLiteral("--all") }),
@@ -878,6 +892,7 @@ private slots:
 
     void runnerFailures()
     {
+        REQUIRE_SHELL();
         QTemporaryDir dir;
         LpaRunner runner;
         runner.setProgram(script(dir, QStringLiteral("crash"), "echo '<request program=\"lpa\" command=\"getEid\" sdkVersion=\"0.7.0\"/>'\nexit 3\n"));
@@ -903,6 +918,7 @@ private slots:
 
     void serviceReadOnly()
     {
+        REQUIRE_SIM();
         QProcess sim;
         const QString at = simPort(sim, {});
         QVERIFY(!at.isEmpty());
@@ -935,6 +951,7 @@ private slots:
     // A whole job with a prompt, against a stand-in lpa on PATH.
     void serviceJob()
     {
+        REQUIRE_SIM();
         QTemporaryDir bin;
         script(bin, QStringLiteral("lpa"),
             "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
@@ -994,6 +1011,7 @@ private slots:
     // with '-' would be read as an option.
     void serviceInputs()
     {
+        REQUIRE_SIM();
         QTemporaryDir bin;
         for (const QString &tool : { QStringLiteral("lpa"), QStringLiteral("ipa") })
             script(bin, tool,
@@ -1048,6 +1066,7 @@ private slots:
     // the result and the event log.
     void serviceBridgeRejected()
     {
+        REQUIRE_SIM();
         QTemporaryDir bin;
         const QString portFile = bin.filePath(QStringLiteral("port"));
         const QString goFile = bin.filePath(QStringLiteral("go"));
@@ -1108,6 +1127,7 @@ private slots:
     // SGP.32 jobs against a stand-in ipa that prints its arguments and the file it got.
     void serviceIpa()
     {
+        REQUIRE_SIM();
         QTemporaryDir bin;
         script(bin, QStringLiteral("ipa"),
             "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
@@ -1224,6 +1244,7 @@ private slots:
     // A Finder-launched app has a minimal PATH: the tool is still found in the fallback directories.
     void locateFallsBackOffPath()
     {
+        REQUIRE_SHELL();
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QFile tool(dir.filePath(QStringLiteral("qmodem-fake-lpa")));
@@ -1308,6 +1329,7 @@ private slots:
     // qmodem's own read-out tells an IoT eUICC from a consumer one.
     void sessionSgp32()
     {
+        REQUIRE_SIM();
         for (const bool iot : { true, false }) {
             QProcess sim;
             const QString at = simPort(sim, iot ? QStringList{ QStringLiteral("--euicc"), QStringLiteral("sgp32") } : QStringList{});

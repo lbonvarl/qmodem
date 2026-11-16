@@ -6,11 +6,40 @@
 #include <QFile>
 #include <QFileInfo>
 
+#ifndef Q_OS_WIN
 #include <grp.h>
 #include <pwd.h>
 #include <unistd.h>
+#endif
 
 namespace {
+
+#ifdef Q_OS_WIN
+
+// The uucp group, the udev rule and the polkit helper are Linux setup: on Windows,
+// as on macOS, the Setup page hides them (Qt.platform.os).
+QString currentUser()
+{
+    return qEnvironmentVariable("USERNAME");
+}
+
+bool processInGroup(const char *)
+{
+    return false;
+}
+
+bool userListedInGroup(const char *, const QString &)
+{
+    return false;
+}
+
+#else
+
+QString currentUser()
+{
+    const passwd *pw = getpwuid(getuid());
+    return pw ? QString::fromLocal8Bit(pw->pw_name) : QString();
+}
 
 bool processInGroup(const char *name)
 {
@@ -34,12 +63,14 @@ bool userListedInGroup(const char *groupName, const QString &user)
     return false;
 }
 
+#endif // Q_OS_WIN
+
 } // namespace
 
 SystemStatus::SystemStatus(QObject *parent)
     : QObject(parent)
 {
-    if (const passwd *pw = getpwuid(getuid())) m_user = QString::fromLocal8Bit(pw->pw_name);
+    m_user = currentUser();
     m_helper = findHelper();
     m_pkexec = Process::exists(QStringLiteral("pkexec"));
     refresh();
@@ -88,7 +119,11 @@ bool SystemStatus::portRuleCovers(const QString &vid, const QString &pid) const
 bool SystemStatus::canAccess(const QString &devicePath)
 {
     if (devicePath.isEmpty()) return false;
+#ifdef Q_OS_WIN
+    return false; // stub: no serial ports on Windows yet (docs/WINDOWS-PORT.md, phase 2)
+#else
     return ::access(QFile::encodeName(devicePath).constData(), R_OK | W_OK) == 0;
+#endif
 }
 
 void SystemStatus::refresh()

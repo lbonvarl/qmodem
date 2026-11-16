@@ -38,8 +38,10 @@
 #include <functional>
 #include <memory>
 
+#ifndef Q_OS_WIN
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 namespace P = Ec25Parsers;
 
@@ -130,6 +132,17 @@ void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStrin
 
 // Turns the terminal's echo off while it lives (a confirmation code typed at
 // the prompt), when standard input is one.
+#ifdef Q_OS_WIN
+// Windows stub until SetConsoleMode replaces it (docs/WINDOWS-PORT.md, phase 5):
+// the code is echoed.
+class EchoOff
+{
+public:
+    explicit EchoOff(bool) {}
+    EchoOff(const EchoOff &) = delete;
+    EchoOff &operator=(const EchoOff &) = delete;
+};
+#else
 class EchoOff
 {
 public:
@@ -153,6 +166,7 @@ private:
     termios m_saved {};
     bool m_active = false;
 };
+#endif
 
 QVariantMap stateMap(const ModemState &s)
 {

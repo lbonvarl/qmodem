@@ -4,7 +4,9 @@
 #include <QSocketNotifier>
 #include <QVariantMap>
 #include <cerrno>
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
 namespace {
 constexpr int mtu = 127, limit = 128 * 1024;
@@ -115,7 +117,11 @@ void Cmux::openNext()
     else if (m_ppp > 0 && !m_open.contains(m_ppp)) m_opening = m_ppp;
     else {
         m_retry.stop();
+#ifdef Q_OS_WIN
+        if (m_ppp > 0 && !openPty()) { fail(QStringLiteral("The CMUX PPP serial port is not supported on Windows yet")); return; }
+#else
         if (m_ppp > 0 && !openPty()) { fail(QStringLiteral("Cannot create CMUX PPP serial port")); return; }
+#endif
         m_state = Connected; emit changed(); emit connected(); return;
     }
     m_tries = 0; m_retry.start(); send(m_opening, sabm | 0x10);
@@ -229,6 +235,30 @@ QVariantMap Cmux::status() const
             {"frameErrors", m_decoder.errors}, {"error", m_error}};
 }
 
+// Stop reading the PPP client while the modem holds the channel, instead of
+// buffering until the transmit limit tears down the whole link.
+void Cmux::updatePtyReader()
+{
+    if (m_read) m_read->setEnabled(m_flow && !m_paused.contains(m_ppp));
+}
+
+void Cmux::receiveFlow(bool paused)
+{
+    if (m_rxPaused == paused) return;
+    m_rxPaused = paused; send(0, uih, msc(m_ppp, paused));
+}
+
+#ifdef Q_OS_WIN
+
+// No PTY on Windows (docs/WINDOWS-PORT.md: the PPP port over CMUX is left out),
+// so a layout with a PPP channel fails to connect; see openNext().
+bool Cmux::openPty() { return false; }
+void Cmux::closePty() { m_pty.clear(); m_ptyPending.clear(); }
+void Cmux::readPty() {}
+void Cmux::flushPty() {}
+
+#else
+
 bool Cmux::openPty()
 {
     if (!openRawPty(m_master, m_slave, m_pty)) return false;
@@ -249,13 +279,6 @@ void Cmux::closePty()
     m_master = m_slave = -1; m_pty.clear(); m_ptyPending.clear();
 }
 
-// Stop reading the PPP client while the modem holds the channel, instead of
-// buffering until the transmit limit tears down the whole link.
-void Cmux::updatePtyReader()
-{
-    if (m_read) m_read->setEnabled(m_flow && !m_paused.contains(m_ppp));
-}
-
 void Cmux::readPty()
 {
     if (!m_flow || m_paused.contains(m_ppp)) { updatePtyReader(); return; }
@@ -267,12 +290,6 @@ void Cmux::readPty()
         else if (n < 0 && errno != EAGAIN) fail(QStringLiteral("CMUX PPP serial read failed"));
         else return;
     }
-}
-
-void Cmux::receiveFlow(bool paused)
-{
-    if (m_rxPaused == paused) return;
-    m_rxPaused = paused; send(0, uih, msc(m_ppp, paused));
 }
 
 void Cmux::flushPty()
@@ -289,3 +306,5 @@ void Cmux::flushPty()
     if (m_ptyPending.size() >= 32768) receiveFlow(true);
     else if (m_ptyPending.size() < 16384) receiveFlow(false);
 }
+
+#endif // Q_OS_WIN

@@ -12,7 +12,9 @@
 
 #include <memory>
 
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
 namespace {
 
@@ -44,12 +46,14 @@ QByteArray placeholderAtr()
     return QByteArray(1, '\0');
 }
 
+#ifndef Q_OS_WIN
 QString readLink(const QString &path)
 {
     char buf[256];
     const ssize_t n = ::readlink(QFile::encodeName(path).constData(), buf, sizeof(buf) - 1);
     return n > 0 ? QString::fromLatin1(buf, int(n)) : QString();
 }
+#endif
 
 } // namespace
 
@@ -471,9 +475,15 @@ void ApduBridge::closeChannels(std::function<void()> done)
 
 // The connection must come from this user, and from the expected process
 // when one is set: the client's socket is looked up in /proc/net/tcp and its
-// inode among the process's file descriptors.
+// inode among the process's file descriptors. macOS has no /proc and fails
+// closed; so does Windows until the TCP table replaces it (docs/WINDOWS-PORT.md,
+// phase 5).
 QString ApduBridge::checkPeer(QTcpSocket *socket) const
 {
+#ifdef Q_OS_WIN
+    Q_UNUSED(socket);
+    return tr("the peer check is not supported on Windows yet");
+#else
     const quint16 clientPort = socket->peerPort();
     const quint16 serverPort = socket->localPort();
     quint64 inode = 0;
@@ -503,4 +513,5 @@ QString ApduBridge::checkPeer(QTcpSocket *socket) const
     for (const QString &fd : fds)
         if (readLink(fdDir + u'/' + fd) == target) return {};
     return tr("the connection does not belong to process %1").arg(m_expectedPid);
+#endif
 }

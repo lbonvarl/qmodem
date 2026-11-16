@@ -2,12 +2,14 @@
 
 #include <QSocketNotifier>
 
+#ifndef Q_OS_WIN
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 SerialPort::SerialPort(QObject *parent)
     : QObject(parent)
@@ -18,6 +20,36 @@ SerialPort::~SerialPort()
 {
     close();
 }
+
+#ifdef Q_OS_WIN
+
+// Windows stub until the Win32 backend (docs/WINDOWS-PORT.md, phase 2): every
+// open fails, so the port stays closed and nothing else is reached.
+bool SerialPort::open(const QString &path, bool exclusive, QString *error)
+{
+    Q_UNUSED(path);
+    Q_UNUSED(exclusive);
+    close();
+    if (error) *error = QStringLiteral("serial ports are not supported on Windows yet");
+    return false;
+}
+
+void SerialPort::close()
+{
+}
+
+bool SerialPort::write(const QByteArray &data, QString *error)
+{
+    Q_UNUSED(data);
+    if (error) *error = QStringLiteral("port not open");
+    return false;
+}
+
+void SerialPort::onReadable()
+{
+}
+
+#else
 
 bool SerialPort::open(const QString &path, bool exclusive, QString *error)
 {
@@ -116,3 +148,5 @@ void SerialPort::onReadable()
     }
     if (!chunk.isEmpty()) emit dataReceived(chunk);
 }
+
+#endif // Q_OS_WIN

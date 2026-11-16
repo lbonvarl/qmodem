@@ -3,6 +3,17 @@
 #include <QCoreApplication>
 #include <QSocketNotifier>
 
+#ifdef Q_OS_WIN
+
+// Windows stub until a console control handler replaces it (docs/WINDOWS-PORT.md,
+// phase 5): Ctrl+C and closing the console end the process without the shutdown.
+void quitOnSignals(QObject *context)
+{
+    Q_UNUSED(context);
+}
+
+#else
+
 #include <csignal>
 
 #include <fcntl.h>
@@ -38,3 +49,5 @@ void quitOnSignals(QObject *context)
     sa.sa_flags = SA_RESTART;
     for (int sig : { SIGINT, SIGTERM, SIGHUP }) ::sigaction(sig, &sa, nullptr);
 }
+
+#endif // Q_OS_WIN
