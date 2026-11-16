@@ -47,7 +47,7 @@ private slots:
             QCOMPARE(Paths::genericStateLocation(),
                      QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/State"));
 #elif defined(Q_OS_WIN)
-            QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/AppData/Local"));
+            QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/AppData/Local/State"));
 #else
             QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/.local/state"));
 #endif
@@ -56,7 +56,12 @@ private slots:
         // Qt's test mode never writes into the real (or the XDG) location.
         qputenv("XDG_STATE_HOME", home.path().toLocal8Bit());
         QStandardPaths::setTestModeEnabled(true);
-        QVERIFY(Paths::genericStateLocation().contains(QLatin1String(".qttest")));
+#ifdef Q_OS_WIN
+        const QLatin1String testDir("/qttest"); // appended to the Windows locations
+#else
+        const QLatin1String testDir(".qttest");
+#endif
+        QVERIFY2(Paths::genericStateLocation().contains(testDir), qPrintable(Paths::genericStateLocation()));
         QVERIFY(QDir::isAbsolutePath(Paths::genericStateLocation()));
     }
 

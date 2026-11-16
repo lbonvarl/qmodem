@@ -9,6 +9,14 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+// The fake sysfs trees name interfaces "1-1.5:1.2", and a Windows file name cannot
+// hold ':'. Windows finds modems through SetupAPI instead (docs/WINDOWS-PORT.md, phase 3).
+#ifdef Q_OS_WIN
+#define REQUIRE_SYSFS_NAMES() QSKIP("sysfs names hold ':', which Windows file names cannot")
+#else
+#define REQUIRE_SYSFS_NAMES()
+#endif
+
 class TstSystem : public QObject
 {
     Q_OBJECT
@@ -96,6 +104,7 @@ private slots:
 
     void discoveryFromFakeSysfs()
     {
+        REQUIRE_SYSFS_NAMES();
         // Mirror of the reference EC25 sysfs layout.
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -135,6 +144,7 @@ private slots:
 
     void discoveryEg91FromFakeSysfs()
     {
+        REQUIRE_SYSFS_NAMES();
         // Quectel EG91-E (2c7c:0191): same interface layout as the EC25.
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -177,6 +187,7 @@ private slots:
 
     void discoveryWp76FromFakeSysfs()
     {
+        REQUIRE_SYSFS_NAMES();
         // Sierra WP7607 (qcserial): if00 DM, if02 NMEA, if03 AT, if08 QMI,
         // if13 (0x13 = 19) ECM to the module's Linux.
         QTemporaryDir root;
@@ -252,6 +263,7 @@ private slots:
 
     void discoveryNordicCdc()
     {
+        REQUIRE_SYSFS_NAMES();
         QTemporaryDir root;
         const QString dev = root.filePath("1-1.5");
         auto write = [](const QString &path, const QByteArray &content) {
@@ -277,6 +289,7 @@ private slots:
 
     void discoveryCinterionZoom4625()
     {
+        REQUIRE_SYSFS_NAMES();
         QTemporaryDir root;
         QVERIFY(root.isValid());
         const QString dev = root.filePath(QStringLiteral("1-1.7"));
@@ -314,6 +327,7 @@ private slots:
 
     void serialPortsFromFakeSysfs()
     {
+        REQUIRE_SYSFS_NAMES();
         // An EC25, an unknown FTDI adapter and a Nordic CDC-ACM board.
         QTemporaryDir root;
         QVERIFY(root.isValid());

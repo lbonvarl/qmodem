@@ -1,7 +1,8 @@
 # Windows 11 port: plan
 
-Status: a plan, written 2026-11-16 from reading the code. Nothing has been built or run on
-Windows yet. Sizes marked "estimate" are not measured on Windows.
+Status: a plan, written 2026-11-16 from reading the code. Phase 1 (it compiles) is done on
+the `windows-port` branch, see [Phase 1 status](#phase-1-status). Sizes marked "estimate" are
+not measured on Windows.
 
 ## Decision
 
@@ -28,13 +29,13 @@ concentrated:
 | Discovery (`device/Discovery`, 386 lines) | sysfs on Linux, I/O Registry on macOS | SetupAPI: COM ports with USB ids, serial number and interface number (`MI_xx`), mapped to profiles as today |
 | Port list hot-plug (`device/SerialPorts`) | Watches `/dev` | Device-change notification, or a poll |
 | Simulator and tests (`serial/Pty`, `tools/sim`, 5 test suites) | PTYs | Named pipes, opened by the same Win32 backend; a "virtual port pair" helper for the tests |
-| CMUX PPP port (`serial/Cmux`) | A PTY for `pppd` | Not available; the AT and GNSS channels are unaffected |
+| CMUX PPP port (`serial/Cmux`) | A PTY for `pppd` | Not available; the AT and GNSS channels are unaffected (the phase 1 stub still fails the whole link, see below) |
 | Signals (`util/Signals`) | `sigaction`, `socketpair` | Console control handler |
 | `qmodemctl` hidden input | termios | `SetConsoleMode` |
 | Setup checks (`system/SystemStatus`) | `uucp` group, polkit helper | Not needed; hidden as on macOS |
 | Host data (`system/ModemManagerClient`, `NetworkManagerClient`) | D-Bus | Hidden as on macOS |
 | eSIM bridge peer check (`esim/ApduBridge`) | Linux `/proc` | The TCP table API (`GetExtendedTcpTable`) gives the client's process id; `lpa.exe` and `ipa.exe` are looked up like `lpa` and `ipa` |
-| Paths, file permissions (`util/Paths`) | XDG, `0600` | `QStandardPaths`; the user profile's ACLs replace the mode bits |
+| Paths, file permissions (`util/Paths`) | XDG, `0600` | `QStandardPaths` (state: `%LOCALAPPDATA%\State` with Qt 6.8); the user profile's ACLs replace the mode bits |
 | Fonts (`Theme`) | fontconfig, Menlo on macOS | Cascadia Mono, then Consolas |
 | Shaders, charts, map, QML | Qt | No change expected (Direct3D 11 through Qt) |
 
@@ -63,7 +64,55 @@ Each phase ends with something that can be checked.
    `docs/WINDOWS.md`. *Done when:* the Thingy:91 X passes; the others are recorded as tested or
    not.
 
-Phases 2 to 4 are most of the work. Phase 1 can start now.
+Phases 2 to 4 are most of the work.
+
+## Phase 1 status
+
+Done on 2026-11-16, on `windows-port`. The project configures, compiles and links with MSVC
+and Qt 6.8.3 with no compiler warning at `/W4`, on a GitHub runner and on the test PC.
+`.github/workflows/windows.yml` runs on pushes to `windows-port` only (and by hand): it builds,
+runs `qmodemctl --version` and the 13 suites that need no port, and renders the settings page
+offscreen (`windows-tests` artifact).
+
+**Stubs.** Each sits behind `Q_OS_WIN` in the file it replaces, and fails or does nothing:
+
+| File | On Windows now | Replaced in |
+|---|---|---|
+| `serial/SerialPort.cpp` | `open()` fails: "serial ports are not supported on Windows yet" | Phase 2 |
+| `serial/Cmux.cpp` | No PTY: a layout with a PPP channel (two channels or more, the Nordic one) fails to connect, "The CMUX PPP serial port is not supported on Windows yet". It should leave the PPP channel out instead, as the table above plans | Phase 2 |
+| `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`) |
+| `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 |
+| `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 |
+| `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 |
+| `cli/main.cpp` (`EchoOff`) | Does nothing: a confirmation code typed at the prompt is echoed | Phase 5 |
+| `esim/ApduBridge.cpp` (`checkPeer`) | Fails closed, as on macOS: "the peer check is not supported on Windows yet" | Phase 5 |
+
+**Left out of the Windows build until phase 4** (`if(NOT WIN32)` in `CMakeLists.txt` and
+`tests/CMakeLists.txt`): `tools/sim`, `tst_pty`, `tst_atengine`, `tst_cmux`, `tst_session`,
+`tst_nordic` and `tst_screenshots`. **Skipped cases:** 23 in `tst_esim` (12 need the bridge's
+peer check, 6 `qmodem-sim`, 5 the POSIX shell stand-ins for `lpa`), 6 in `tst_system` (the fake
+sysfs trees) and `TstPaths::privateFiles` (POSIX modes).
+
+What phase 1 found that the plan did not say:
+
+- **Executables land in the build directory's root on Windows** (`build/qmodem.exe`, not
+  `build/src/app/qmodem`): `qt_standard_project_setup` sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY`
+  there, since Windows has no RPATH. `tools/screenshots.sh` and `QMODEM_SIM_PATH` users must
+  follow in phase 4.
+- **The fake sysfs trees cannot exist on Windows:** interface directories are named
+  `1-1.5:1.2`, and `:` is not allowed in a Windows file name. The SetupAPI discovery of phase 3
+  needs its own way to feed tests.
+- **State location:** Qt 6.8 puts `GenericStateLocation` in `%LOCALAPPDATA%\State`, and its
+  test mode appends `/qttest` there (`.qttest` elsewhere).
+- **Line endings:** `.gitattributes` keeps LF on Windows checkouts. The tests compare fixtures,
+  the recorded transcripts and the udev rule byte for byte, and Git for Windows converts to
+  CRLF by default.
+- **Compiler:** `windows-latest` now has Visual Studio 18 (2026) Enterprise with MSVC 14.51
+  and CMake 4.4; Qt's `msvc2022_64` build links with it. the test PC has Build Tools 2022
+  17.14. MSVC needs `/utf-8`; C4702 (unreachable code) is turned off because the code
+  generator reports it inside Qt's inline headers, where `/external:W0` does not reach.
+- **the test PC** answers SSH now; it has Qt 6.8.3 `msvc2022_64` (qtbase, qtdeclarative,
+  qtsvg, qtshadertools), Python 3.13 and Git for Windows, and builds the branch as CI does.
 
 ## Packaging and size budget
 
