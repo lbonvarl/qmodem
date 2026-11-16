@@ -21,8 +21,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 elseif(MSVC)
     # String literals hold UTF-8 (…, °, ±). /W4 without C4100 (unreferenced parameter)
-    # is the closest to the flags above.
-    add_compile_options(/utf-8 /W4 /wd4100)
+    # is the closest to the flags above. C4702 (unreachable code) comes from the code
+    # generator in Qt's inline headers, where /external:W0 does not reach.
+    add_compile_options(/utf-8 /W4 /wd4100 /wd4702)
 endif()
 if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)

@@ -10,7 +10,7 @@ QByteArray tlv(const QByteArray &tagHex, const QByteArray &value)
 {
     QByteArray out = QByteArray::fromHex(tagHex);
     if (value.size() < 0x80) out.append(char(value.size()));
-    else { out.append(char(0x81)); out.append(char(value.size())); }
+    else { out.append('\x81'); out.append(char(value.size())); }
     return out + value;
 }
 

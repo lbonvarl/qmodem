@@ -52,7 +52,7 @@ void SkyPlot::paint(QPainter *p)
     small.setPixelSize(qMax(6, m_fontPx - 2));
     p->setFont(small);
     QColor dim = m_text;
-    dim.setAlphaF(0.6);
+    dim.setAlphaF(0.6f);
     p->setPen(dim);
     p->drawText(QPointF(c.x() + 3, c.y() - radius * 2 / 3.0 - 2), QStringLiteral("30°"));
     p->drawText(QPointF(c.x() + 3, c.y() - radius / 3.0 - 2), QStringLiteral("60°"));
@@ -73,7 +73,7 @@ void SkyPlot::paint(QPainter *p)
         if (!color.isValid()) color = m_text;
         const bool used = s.value(QStringLiteral("used")).toBool();
         const bool tracked = s.value(QStringLiteral("snr")).toInt() > 0;
-        if (!tracked) color.setAlphaF(0.45);
+        if (!tracked) color.setAlphaF(0.45f);
         if (used) {
             p->setPen(Qt::NoPen);
             p->setBrush(color);

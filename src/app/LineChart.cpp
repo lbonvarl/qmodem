@@ -178,7 +178,7 @@ void LineChart::paint(QPainter *p)
             area.lineTo(path.elementAt(0).x, plot.bottom());
             area.closeSubpath();
             QColor fillColor = color;
-            fillColor.setAlphaF(0.12);
+            fillColor.setAlphaF(0.12f);
             p->fillPath(area, fillColor);
         }
         p->setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));

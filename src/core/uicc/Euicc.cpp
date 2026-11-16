@@ -419,10 +419,10 @@ QByteArray encodeTlv(quint32 tag, const QByteArray &value)
     if (n < 0x80) {
         out += char(n);
     } else if (n < 0x100) {
-        out += char(0x81);
+        out += '\x81';
         out += char(n);
     } else {
-        out += char(0x82);
+        out += '\x82';
         out += char(n >> 8);
         out += char(n & 0xff);
     }
