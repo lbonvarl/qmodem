@@ -12,8 +12,41 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <tlhelp32.h>
+#else
 #include <csignal>
 #include <sys/stat.h>
+#endif
+
+namespace {
+
+// A modem that stops answering with its port still open: SIGSTOP and SIGCONT.
+// Windows has no signals: suspending every thread of the simulator keeps its
+// pipes open and answers nothing, as a stopped process keeps its PTY.
+void freeze(qint64 pid, bool on)
+{
+#ifdef Q_OS_WIN
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return;
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof entry;
+    for (BOOL more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry)) {
+        if (entry.th32OwnerProcessID != DWORD(pid)) continue;
+        const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
+        if (!thread) continue;
+        if (on) SuspendThread(thread);
+        else ResumeThread(thread);
+        CloseHandle(thread);
+    }
+    CloseHandle(snapshot);
+#else
+    ::kill(pid_t(pid), on ? SIGSTOP : SIGCONT);
+#endif
+}
+
+} // namespace
 
 class TstSession : public QObject
 {
@@ -27,7 +60,9 @@ private slots:
         qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toLocal8Bit());
         qputenv("XDG_STATE_HOME", home.filePath(QStringLiteral("state")).toLocal8Bit());
         QStandardPaths::setTestModeEnabled(false);
+#ifndef Q_OS_WIN
         ::umask(022);
+#endif
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.filePath(QStringLiteral("config")));
 
         sim.setProgram(QStringLiteral(QMODEM_SIM_PATH));
@@ -117,16 +152,22 @@ private slots:
         QVERIFY(sawOk);
 
         // The terminal history and exports are private to the user, not umask-dependent.
-        struct stat st {};
         const QString exported = term.exportLog();
         QVERIFY(!exported.isEmpty());
+        const QString history = QFileInfo(exported).absolutePath() + QStringLiteral("/history");
+#ifdef Q_OS_WIN
+        // The user profile's ACLs keep them private (docs/WINDOWS-PORT.md): no modes.
+        QVERIFY(QFile::exists(exported));
+        QVERIFY(QFile::exists(history));
+#else
+        struct stat st {};
         QCOMPARE(::stat(QFile::encodeName(exported).constData(), &st), 0);
         QCOMPARE(int(st.st_mode & 0777), 0600);
-        const QString history = QFileInfo(exported).absolutePath() + QStringLiteral("/history");
         QCOMPARE(::stat(QFile::encodeName(history).constData(), &st), 0);
         QCOMPARE(int(st.st_mode & 0777), 0600);
         QCOMPARE(::stat(QFile::encodeName(QFileInfo(exported).absolutePath()).constData(), &st), 0);
         QCOMPARE(int(st.st_mode & 0777), 0700);
+#endif
 
         settings.setReadOnly(true);
         QCOMPARE(term.submitLine(QStringLiteral("AT+QGPSEND")).value("status").toString(), QStringLiteral("blocked"));
@@ -334,14 +375,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 5000);
         QTest::qWait(1500);
 
-        ::kill(pid_t(frozen.processId()), SIGSTOP); // keeps the pty open, answers nothing
+        freeze(frozen.processId(), true); // keeps the pty open, answers nothing
         QTRY_VERIFY_WITH_TIMEOUT(!modem.ready(), 30000);
         bool logged = false;
         for (const QVariant &e : modem.events())
             if (e.toMap().value("text").toString().contains(QLatin1String("reconnecting"))) logged = true;
         QVERIFY(logged);
 
-        ::kill(pid_t(frozen.processId()), SIGCONT);
+        freeze(frozen.processId(), false);
         QTRY_VERIFY_WITH_TIMEOUT(modem.ready(), 20000);
         modem.shutdown();
         frozen.kill();
@@ -379,12 +420,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(ch > 0, 5000);
         QCOMPARE(modem.openChannels(), QList<int>{ ch });
 
-        ::kill(pid_t(frozen.processId()), SIGSTOP);
+        freeze(frozen.processId(), true);
         bool closed = false;
         modem.closeLogicalChannel(ch, [&closed] { closed = true; });
         QTRY_VERIFY_WITH_TIMEOUT(closed, 20000);
         QCOMPARE(modem.openChannels(), QList<int>{ ch });
-        ::kill(pid_t(frozen.processId()), SIGCONT);
+        freeze(frozen.processId(), false);
 
         closed = false;
         modem.closeLogicalChannel(ch, [&closed] { closed = true; });

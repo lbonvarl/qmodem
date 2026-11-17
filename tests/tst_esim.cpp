@@ -32,14 +32,12 @@
 #define REQUIRE_PEER_CHECK() QSKIP("the APDU bridge authenticates TCP peers through Linux /proc")
 #endif
 
-// Windows has neither qmodem-sim (PTYs) nor /bin/sh for the stand-in tools until
-// docs/WINDOWS-PORT.md, phase 4: those cases skip there.
+// Windows has no /bin/sh for the stand-in tools: those cases skip there.
+// qmodem-sim serves named pipes there, so its cases run.
+#define REQUIRE_SIM()
 #ifdef Q_OS_WIN
-#define QMODEM_SIM_PATH ""
-#define REQUIRE_SIM() QSKIP("qmodem-sim serves PTYs, which Windows lacks (named pipes come in phase 4)")
 #define REQUIRE_SHELL() QSKIP("the stand-in tools are POSIX shell scripts")
 #else
-#define REQUIRE_SIM()
 #define REQUIRE_SHELL()
 #endif
 
@@ -952,6 +950,7 @@ private slots:
     void serviceJob()
     {
         REQUIRE_SIM();
+        REQUIRE_SHELL();
         QTemporaryDir bin;
         script(bin, QStringLiteral("lpa"),
             "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"
@@ -1012,6 +1011,7 @@ private slots:
     void serviceInputs()
     {
         REQUIRE_SIM();
+        REQUIRE_SHELL();
         QTemporaryDir bin;
         for (const QString &tool : { QStringLiteral("lpa"), QStringLiteral("ipa") })
             script(bin, tool,
@@ -1067,6 +1067,7 @@ private slots:
     void serviceBridgeRejected()
     {
         REQUIRE_SIM();
+        REQUIRE_SHELL();
         QTemporaryDir bin;
         const QString portFile = bin.filePath(QStringLiteral("port"));
         const QString goFile = bin.filePath(QStringLiteral("go"));
@@ -1128,6 +1129,7 @@ private slots:
     void serviceIpa()
     {
         REQUIRE_SIM();
+        REQUIRE_SHELL();
         QTemporaryDir bin;
         script(bin, QStringLiteral("ipa"),
             "if [ \"$1\" = --version ]; then echo 'Kigen SDK for Embedded-C version 9.9.9 (test)'; exit 0; fi\n"

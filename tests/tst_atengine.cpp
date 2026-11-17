@@ -1,15 +1,52 @@
 // AtEngine against a pseudo terminal: the test plays the modem on the master side.
+// On Windows the modem's side is a named pipe server (serial/PipePort).
 
 #include "at/AtEngine.h"
 #include "controller/ModemController.h"
 #include "ec25/Ec25Parsers.h"
+#include "serial/PipePort.h"
 #include "serial/Pty.h"
 
 #include <QSocketNotifier>
 #include <QtTest>
 
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
+#ifdef Q_OS_WIN
+class FakeModem : public QObject
+{
+    Q_OBJECT
+public:
+    FakeModem()
+    {
+        if (m_port.open()) path = m_port.path();
+        m_port.onData = [this](const QByteArray &b) {
+            m_rx.append(b);
+            int cr;
+            while ((cr = m_rx.indexOf('\r')) >= 0) {
+                const QString cmd = QString::fromLatin1(m_rx.left(cr)).trimmed();
+                m_rx.remove(0, cr + 1);
+                received << cmd;
+                if (onCommand) onCommand(cmd);
+            }
+        };
+    }
+
+    void write(const QByteArray &b) { m_port.write(b); }
+    // The server sees the client a turn of the event loop after it opened.
+    bool connected() const { return m_port.isConnected(); }
+
+    QString path;
+    QStringList received;
+    std::function<void(const QString &)> onCommand;
+
+private:
+    PipePort m_port;
+    QByteArray m_rx;
+};
+#else
 class FakeModem : public QObject
 {
     Q_OBJECT
@@ -31,6 +68,7 @@ public:
     {
         if (::write(m_master, b.constData(), b.size()) < 0) { }
     }
+    bool connected() const { return true; }
 
     QString path;
     QStringList received;
@@ -58,6 +96,7 @@ private:
     int m_slaveFd = -1;
     QByteArray m_rx;
 };
+#endif
 
 class TstAtEngine : public QObject
 {
@@ -76,6 +115,7 @@ private slots:
         };
         QString err;
         QVERIFY2(engine->open(modem->path, true, &err), qPrintable(err));
+        QTRY_VERIFY(modem->connected());
     }
     void cleanup()
     {

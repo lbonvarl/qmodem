@@ -3,12 +3,15 @@
 // comm calls fail on a pipe and are best effort). Windows only; the POSIX
 // backend is exercised on PTYs by tst_atengine and the session suites.
 
+#include "serial/PipePort.h"
 #include "serial/SerialPort.h"
 
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
+
+#include <memory>
 
 #include <windows.h>
 
@@ -266,6 +269,78 @@ private slots:
         QTRY_COMPARE(chunks, 2);
         port.close();
         port.close();
+    }
+
+    // PipePort, the server end that stands in for a PTY's master in qmodem-sim
+    // and the tests: clients come and go, one at a time, and what is written
+    // while none is connected is dropped, as opening a PTY flushes it.
+    void pipePortClients()
+    {
+        PipePort server;
+        QString error;
+        QVERIFY2(server.open(&error), qPrintable(error));
+        QVERIFY(server.path().startsWith(QLatin1String("\\\\.\\pipe\\qmodem-")));
+        QByteArray fromClient;
+        int connects = 0, disconnects = 0;
+        server.onData = [&](const QByteArray &b) { fromClient += b; };
+        server.onConnected = [&] { ++connects; };
+        server.onDisconnected = [&] { ++disconnects; };
+
+        server.write("dropped\r\n"); // nobody there
+        QCOMPARE(server.pending(), 0);
+
+        for (int round = 1; round <= 3; ++round) {
+            SerialPort port;
+            QByteArray received;
+            connect(&port, &SerialPort::dataReceived, this, [&received](const QByteArray &b) { received += b; });
+            QVERIFY2(port.open(server.path(), true, &error), qPrintable(error));
+            QTRY_COMPARE(connects, round);
+            SerialPort second;
+            QVERIFY(!second.open(server.path(), true, &error));
+            QVERIFY2(error.contains(QLatin1String("busy")), qPrintable(error));
+
+            QVERIFY(port.write("AT\r", &error));
+            QTRY_COMPARE(fromClient, QByteArray("AT\r"));
+            fromClient.clear();
+            server.write("\r\nOK\r\n");
+            QTRY_COMPARE(received, QByteArray("\r\nOK\r\n"));
+
+            // Written as the client reads, in pieces up to what it keeps queued.
+            const QByteArray bulk = pattern(300000);
+            for (qsizetype i = 0; i < bulk.size(); i += 50000) {
+                server.write(bulk.mid(i, 50000));
+                QTRY_COMPARE(server.pending(), 0);
+            }
+            QTRY_COMPARE(received.size(), 6 + bulk.size());
+            QVERIFY(received.mid(6) == bulk);
+
+            // More than 64 KiB at once: the newest 64 KiB is kept, as qmodem-sim
+            // keeps for a PTY.
+            received.clear();
+            server.write(bulk.left(100000));
+            QTRY_COMPARE(received.size(), 65536);
+            QVERIFY(received == bulk.left(100000).right(65536));
+
+            port.close();
+            QTRY_COMPARE(disconnects, round);
+            QVERIFY(!server.isConnected());
+        }
+    }
+
+    // A peer that goes away while the server has output queued, and the
+    // server closing under its client.
+    void pipePortGone()
+    {
+        auto server = std::make_unique<PipePort>();
+        QVERIFY(server->open());
+        SerialPort port;
+        QSignalSpy lost(&port, &SerialPort::lost);
+        QVERIFY(port.open(server->path(), true));
+        QTRY_VERIFY(server->isConnected());
+        server->write(pattern(200000)); // the client reads it, then is told the device closed
+        server.reset();
+        QTRY_COMPARE(lost.size(), 1);
+        QCOMPARE(lost.at(0).at(0).toString(), QStringLiteral("device closed"));
     }
 };
 

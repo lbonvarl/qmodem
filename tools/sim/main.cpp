@@ -1,9 +1,10 @@
 // qmodem-sim: a fake modem (Quectel EC25 or Sierra Wireless WP7607) on two
 // pseudo terminals (AT + NMEA) for developing and testing qmodem without
-// hardware.
+// hardware. On Windows the two ports are named pipes (serial/PipePort).
 //
 //   qmodem-sim [--model ec25|wp76] [--euicc sgp22|sgp32] [--info FILE] [--lat L --lon L] [--fix-delay S]
 //   qmodem --no-system --at /dev/pts/N --nmea /dev/pts/M
+//   qmodem --no-system --at \\.\pipe\qmodem-<pid>-1 --nmea \\.\pipe\qmodem-<pid>-2   (Windows)
 //
 // All identifiers are synthetic test values. The WP7607 answers come from
 // wp76.at (real captures with identifiers replaced), with live values for
@@ -11,6 +12,7 @@
 
 #include "Transcript.h"
 #include "serial/Cmux.h"
+#include "serial/PipePort.h"
 #include "serial/Pty.h"
 
 #include <QCommandLineParser>
@@ -28,10 +30,16 @@
 
 #include <cerrno>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace {
 
+#ifndef Q_OS_WIN
 struct Pty
 {
     int master = -1;
@@ -46,6 +54,7 @@ Pty openPty()
     openRawPty(p.master, p.slaveFd, p.slave);
     return p;
 }
+#endif
 
 QString checksum(const QString &body)
 {
@@ -77,8 +86,8 @@ QByteArray tlv(const QByteArray &tag, const QByteArray &value)
 {
     QByteArray out = tag;
     if (value.size() < 0x80) out.append(char(value.size()));
-    else if (value.size() < 0x100) { out.append(char(0x81)); out.append(char(value.size())); }
-    else { out.append(char(0x82)); out.append(char(value.size() >> 8)); out.append(char(value.size() & 0xff)); }
+    else if (value.size() < 0x100) { out.append('\x81'); out.append(char(value.size())); }
+    else { out.append('\x82'); out.append(char(value.size() >> 8)); out.append(char(value.size() & 0xff)); }
     return out + value;
 }
 
@@ -95,6 +104,11 @@ public:
         if (m_eg91) { m_transcript = loadTranscript(QStringLiteral(":/sim/eg91.at")); m_gpsOn = false; } // as recorded: engine off; the EG91-E has no receiver
         if (m_nordic) { m_band = 3; m_earfcn = 1501; m_gpsOn = false; m_echo = false; }
         if (m_nordic && coldBoot) { m_cfun = 0; m_simInitialized = false; m_lteActive = false; m_gnssActive = false; }
+#ifdef Q_OS_WIN
+        if (!m_atPort.open() || !m_nmeaPort.open()) return;
+        m_atPort.onData = [this](const QByteArray &b) { if (m_cmuxMode) receiveCmux(b); else m_rx.append(b); parseAt(); };
+        m_nmeaPort.onData = [this](const QByteArray &b) { m_nmeaRx.append(b); nmeaReceived(); };
+#else
         m_at = openPty();
         m_nmea = openPty();
         if (!ok()) return;
@@ -108,6 +122,7 @@ public:
         m_nmeaWrite = new QSocketNotifier(m_nmea.master, QSocketNotifier::Write, this);
         m_nmeaWrite->setEnabled(false);
         connect(m_nmeaWrite, &QSocketNotifier::activated, this, [this] { flush(m_nmea.master, m_nmeaOut, m_nmeaWrite); });
+#endif
         // The WP7607's USB NMEA port streams only after "$GPS_START" is written to it.
         m_nmeaStreaming = !m_wp76 && !m_els61 && !m_eg91; // the ELS61 and EG91-E have no GNSS receiver
         connect(&m_nmeaTimer, &QTimer::timeout, this, &Simulator::emitNmea);
@@ -116,6 +131,12 @@ public:
         m_walk.start(1000);
     }
 
+#ifdef Q_OS_WIN
+    QString atPath() const { return m_atPort.path(); }
+    bool transcriptLoaded() const { return (!m_wp76 && !m_els61 && !m_eg91) || !m_transcript.isEmpty(); }
+    QString nmeaPath() const { return m_nordic || m_els61 || m_eg91 ? QString() : m_nmeaPort.path(); }
+    bool ok() const { return m_atPort.isOpen() && m_nmeaPort.isOpen(); }
+#else
     ~Simulator() override
     {
         for (int fd : {m_at.master, m_at.slaveFd, m_nmea.master, m_nmea.slaveFd})
@@ -126,6 +147,7 @@ public:
     bool transcriptLoaded() const { return (!m_wp76 && !m_els61 && !m_eg91) || !m_transcript.isEmpty(); }
     QString nmeaPath() const { return m_nordic || m_els61 || m_eg91 ? QString() : m_nmea.slave; }
     bool ok() const { return m_at.master >= 0 && m_nmea.master >= 0; }
+#endif
     // An IoT eUICC (SGP.32) with an eIM, instead of a consumer one (SGP.22).
     void setSgp32(bool on) { m_sgp32 = on; }
 
@@ -138,6 +160,9 @@ private:
             for (qsizetype i = 0; i < b.size(); i += 127) sendWire(CmuxWire::frame(1, 0xef, b.mid(i, 127)));
         } else sendWire(b);
     }
+#ifdef Q_OS_WIN
+    void sendWire(const QByteArray &b) { m_atPort.write(b); }
+#else
     void sendWire(const QByteArray &b) { m_atOut += b; flush(m_at.master, m_atOut, m_atWrite); }
     // A write may take only part of the data (a macOS PTY holds about 1 KB): keep
     // the rest until the reader drains the port. Without a reader, keep 64 KiB.
@@ -153,12 +178,13 @@ private:
         if (pending.size() > 65536) pending.remove(0, pending.size() - 65536);
         if (notifier) notifier->setEnabled(!pending.isEmpty());
     }
+#endif
     void receiveCmux(const QByteArray &bytes) {
         for (const auto &f : m_cmuxDecoder.feed(bytes)) {
             const int type = f.control & ~0x10;
             if (type == 0x2f) {
                 m_cmuxOpen.insert(f.dlci); sendWire(CmuxWire::frame(f.dlci, 0x73));
-                if (f.dlci) sendWire(CmuxWire::frame(0, 0xef, QByteArray::fromHex("e305") + char((f.dlci << 2) | 3) + char(0x8d)));
+                if (f.dlci) sendWire(CmuxWire::frame(0, 0xef, QByteArray::fromHex("e305") + char((f.dlci << 2) | 3) + '\x8d'));
             } else if (type == 0xef && f.dlci == 0) {
                 if (f.data == QByteArray::fromHex("c301")) {
                     sendWire(CmuxWire::frame(0, 0xef, QByteArray::fromHex("c101")));
@@ -183,6 +209,7 @@ private:
         QTimer::singleShot(ms, this, [this, line] { send(QStringLiteral("\r\n") + line + QStringLiteral("\r\n")); });
     }
 
+#ifndef Q_OS_WIN
     void onAtReadable()
     {
         char buf[1024];
@@ -193,6 +220,7 @@ private:
         }
         parseAt();
     }
+#endif
     void parseAt()
     {
         for (;;) {
@@ -1038,6 +1066,7 @@ private:
         return m_gpsOn && QDateTime::currentMSecsSinceEpoch() - m_gpsSince > m_fixDelay * 1000;
     }
 
+#ifndef Q_OS_WIN
     void onNmeaReadable()
     {
         char buf[256];
@@ -1046,6 +1075,12 @@ private:
             if (n <= 0) break;
             m_nmeaRx.append(buf, n);
         }
+        nmeaReceived();
+    }
+#endif
+
+    void nmeaReceived()
+    {
         if (m_nmeaRx.contains("$GPS_START")) m_nmeaStreaming = true;
         if (m_nmeaRx.contains("$GPS_STOP")) m_nmeaStreaming = false;
         if (m_nmeaRx.contains('\n')) m_nmeaRx.clear();
@@ -1054,8 +1089,12 @@ private:
     void writeNmea(const QString &body)
     {
         if (!m_nmeaStreaming) return;
+#ifdef Q_OS_WIN
+        m_nmeaPort.write((checksum(body) + QStringLiteral("\r\n")).toLatin1());
+#else
         m_nmeaOut += (checksum(body) + QStringLiteral("\r\n")).toLatin1();
         flush(m_nmea.master, m_nmeaOut, m_nmeaWrite);
+#endif
     }
 
     void emitNmea()
@@ -1150,7 +1189,11 @@ private:
     bool m_gpsEnded = false;
     bool m_nmeaStreaming = true;
     QByteArray m_nmeaRx;
+#ifdef Q_OS_WIN
+    PipePort m_atPort, m_nmeaPort;
+#else
     Pty m_at, m_nmea;
+#endif
     QByteArray m_rx;
     QTimer m_nmeaTimer, m_walk;
     bool m_echo = true;
@@ -1169,9 +1212,11 @@ private:
     QSet<int> m_channels;
     int m_nextChannel = 1;
     QByteArray m_pending;
+#ifndef Q_OS_WIN
     QByteArray m_atOut, m_nmeaOut; // written to the PTYs when they have room
     QSocketNotifier *m_atWrite = nullptr;
     QSocketNotifier *m_nmeaWrite = nullptr;
+#endif
 };
 
 } // namespace
@@ -1212,10 +1257,17 @@ int main(int argc, char *argv[])
         return 1;
     }
     if (!sim.ok()) {
+#ifdef Q_OS_WIN
+        fprintf(stderr, "qmodem-sim: could not create named pipes\n");
+#else
         fprintf(stderr, "qmodem-sim: could not open pseudo terminals\n");
+#endif
         return 1;
     }
     const QString info = QStringLiteral("AT=%1\nNMEA=%2\n").arg(sim.atPath(), sim.nmeaPath());
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdout), _O_BINARY); // "\n", not "\r\n": readers split on '\n'
+#endif
     fputs(qPrintable(info), stdout);
     fflush(stdout);
     if (cli.isSet(infoOpt)) {

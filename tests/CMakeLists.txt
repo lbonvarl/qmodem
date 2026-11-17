@@ -21,22 +21,22 @@ target_include_directories(tst_cinterion PRIVATE ${PROJECT_SOURCE_DIR}/tools/sim
 target_include_directories(tst_eg91 PRIVATE ${PROJECT_SOURCE_DIR}/tools/sim)
 qmodem_test(tst_esim)
 
-# Suites that drive PTYs or qmodem-sim (PTYs too). Windows has neither until the
-# simulator serves named pipes (docs/WINDOWS-PORT.md, phase 4): build them there then.
-# tst_esim runs on Windows and skips its cases that need qmodem-sim.
+# Suites that drive a virtual port or qmodem-sim: PTYs on Linux and macOS, named
+# pipes on Windows (serial/PipePort). tst_pty tests the PTYs themselves.
 if(NOT WIN32)
     qmodem_test(tst_pty)
-    qmodem_test(tst_atengine)
-    qmodem_test(tst_cmux)
-    qmodem_test(tst_session)
-    qmodem_test(tst_nordic)
-    add_dependencies(tst_nordic qmodem-sim qmodemctl)
-    target_compile_definitions(tst_nordic PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>" QMODEM_CTL_PATH="$<TARGET_FILE:qmodemctl>")
-    add_dependencies(tst_session qmodem-sim)
-    target_compile_definitions(tst_session PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")
-    add_dependencies(tst_esim qmodem-sim)
-    target_compile_definitions(tst_esim PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")
-else()
+endif()
+qmodem_test(tst_atengine)
+qmodem_test(tst_cmux)
+qmodem_test(tst_session)
+qmodem_test(tst_nordic)
+add_dependencies(tst_nordic qmodem-sim qmodemctl)
+target_compile_definitions(tst_nordic PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>" QMODEM_CTL_PATH="$<TARGET_FILE:qmodemctl>")
+add_dependencies(tst_session qmodem-sim)
+target_compile_definitions(tst_session PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")
+add_dependencies(tst_esim qmodem-sim)
+target_compile_definitions(tst_esim PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")
+if(WIN32)
     # The Win32 SerialPort backend against a named pipe server, and discovery from
     # Windows' device tree.
     qmodem_test(tst_serialport)
@@ -50,10 +50,17 @@ target_include_directories(tst_theme PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_theme PRIVATE Qt6::Gui)
 set_tests_properties(tst_theme PROPERTIES ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM=offscreen")
 
-# tools/screenshots.sh drives qmodem-sim: on Windows from phase 4 (see above). There,
-# find_program may also find WSL's bash before Git's.
-if(NOT WIN32)
+# tools/screenshots.sh drives qmodem-sim. On Windows it needs Git's bash: the
+# default search may find WSL's (System32\bash.exe) first.
+if(WIN32)
+    find_program(QMODEM_BASH_EXECUTABLE bash
+        PATHS "$ENV{ProgramFiles}/Git/bin" "$ENV{ProgramW6432}/Git/bin" NO_DEFAULT_PATH)
+else()
     find_program(QMODEM_BASH_EXECUTABLE bash REQUIRED)
+endif()
+if(QMODEM_BASH_EXECUTABLE)
     add_test(NAME tst_screenshots COMMAND ${QMODEM_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tst_screenshots.sh)
     set_tests_properties(tst_screenshots PROPERTIES TIMEOUT 30)
+else()
+    message(STATUS "tst_screenshots: no Git bash found, the test is left out")
 endif()

@@ -5,6 +5,7 @@
 #include "modems/NordicNrf91Driver.h"
 #include "nordic/NordicParsers.h"
 #include "serial/Cmux.h"
+#include "serial/PipePort.h"
 #include "serial/Pty.h"
 #include "serial/SerialPort.h"
 #include "util/Settings.h"
@@ -16,7 +17,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
 namespace N = NordicParsers;
 
@@ -418,7 +421,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(modem.gnssEngine().contains("supported"), 5000);
         if (model == "nrf9151-sm") {
             QTRY_COMPARE_WITH_TIMEOUT(modem.transport().value("state").toString(), QStringLiteral("cmux"), 5000);
+#ifdef Q_OS_WIN
+            QVERIFY(modem.transport().value("pppPort").toString().isEmpty()); // no PPP channel there
+#else
             QVERIFY(!modem.transport().value("pppPort").toString().isEmpty());
+#endif
         }
         QTRY_COMPARE_WITH_TIMEOUT(modem.capabilities().value("gnss").toString(), slm ? QStringLiteral("nordic-slm") : QString(), 5000);
         if (slm) QCOMPARE(modem.gnssEngine().value("command").toString(), model == "nrf9151-sm" ? QStringLiteral("AT#XGNSS") : QStringLiteral("AT#XGPS"));
@@ -601,15 +608,23 @@ private slots:
 
         sim.kill();
         sim.waitForFinished(2000);
+#ifdef Q_OS_WIN
+        PipePort port; // a pipe nobody reads: the client's writes wait in its buffer
+        QVERIFY(port.open());
+        const QString silent = port.path();
+#else
         int master = -1, slave = -1;
         QString silent;
         QVERIFY(openRawPty(master, slave, silent));
+#endif
         QElapsedTimer clock;
         clock.start();
         cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", silent, "status" });
         QVERIFY(cli.waitForFinished(30000));
+#ifndef Q_OS_WIN
         ::close(master);
         ::close(slave);
+#endif
         QCOMPARE(cli.exitCode(), 1);
         QVERIFY(cli.readAllStandardError().contains("no answer"));
         QVERIFY(clock.elapsed() < 15000);

@@ -1,17 +1,34 @@
 #include "at/AtEngine.h"
 #include "controller/GnssController.h"
 #include "serial/Cmux.h"
+#include "serial/PipePort.h"
 #include "serial/Pty.h"
 #include <QSocketNotifier>
 #include <QtTest>
+#ifndef Q_OS_WIN
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 // A modem peer, retaining binary PPP data separately from AT text. Its
 // handshake may drop the first SABM, reject a channel, or pause transmission.
+// On Windows the peer is a named pipe server (serial/PipePort), and the PPP
+// channel is never opened (no PTY to hand it to): the modem's SABM for it gets DM.
 class Peer : public QObject
 {
 public:
+#ifdef Q_OS_WIN
+    Peer() {
+        if (!port.open()) return;
+        path = port.path();
+        port.onData = [this](const QByteArray &bytes){process(bytes);};
+    }
+    void send(const QByteArray &bytes){port.write(bytes);}
+    // Before the same path opens again: the server listens again a turn of the
+    // event loop after the client left.
+    void waitListening(){QTRY_VERIFY(!port.isConnected());}
+    void waitConnected(){QTRY_VERIFY(port.isConnected());}
+#else
     Peer() {
         if (!openRawPty(master, slave, path)) return;
         auto *n = new QSocketNotifier(master,QSocketNotifier::Read,this);
@@ -19,19 +36,27 @@ public:
     }
     ~Peer(){if(master>=0)::close(master);if(slave>=0)::close(slave);}
     void send(const QByteArray &bytes){QVERIFY(::write(master,bytes.constData(),bytes.size())==bytes.size());}
-    void wire(int channel,const QByteArray &data){send(CmuxWire::frame(channel,0xef,data));}
-    void pause(bool enabled){wire(0,QByteArray::fromHex(enabled?"6301":"a301"));}
+    void waitListening(){}
+    void waitConnected(){}
     void read(){
         char bytes[4096];ssize_t n;
-        while((n=::read(master,bytes,sizeof bytes))>0){
+        while((n=::read(master,bytes,sizeof bytes))>0) process(QByteArray(bytes,n));
+    }
+#endif
+    void wire(int channel,const QByteArray &data){send(CmuxWire::frame(channel,0xef,data));}
+    void pause(bool enabled){wire(0,QByteArray::fromHex(enabled?"6301":"a301"));}
+    void process(const QByteArray &chunk){
+        {
             if(binary){
-                for(const auto &f:decoder.feed(QByteArray(bytes,n))){
+                for(const auto &f:decoder.feed(chunk)){
                     const auto type=f.control&~0x10;
                     if(type==0x2f){
                         if(dropSabm){dropSabm=false;continue;}
                         if(f.dlci==0 && opened.contains(0))continue;
                         opened.insert(f.dlci);
                         send(CmuxWire::frame(f.dlci,f.dlci==rejectChannel?0x1f:0x73));
+                    }else if(type==0x63||type==0x0f){
+                        answers<<qMakePair(f.dlci,type); // the host's UA or DM to our SABM
                     }else if(type==0xef){
                         if(f.dlci==0 && f.data==QByteArray::fromHex("c301")){
                             wire(0,QByteArray::fromHex("c101"));binary=false;decoder.reset();opened.clear();
@@ -40,7 +65,7 @@ public:
                         else if(f.dlci==pppChannel){ppp+=f.data;wire(pppChannel,f.data);}
                     }
                 }
-            }else{atBuffer.append(bytes,n);commands();}
+            }else{atBuffer.append(chunk);commands();}
         }
     }
     void commands(){
@@ -59,7 +84,11 @@ public:
     QString path;bool binary=false,dropSabm=false;
     QStringList received;QByteArray ppp,atBuffer;QList<QByteArray>controls;
     QSet<int> opened;
+    QList<QPair<int,int>> answers;
     CmuxWire::Decoder decoder;
+#ifdef Q_OS_WIN
+    PipePort port;
+#endif
 };
 
 class TstCmux : public QObject
@@ -104,8 +133,13 @@ private slots:
         engine.startCmux(QString("AT#XCMUX=%1").arg(atChannel),atChannel,channels,[&](bool ok,const QString&){ready=ok;});
         QTRY_VERIFY(ready);
         QCOMPARE(engine.transport().value("atChannel").toInt(),atChannel);
+#ifdef Q_OS_WIN
+        QCOMPARE(engine.transport().value("pppChannel").toInt(),0);
+        QVERIFY(engine.transport().value("pppPort").toString().isEmpty());
+#else
         QCOMPARE(engine.transport().value("pppChannel").toInt(),channels==1?0:1);
         QCOMPARE(engine.transport().value("pppPort").toString().isEmpty(),channels==1);
+#endif
         bool done=false;engine.send("AT",AtRequest::Interactive,[&](const AtResult&r){QVERIFY(r.ok());done=true;});QTRY_VERIFY(done);
         engine.close();QVERIFY(!peer.binary);
     }
@@ -137,6 +171,17 @@ private slots:
         QTRY_COMPARE(urc.count(),1);
         bool complete=false;engine.send("AT+FAIL",AtRequest::Interactive,[&](const AtResult&r){QCOMPARE(r.status,AtResult::Status::Error);complete=true;});
         QTRY_VERIFY(complete);
+#ifdef Q_OS_WIN
+        // No PPP channel: the modem's SABM for it gets DM, and AT keeps working.
+        QVERIFY(engine.transport().value("pppPort").toString().isEmpty());
+        QCOMPARE(engine.transport().value("pppChannel").toInt(),0);
+        QVERIFY(!peer.opened.contains(2));
+        peer.send(CmuxWire::frame(2,0x3f));
+        QTRY_VERIFY(peer.answers.contains(qMakePair(2,0x0f)));
+        complete=false;engine.send("AT",AtRequest::Interactive,[&](const AtResult&r){QVERIFY(r.ok());complete=true;});QTRY_VERIFY(complete);
+        QCOMPARE(engine.transport().value("state").toString(),QString("cmux"));
+        engine.close();QVERIFY(!peer.binary);
+#else
         const auto port=engine.transport().value("pppPort").toString();QVERIFY(!port.isEmpty());
         const int client=::open(port.toLocal8Bit(),O_RDWR|O_NOCTTY|O_NONBLOCK);QVERIFY(client>=0);
         const QByteArray bytes=QByteArray::fromHex("007ef900ff")+QByteArray(700,'p');
@@ -151,6 +196,8 @@ private slots:
         peer.send(CmuxWire::frame(2,0x3f));
         QTRY_VERIFY(!engine.transport().value("pppPort").toString().isEmpty());
         engine.close();QVERIFY(!peer.binary);QVERIFY(engine.transport().value("pppPort").toString().isEmpty());
+#endif
+        peer.waitListening();
         QVERIFY(engine.open(peer.path,true,&error));complete=false;
         engine.send("AT",AtRequest::Interactive,[&](const AtResult&r){QVERIFY(r.ok());complete=true;});QTRY_VERIFY(complete);
         engine.close();
@@ -170,6 +217,7 @@ private slots:
         Peer peer;peer.binary=true;peer.opened={0,1,2};AtEngine engine;QString err;QVERIFY(engine.open(peer.path,true,&err));bool ready=false;
         engine.attachCmux(1,2,[&](bool ok,const QString&){ready=ok;});QTRY_VERIFY(ready);engine.close();QVERIFY(!peer.binary);
         peer.rejectChannel=1;bool failed=false;
+        peer.waitListening();
         QVERIFY(engine.open(peer.path,true,&err));engine.startCmux("AT#XCMUX=1",1,2,[&](bool ok,const QString&why){QVERIFY(!ok);QVERIFY(!why.isEmpty());failed=true;});
         QTRY_VERIFY(failed);QVERIFY(!engine.isOpen());QVERIFY(!peer.binary);
     }

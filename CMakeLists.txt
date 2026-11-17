@@ -50,11 +50,8 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/app)
 add_subdirectory(src/cli)
-# qmodem-sim serves PTYs, which Windows lacks until it serves named pipes
-# (docs/WINDOWS-PORT.md, phase 4).
-if(NOT WIN32)
-    add_subdirectory(tools/sim)
-endif()
+# qmodem-sim serves PTYs, and named pipes on Windows (serial/PipePort).
+add_subdirectory(tools/sim)
 
 if(QMODEM_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)

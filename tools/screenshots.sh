@@ -18,6 +18,16 @@ OUT=${OUT:-screenshots}
 MODEL=${MODEL:-ec25}
 QMODEM_BIN=${QMODEM_BIN:-$BUILD/src/app/qmodem}
 QMODEM_SIM_BIN=${QMODEM_SIM_BIN:-$BUILD/tools/sim/qmodem-sim}
+# Windows (Git's bash): executables land in the build directory's root, the
+# simulator serves named pipes, and the offscreen platform reads fonts from a
+# directory. Qt's bin directory must be on PATH.
+WINDOWS=0
+case ${OSTYPE:-} in msys* | cygwin*) WINDOWS=1 ;; esac
+if ((WINDOWS)); then
+  [[ -x $QMODEM_BIN || ! -x $BUILD/qmodem.exe ]] || QMODEM_BIN=$BUILD/qmodem.exe
+  [[ -x $QMODEM_SIM_BIN || ! -x $BUILD/qmodem-sim.exe ]] || QMODEM_SIM_BIN=$BUILD/qmodem-sim.exe
+  export QT_QPA_FONTDIR=${QT_QPA_FONTDIR:-C:\\Windows\\Fonts}
+fi
 for bin in "$QMODEM_BIN" "$QMODEM_SIM_BIN"; do
   if [[ ! -x $bin ]]; then
     echo "screenshots.sh: no executable at $bin" >&2
@@ -57,7 +67,12 @@ while IFS='=' read -r key value; do
     NMEA) NMEA=$value ;;
   esac
 done <"$OUT/sim.info"
-if [[ -z $AT || ! -c $AT ]]; then
+valid_at() {
+  [[ -n $AT ]] || return 1
+  if ((WINDOWS)) && [[ $AT == '\\.\pipe\'* ]]; then return 0; fi
+  [[ -c $AT ]]
+}
+if ! valid_at; then
   echo "qmodem-sim published an invalid AT PTY: $AT" >&2
   exit 1
 fi
