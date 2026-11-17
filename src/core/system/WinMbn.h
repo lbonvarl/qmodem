@@ -67,6 +67,10 @@ QString profileXml(const QVariantMap &profile, const QString &subscriberId, cons
 QPair<int, QString> deviceState(const Status &s);
 QString registrationText(int registerState);
 int signalPercent(int signal);
+// A refused connect says only "not in the correct state" (0x8007139F). The usual
+// cause is Windows' roaming control ("Home carrier only", its default) while the
+// modem roams, as an IoT SIM always does: say so, and how to allow it.
+QString connectHint(const QString &error, const Status &s);
 
 } // namespace WinMbn
 

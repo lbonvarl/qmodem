@@ -111,6 +111,22 @@ private slots:
         QCOMPARE(WinMbn::signalPercent(31), 100);
     }
 
+    // What the EC25 met on a roaming IoT SIM with Windows' default roaming control.
+    void connectHint()
+    {
+        const QString refused = QStringLiteral("The group or resource is not in the correct state to perform the requested operation. (0x8007139f)");
+        WinMbn::Status s;
+        s.registerState = 4; // roaming
+        const QString hint = WinMbn::connectHint(refused, s);
+        QVERIFY(hint.contains(QLatin1String("roaming")));
+        QVERIFY(hint.contains(QLatin1String("Roaming options")));
+        QVERIFY(hint.endsWith(QStringLiteral("(%1)").arg(refused)));
+        s.registerState = 3; // home: some other cause, said as it is
+        QCOMPARE(WinMbn::connectHint(refused, s), refused);
+        s.registerState = 4;
+        QCOMPARE(WinMbn::connectHint(QStringLiteral("Access is denied. (0x80070005)"), s), QStringLiteral("Access is denied. (0x80070005)"));
+    }
+
     // This machine: the service answers, with or without a modem, and the client
     // never hands QML a profile's XML or password.
     void live()

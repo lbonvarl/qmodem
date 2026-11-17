@@ -533,9 +533,14 @@ Also:
   signal scale, and a live query of the service.
 - All 21 suites pass.
 
-**Not checked: connecting.** Bringing the link up routes the PC's traffic over the EC25, which
-is registered as roaming. It is left to the user, and so are creating, editing or deleting a
-profile, and the radio switch.
+**Connecting, tried by the user:** Connect failed with `0x8007139F` ("not in the correct state",
+`ERROR_INVALID_STATE`). Windows' roaming control for the interface is "Internet Always On: Home
+carrier only" (`netsh mbn show dataroamcontrol`), its default, and the EC25 roams: an IoT SIM
+roams everywhere. Windows refuses the link, and the API names no reason. qmodem now says so on
+that error while roaming (`WinMbn::connectHint`). Allowing roaming is the user's choice, in
+Settings > Network & internet > Cellular > Roaming options, or with
+`netsh mbn set dataroamcontrol`. The mobile broadband API has no call for it. A connection with
+roaming allowed, and creating, editing or deleting a profile, are not checked yet.
 
 ## Packaging and size budget
 

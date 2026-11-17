@@ -405,6 +405,16 @@ int signalPercent(int signal)
     return signal < 0 ? -1 : qBound(0, signal * 100 / 31, 100);
 }
 
+QString connectHint(const QString &error, const Status &s)
+{
+    const bool invalidState = error.contains(QLatin1String("0x8007139f"), Qt::CaseInsensitive);
+    const bool roaming = s.registerState == MBN_REGISTER_STATE_ROAMING || s.registerState == MBN_REGISTER_STATE_PARTNER;
+    if (!invalidState || !roaming) return error;
+    return QStringLiteral("Windows refused to connect while the modem is roaming. Its roaming control is probably "
+                          "\"Home carrier only\" (netsh mbn show dataroamcontrol): allow roaming in Settings > Network & "
+                          "internet > Cellular > Roaming options, if the SIM's roaming costs allow it. (%1)").arg(error);
+}
+
 } // namespace WinMbn
 
 #endif // Q_OS_WIN

@@ -263,7 +263,7 @@ void NetworkManagerClient::connectProfile(const QString &uuid)
     setBusy(+1);
     QString error;
     if (!WinMbn::connectProfile(m_interfaceId, uuid, &error)) {
-        finish(QStringLiteral("connect"), false, error);
+        finish(QStringLiteral("connect"), false, WinMbn::connectHint(error, WinMbn::query()));
         return;
     }
     // Activating, then activated; deactivated after it tried (or after 15 s) is a failure.
