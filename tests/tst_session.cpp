@@ -608,6 +608,21 @@ private slots:
         QVERIFY(qAbs(gnss.fix().value("lat").toDouble() - 48.858) < 0.01);
         QVERIFY(gnss.constellations().contains(QStringLiteral("GLONASS")));
         QVERIFY(gnss.satellitesUsed() > 0);
+
+        // A recorded track lands in the state directory: the raw NMEA and its GPX.
+        gnss.startRecording();
+        QVERIFY(gnss.recording());
+        const QString base = gnss.recordingPath();
+        QVERIFY(base.startsWith(home.filePath(QStringLiteral("state/qmodem/tracks/"))));
+        const qsizetype points = gnss.track().size();
+        QTRY_VERIFY_WITH_TIMEOUT(gnss.track().size() >= points + 2, 5000);
+        gnss.stopRecording();
+        QFile gpx(base + QStringLiteral(".gpx"));
+        QVERIFY(gpx.open(QIODevice::ReadOnly));
+        QVERIFY(gpx.readAll().count("<trkpt") >= 2);
+        QFile nmea(base + QStringLiteral(".nmea"));
+        QVERIFY(nmea.open(QIODevice::ReadOnly));
+        QVERIFY(nmea.readAll().contains("$GPRMC"));
     }
 
 private:

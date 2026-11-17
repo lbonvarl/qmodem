@@ -111,13 +111,15 @@ Page {
             Label { text: qsTr("Theme"); dim: true; Layout.preferredWidth: Math.round(132 * Theme.scale) }
             QCombo {
                 Layout.fillWidth: true
-                items: [{ value: "", label: qsTr("Follow Omarchy") }].concat(Theme.availableThemes.map(t => ({ value: t, label: t })))
+                items: [{ value: "", label: Qt.platform.os === "windows" ? qsTr("Default") : qsTr("Follow Omarchy") }].concat(Theme.availableThemes.map(t => ({ value: t, label: t })))
                 selectedValue: App.settings.theme
                 onPicked: (v) => App.settings.theme = v
             }
         }
         Label {
-            text: qsTr("Following Omarchy reads ~/.local/state/omarchy/current/theme and switches live with `omarchy theme set`. Colours can be overridden in ~/.config/qmodem/theme.toml.")
+            text: Qt.platform.os === "windows"
+                  ? qsTr("Colours can be overridden in %1.").arg(App.displayPath(App.themeOverrideFile()))
+                  : qsTr("Following Omarchy reads ~/.local/state/omarchy/current/theme and switches live with `omarchy theme set`. Colours can be overridden in %1.").arg(App.displayPath(App.themeOverrideFile()))
             dim: true
             wrapMode: Text.WordWrap
             font.pixelSize: Theme.caption
@@ -146,7 +148,7 @@ Page {
             onToggled: (on) => App.settings.mapTint = on
         }
         Label {
-            text: qsTr("Public OpenStreetMap tiles are fine for personal use (cached in ~/.cache/qmodem/tiles, attribution shown). Use your own tile server for heavier use.")
+            text: qsTr("Public OpenStreetMap tiles are fine for personal use (cached in %1, attribution shown). Use your own tile server for heavier use.").arg(App.displayPath(App.tileCacheDirectory()))
             dim: true
             wrapMode: Text.WordWrap
             font.pixelSize: Theme.caption

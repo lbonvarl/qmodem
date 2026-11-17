@@ -549,7 +549,7 @@ QString EsimService::jobFile(const QString &name, const QByteArray &contents)
 QString EsimService::refusal(const QString &tool, bool write) const
 {
     if (busy()) return tr("Another eSIM operation is running");
-    if (tool == QLatin1String("ipa") ? !ipaAvailable() : !toolAvailable()) return tr("%1 is not installed (package kigen-sdk)").arg(tool);
+    if (tool == QLatin1String("ipa") ? !ipaAvailable() : !toolAvailable()) return LpaRunner::notInstalled(tool);
     if (!m_modem->ready()) return tr("No modem session");
     if (m_modem->busyActions().contains(QStringLiteral("euicc"))) return tr("The eUICC is being read; try again in a moment");
     if (write && m_settings->readOnly()) return tr("Read-only mode is on: turn it off to change the eSIM");

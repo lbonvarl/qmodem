@@ -182,7 +182,9 @@ Page {
         }
         Label {
             visible: !App.esim.toolAvailable
-            text: qsTr("Profile changes run the Kigen SDK's lpa and ipa (package kigen-sdk). Reading the eUICC works without them.")
+            text: Qt.platform.os === "windows"
+                  ? qsTr("Profile changes run the Kigen SDK's lpa.exe and ipa.exe: put the SDK's folder on PATH or in KIGEN_SDK. Reading the eUICC works without them.")
+                  : qsTr("Profile changes run the Kigen SDK's lpa and ipa (package kigen-sdk). Reading the eUICC works without them.")
             dim: true
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

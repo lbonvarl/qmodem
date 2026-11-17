@@ -24,9 +24,9 @@
 #include <QTimer>
 #include <QtTest>
 
-// ApduBridge authenticates its TCP clients through Linux /proc (and fails closed
-// elsewhere), so tests that connect a client run on Linux only.
-#ifdef Q_OS_LINUX
+// ApduBridge authenticates its TCP clients through Linux /proc or Windows' TCP
+// table (and fails closed on macOS), so tests that connect a client run there only.
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
 #define REQUIRE_PEER_CHECK()
 #else
 #define REQUIRE_PEER_CHECK() QSKIP("the APDU bridge authenticates TCP peers through Linux /proc")
@@ -732,6 +732,15 @@ private slots:
             "<log level=\"INFO\">Operation took 0 ms</log>\n<exit code=\"0\" description=\"OK\"/>\n");
         QCOMPARE(Ndxml::program(recs), QStringLiteral("ipa"));
         QCOMPARE(Ndxml::decode(QStringLiteral("getEid"), recs).value("eid").toString(), kEid);
+        // ipa 0.7.2 (the Windows build) prints it as data, as lpa does.
+        recs = records(
+            "<request program=\"ipa\" command=\"getEid\" sdkVersion=\"0.7.2\"/>\n"
+            "<data>89049032123451234512345678901235</data>\n<response result=\"OK\"/>\n"
+            "<log level=\"INFO\">Operation took 15 ms</log>\n<exit code=\"0\" description=\"OK\"/>\n");
+        QCOMPARE(Ndxml::decode(QStringLiteral("getEid"), recs).value("eid").toString(), kEid);
+        recs = records("<request program=\"ipa\" command=\"getEid\" sdkVersion=\"0.7.2\"/>\n"
+                       "<data>89049032123451234512345678901235</data>\n<response result=\"ERROR\" message=\"no card\"/>\n");
+        QVERIFY(!Ndxml::decode(QStringLiteral("getEid"), recs).contains("eid"));
 
         // list: one EimConfigurationData per <data>; a NULL is an empty element.
         recs = records(

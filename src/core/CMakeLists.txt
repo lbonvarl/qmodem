@@ -12,10 +12,11 @@ target_link_libraries(qmodemcore PUBLIC Qt6::Core Qt6::Network Qt6::DBus)
 if(APPLE)
     target_link_libraries(qmodemcore PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
-# Windows reads its device tree (SetupAPI, the configuration manager) and follows
-# plug and unplug through CM_Register_Notification.
+# Windows reads its device tree (SetupAPI, the configuration manager), follows
+# plug and unplug through CM_Register_Notification, and finds the APDU bridge's
+# client in the TCP table (IP Helper).
 if(WIN32)
-    target_link_libraries(qmodemcore PUBLIC setupapi cfgmgr32)
+    target_link_libraries(qmodemcore PUBLIC setupapi cfgmgr32 iphlpapi)
 endif()
 target_compile_definitions(qmodemcore PUBLIC
     QMODEM_VERSION="${PROJECT_VERSION}${QMODEM_VERSION_SUFFIX}"

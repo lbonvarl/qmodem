@@ -9,11 +9,16 @@ TileNetworkAccessManager::TileNetworkAccessManager(QObject *parent)
     : QNetworkAccessManager(parent)
 {
     auto *cache = new QNetworkDiskCache(this);
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/qmodem/tiles");
+    const QString dir = cacheDirectory();
     QDir().mkpath(dir);
     cache->setCacheDirectory(dir);
     cache->setMaximumCacheSize(200LL * 1024 * 1024);
     setCache(cache);
+}
+
+QString TileNetworkAccessManager::cacheDirectory()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/qmodem/tiles");
 }
 
 QNetworkReply *TileNetworkAccessManager::createRequest(Operation op, const QNetworkRequest &request, QIODevice *data)

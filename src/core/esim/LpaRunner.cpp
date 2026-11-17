@@ -83,11 +83,28 @@ QString LpaRunner::locate(const QString &tool, const QStringList &extraDirs)
     // (/usr/bin:/bin:...), without /usr/local/bin or Homebrew's directory.
     QStringList dirs = extraDirs;
     if (dirs.isEmpty()) {
+#ifdef Q_OS_WIN
+        // The Windows SDK is a ZIP unpacked anywhere: next to qmodem, or the folder
+        // KIGEN_SDK names. findExecutable adds .exe.
+        dirs = { QCoreApplication::applicationDirPath() };
+        const QString sdk = qEnvironmentVariable("KIGEN_SDK");
+        if (!sdk.isEmpty()) dirs << sdk;
+#else
         dirs = { QStringLiteral("/usr/local/bin"), QStringLiteral("/opt/homebrew/bin"),
                  QStringLiteral("/opt/kigen-sdk/bin"), QDir::homePath() + QStringLiteral("/.local/bin"),
                  QCoreApplication::applicationDirPath() };
+#endif
     }
     return QStandardPaths::findExecutable(tool, dirs);
+}
+
+QString LpaRunner::notInstalled(const QString &tool)
+{
+#ifdef Q_OS_WIN
+    return tr("%1.exe was not found: unpack the Kigen SDK for Windows and put its folder on PATH or in KIGEN_SDK").arg(tool);
+#else
+    return tr("%1 is not installed (package kigen-sdk)").arg(tool);
+#endif
 }
 
 QString LpaRunner::versionOf(const QString &program, QString *banner)
@@ -107,7 +124,11 @@ QString LpaRunner::versionOf(const QString &program, QString *banner)
 
 bool LpaRunner::takesNoNotifications(const QString &tool, const QString &command)
 {
+#ifdef Q_OS_WIN
+    if (QFileInfo(tool).completeBaseName().compare(QLatin1String("ipa"), Qt::CaseInsensitive) != 0) return true; // ipa.exe
+#else
     if (QFileInfo(tool).fileName() != QLatin1String("ipa")) return true;
+#endif
     static const QStringList commands = { QStringLiteral("listProfiles"), QStringLiteral("getEid"), QStringLiteral("poll"),
                                           QStringLiteral("emergency"), QStringLiteral("fallback"),
                                           QStringLiteral("rollback"), QStringLiteral("reset") };
@@ -140,7 +161,7 @@ bool LpaRunner::start(const QStringList &args, quint16 port, QString *error)
         return false;
     }
     if (m_program.isEmpty()) {
-        if (error) *error = tr("lpa is not installed (package kigen-sdk)");
+        if (error) *error = notInstalled(QStringLiteral("lpa"));
         return false;
     }
     delete m_process;

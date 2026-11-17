@@ -129,6 +129,8 @@ public:
     void setForcedTheme(const QString &name) { m_forced = name; reload(); }
 
     static QColor parseColor(const QString &value, const QColor &fallback = {});
+    // qmodem's own colour overrides: ~/.config/qmodem/theme.toml.
+    static QString overrideFile();
 
 signals:
     void changed();

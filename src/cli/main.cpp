@@ -24,6 +24,7 @@
 #include "library/CommandLibrary.h"
 #include "modems/ModemDriver.h"
 #include "system/NetworkManagerClient.h"
+#include "util/Paths.h"
 #include "util/Settings.h"
 #include "util/Signals.h"
 
@@ -38,7 +39,9 @@
 #include <functional>
 #include <memory>
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -133,14 +136,29 @@ void collect(AtEngine *engine, std::shared_ptr<ModemDriver> driver, const QStrin
 // Turns the terminal's echo off while it lives (a confirmation code typed at
 // the prompt), when standard input is one.
 #ifdef Q_OS_WIN
-// Windows stub until SetConsoleMode replaces it (docs/WINDOWS-PORT.md, phase 5):
-// the code is echoed.
+// The console's echo, when standard input is a console (not a pipe or a file).
 class EchoOff
 {
 public:
-    explicit EchoOff(bool) {}
+    explicit EchoOff(bool wanted)
+    {
+        m_input = GetStdHandle(STD_INPUT_HANDLE);
+        if (!wanted || m_input == INVALID_HANDLE_VALUE || !GetConsoleMode(m_input, &m_saved)) return;
+        m_active = SetConsoleMode(m_input, m_saved & ~DWORD(ENABLE_ECHO_INPUT));
+    }
+    ~EchoOff()
+    {
+        if (!m_active) return;
+        SetConsoleMode(m_input, m_saved);
+        fputc('\n', stderr); // the newline the user typed was not echoed
+    }
     EchoOff(const EchoOff &) = delete;
     EchoOff &operator=(const EchoOff &) = delete;
+
+private:
+    HANDLE m_input = INVALID_HANDLE_VALUE;
+    DWORD m_saved = 0;
+    bool m_active = false;
 };
 #else
 class EchoOff
@@ -186,6 +204,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qmodem"));
+    Paths::followConfigHome();
     QCoreApplication::setOrganizationName(QStringLiteral("qmodem"));
     QCoreApplication::setApplicationVersion(QStringLiteral(QMODEM_VERSION));
 
@@ -396,7 +415,7 @@ int main(int argc, char *argv[])
         if (toolArgs.isEmpty())
             return fail(QStringLiteral("usage: qmodemctl esim [--tool ipa] <command> [options], e.g. qmodemctl esim listProfiles --all"));
         const QString tool = LpaRunner::locate(cli.value(toolOpt));
-        if (tool.isEmpty()) return fail(QStringLiteral("%1 is not installed (package kigen-sdk)").arg(cli.value(toolOpt)));
+        if (tool.isEmpty()) return fail(LpaRunner::notInstalled(cli.value(toolOpt)));
         const bool write = cli.isSet(writeOpt);
         // Read-only: notifications would be delivered and then removed from the card.
         if (!write && !toolArgs.contains(QStringLiteral("--no-notifications"))

@@ -12,7 +12,13 @@
 
 #include <memory>
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#include <vector>
+
+#include <winsock2.h>
+#include <windows.h>
+#include <iphlpapi.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -46,7 +52,57 @@ QByteArray placeholderAtr()
     return QByteArray(1, '\0');
 }
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+// The process at the client end of a loopback TCP connection, from the TCP table
+// (the bridge listens on 127.0.0.1 only). 0 when it is not listed.
+DWORD tcpClientProcess(quint16 clientPort, quint16 serverPort)
+{
+    std::vector<char> buffer;
+    ULONG size = 16384;
+    DWORD rc = ERROR_INSUFFICIENT_BUFFER;
+    for (int attempt = 0; attempt < 4 && rc == ERROR_INSUFFICIENT_BUFFER; ++attempt) {
+        buffer.resize(size);
+        rc = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+    }
+    if (rc != NO_ERROR) return 0;
+    // Ports are in network byte order in the low 16 bits.
+    const auto port = [](DWORD p) { return quint16(((p & 0xff) << 8) | ((p >> 8) & 0xff)); };
+    const auto *table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(buffer.data());
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        const MIB_TCPROW_OWNER_PID &row = table->table[i];
+        if (port(row.dwLocalPort) == clientPort && port(row.dwRemotePort) == serverPort) return row.dwOwningPid;
+    }
+    return 0;
+}
+
+// The user a process runs as, as the SID of its token.
+std::vector<char> processUser(HANDLE process)
+{
+    std::vector<char> user;
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return user;
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    user.resize(size);
+    if (!size || !GetTokenInformation(token, TokenUser, user.data(), size, &size)) user.clear();
+    CloseHandle(token);
+    return user;
+}
+
+// Whether the process runs as this user. A process we may not even query (another
+// user's, or an elevated one) is not.
+bool sameUser(DWORD pid)
+{
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return false;
+    const std::vector<char> theirs = processUser(process);
+    CloseHandle(process);
+    const std::vector<char> mine = processUser(GetCurrentProcess());
+    if (theirs.empty() || mine.empty()) return false;
+    return EqualSid(reinterpret_cast<const TOKEN_USER *>(theirs.data())->User.Sid,
+                    reinterpret_cast<const TOKEN_USER *>(mine.data())->User.Sid);
+}
+#else
 QString readLink(const QString &path)
 {
     char buf[256];
@@ -476,13 +532,15 @@ void ApduBridge::closeChannels(std::function<void()> done)
 // The connection must come from this user, and from the expected process
 // when one is set: the client's socket is looked up in /proc/net/tcp and its
 // inode among the process's file descriptors. macOS has no /proc and fails
-// closed; so does Windows until the TCP table replaces it (docs/WINDOWS-PORT.md,
-// phase 5).
+// closed. Windows' TCP table names the process that owns the client's end.
 QString ApduBridge::checkPeer(QTcpSocket *socket) const
 {
 #ifdef Q_OS_WIN
-    Q_UNUSED(socket);
-    return tr("the peer check is not supported on Windows yet");
+    const DWORD pid = tcpClientProcess(socket->peerPort(), socket->localPort());
+    if (!pid) return tr("the connection is not listed in the TCP table");
+    if (!sameUser(pid)) return tr("connection from another user (process %1)").arg(pid);
+    if (m_expectedPid <= 0 || qint64(pid) == m_expectedPid) return {};
+    return tr("the connection does not belong to process %1").arg(m_expectedPid);
 #else
     const quint16 clientPort = socket->peerPort();
     const quint16 serverPort = socket->localPort();

@@ -2,9 +2,21 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSettings>
 #include <QStandardPaths>
 
 namespace Paths {
+
+// QSettings' INI files follow XDG_CONFIG_HOME on Linux and macOS, not on Windows
+// (%APPDATA%). Make them follow it there too, so tools and screenshot runs can use
+// a clean settings file. Call before the first Settings is created.
+inline void followConfigHome()
+{
+#ifdef Q_OS_WIN
+    const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (QDir::isAbsolutePath(xdg)) QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::cleanPath(xdg));
+#endif
+}
 
 inline QString genericStateLocation()
 {

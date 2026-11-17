@@ -87,7 +87,10 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text) const;
     Q_INVOKABLE void openUrl(const QString &url) const;
     Q_INVOKABLE QString stateDirectory() const;
-    // For display: the home directory shown as ~.
+    Q_INVOKABLE QString tileCacheDirectory() const;
+    Q_INVOKABLE QString themeOverrideFile() const;
+    // For display: the home directory shown as ~ (on Windows, %LOCALAPPDATA% and
+    // %APPDATA% with backslashes).
     Q_INVOKABLE QString displayPath(const QString &path) const;
 
 signals:

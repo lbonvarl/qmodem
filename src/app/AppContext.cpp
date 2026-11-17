@@ -1,6 +1,7 @@
 #include "AppContext.h"
 
 #include "Theme.h"
+#include "TileNetwork.h"
 #include "controller/GnssController.h"
 #include "controller/ModemController.h"
 #include "library/CommandLibrary.h"
@@ -137,6 +138,15 @@ QString AppContext::modemProfileDirectory() const
 
 QString AppContext::displayPath(const QString &path) const
 {
+#ifdef Q_OS_WIN
+    const QString clean = QDir::cleanPath(path);
+    for (const char *var : { "LOCALAPPDATA", "APPDATA", "USERPROFILE" }) {
+        const QString base = QDir::cleanPath(QDir::fromNativeSeparators(qEnvironmentVariable(var)));
+        if (base.isEmpty() || !clean.startsWith(base + u'/', Qt::CaseInsensitive)) continue;
+        return QDir::toNativeSeparators(QStringLiteral("%%1%").arg(QLatin1String(var)) + clean.mid(base.size()));
+    }
+    return QDir::toNativeSeparators(clean);
+#endif
     const QString home = QDir::homePath();
     if (path.startsWith(home + u'/')) return QStringLiteral("~") + path.mid(home.size());
     return path;
@@ -244,4 +254,14 @@ void AppContext::openUrl(const QString &url) const
 QString AppContext::stateDirectory() const
 {
     return Paths::privateStateDir();
+}
+
+QString AppContext::tileCacheDirectory() const
+{
+    return TileNetworkAccessManager::cacheDirectory();
+}
+
+QString AppContext::themeOverrideFile() const
+{
+    return Theme::overrideFile();
 }

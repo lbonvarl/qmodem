@@ -25,12 +25,17 @@ QString omarchyStateDir()
     return state + QStringLiteral("/omarchy/current");
 }
 
-// Without fontconfig (macOS): a monospace family that exists, so QML does not
-// fall back to the proportional UI font.
+// Without fontconfig (macOS, Windows): a monospace family that exists, so QML does
+// not fall back to the proportional UI font.
 QString fixedPitchFamily()
 {
     const QStringList installed = QFontDatabase::families();
+#ifdef Q_OS_WIN
+    // Cascadia Mono comes with Windows Terminal and recent Windows 11, Consolas with every Windows.
+    for (const QString &family : { QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas") })
+#else
     for (const QString &family : { QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("Menlo"), QStringLiteral("Monaco") })
+#endif
         if (installed.contains(family)) return family;
     return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
 }
@@ -76,13 +81,22 @@ const QHash<QString, qreal> &defaultTokens()
 
 } // namespace
 
+QString Theme::overrideFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/qmodem/theme.toml");
+}
+
 Theme::Theme(Settings *settings, QObject *parent)
     : QObject(parent)
     , m_settings(settings)
 {
+#ifdef Q_OS_WIN
+    m_systemMonospace = fixedPitchFamily(); // no fontconfig
+#else
     const ProcessResult fc = Process::runSync(QStringLiteral("fc-match"),
                                               { QStringLiteral("-f"), QStringLiteral("%{family[0]}"), QStringLiteral("monospace") }, 2000);
     m_systemMonospace = fc.ok() ? QString::fromUtf8(fc.out).trimmed() : fixedPitchFamily();
+#endif
     registerIconFont();
 
     m_debounce.setSingleShot(true);
@@ -187,8 +201,7 @@ void Theme::reload()
         if (col.isValid()) m_colors.insert(it.key(), col);
     }
     // qmodem-specific overrides (any colors.toml key).
-    const TomlLite::Table own = TomlLite::parseFile(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                                                    + QStringLiteral("/qmodem/theme.toml"));
+    const TomlLite::Table own = TomlLite::parseFile(overrideFile());
     for (auto it = own.cbegin(); it != own.cend(); ++it) {
         const QColor col = parseColor(it.value().toString());
         if (col.isValid()) m_colors.insert(it.key(), col);

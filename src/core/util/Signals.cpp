@@ -5,11 +5,35 @@
 
 #ifdef Q_OS_WIN
 
-// Windows stub until a console control handler replaces it (docs/WINDOWS-PORT.md,
-// phase 5): Ctrl+C and closing the console end the process without the shutdown.
+#include <atomic>
+
+#include <windows.h>
+
+namespace {
+
+std::atomic<bool> g_installed{false};
+HANDLE g_finished = nullptr; // set when the context, and so the event loop, is gone
+
+// Runs on a thread of its own. Ctrl+C and Ctrl+Break: quit the event loop, as
+// SIGINT does. Closing the console, logging off or shutting down: Windows ends
+// the process when this returns, so quit and wait for the shutdown first (it
+// allows about five seconds).
+BOOL WINAPI onConsoleEvent(DWORD event)
+{
+    QMetaObject::invokeMethod(QCoreApplication::instance(), &QCoreApplication::quit, Qt::QueuedConnection);
+    if (event == CTRL_CLOSE_EVENT || event == CTRL_LOGOFF_EVENT || event == CTRL_SHUTDOWN_EVENT)
+        WaitForSingleObject(g_finished, 4500);
+    return TRUE;
+}
+
+} // namespace
+
 void quitOnSignals(QObject *context)
 {
-    Q_UNUSED(context);
+    if (g_installed.exchange(true)) return;
+    g_finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    QObject::connect(context, &QObject::destroyed, [] { SetEvent(g_finished); });
+    SetConsoleCtrlHandler(onConsoleEvent, TRUE);
 }
 
 #else

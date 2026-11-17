@@ -2,6 +2,7 @@
 #include "QmlTypes.h"
 #include "Theme.h"
 #include "TileNetwork.h"
+#include "util/Paths.h"
 #include "util/Settings.h"
 #include "util/Signals.h"
 
@@ -21,6 +22,7 @@ int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("qmodem"));
+    Paths::followConfigHome();
     QGuiApplication::setOrganizationName(QStringLiteral("qmodem"));
     QGuiApplication::setApplicationVersion(QStringLiteral(QMODEM_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("qmodem"));
