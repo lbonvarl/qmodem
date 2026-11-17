@@ -25,7 +25,8 @@ qmodem/
 │   ├── cinterion/            ELS61-E R2 band, RAT, serving/neighbor cell, IP and health parsers
 │   ├── gnss/                 NmeaDecoder
 │   ├── library/              CommandLibrary (JSON, risk classification, build, completion)
-│   ├── serial/               SerialPort (raw termios + QSocketNotifier; Win32 overlapped I/O on Windows)
+│   ├── serial/               SerialPort (raw termios + QSocketNotifier; Win32 overlapped I/O on Windows), Cmux,
+│   │                         Pty (PTY pairs), PipePort (Windows: named pipe server in place of a PTY master)
 │   ├── system/               ModemManagerClient (mmcli -J), NetworkManagerClient (nmcli),
 │   │                         SystemStatus (+ pkexec helper), NetStats, Notifier, Process
 │   ├── terminal/             TerminalModel (AT console model)
@@ -42,7 +43,7 @@ qmodem/
 │   ├── shaders/maptint.frag  map tile recolouring (compiled with qt_add_shaders)
 │   └── qml/                  Main, Fmt/Icons/Ui singletons, components/, pages/
 ├── src/cli/                  qmodemctl
-├── tools/sim/                qmodem-sim (PTY simulator, --model ec25|eg91|wp76|nrf9151*|els61, --euicc sgp22|sgp32), wp76.at, els61.at and eg91.at (recorded answers)
+├── tools/sim/                qmodem-sim (PTY simulator, named pipes on Windows, --model ec25|eg91|wp76|nrf9151*|els61, --euicc sgp22|sgp32), wp76.at, els61.at and eg91.at (recorded answers)
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tools/icons/render.sh     renders the app icon's PNGs and packaging/macos/qmodem.icns from data/icons/*.svg
 ├── tests/                    QtTest suites
@@ -311,7 +312,7 @@ ctest --test-dir build --output-on-failure
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 | `tst_screenshots` | Screenshot driver success and failure handling with stand-in simulator/app processes, including stale and missing images |
 | `tst_windiscovery` | Windows only: COM ports, USB ids, interfaces and roles from hand-built device-tree node chains (Thingy:91 X, EC25, FTDI, a motherboard port), and this machine's tree |
-| `tst_serialport` | Windows only: the Win32 SerialPort backend against a named pipe server (exchange, binary and 1 MiB transfers, peer gone, busy port, stalled reader, close inside `dataReceived`) |
+| `tst_serialport` | Windows only: the Win32 SerialPort backend against a named pipe server (exchange, binary and 1 MiB transfers, peer gone, busy port, stalled reader, close inside `dataReceived`), and PipePort (clients coming and going, busy, output dropped while nobody is connected, the 64 KiB queue) |
 
 Tests don't touch your settings: session suites use isolated temporary XDG and QSettings paths.
 
@@ -355,7 +356,8 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_
   ctest --test-dir build-asan --output-on-failure
 ```
 
-**Without hardware:** `qmodem-sim [--model wp76] [--euicc sgp32]` prints its PTYs. Run
+**Without hardware:** `qmodem-sim [--model wp76] [--euicc sgp32]` prints its PTYs (on Windows,
+its named pipes: `AT=\\.\pipe\qmodem-<pid>-1`). Run
 `qmodem --no-system --at … --nmea …`, or `tools/screenshots.sh build` to render every page into
 `screenshots/`. Use `MODEL=wp76`, `MODEL=nrf9151`, `MODEL=nrf9151-sm`, `MODEL=nrf9151-at`,
 `MODEL=els61` or `MODEL=eg91`, `EUICC=sgp32`, `PAGES="radio gnss"`, `SIZE=1440x2400`,

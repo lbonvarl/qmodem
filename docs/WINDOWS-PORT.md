@@ -1,9 +1,10 @@
 # Windows 11 port: plan
 
 Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles), 2 (the
-serial port) and 3 (discovery and the port picker) are done on the `windows-port` branch, see
-[Phase 1 status](#phase-1-status), [Phase 2 status](#phase-2-status) and
-[Phase 3 status](#phase-3-status). Sizes marked "estimate" are not measured on Windows.
+serial port), 3 (discovery and the port picker) and 4 (simulator and tests) are done on the
+`windows-port` branch, see [Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status),
+[Phase 3](#phase-3-status) and [Phase 4](#phase-4-status). Sizes marked "estimate" are not
+measured on Windows.
 
 ## Decision
 
@@ -29,7 +30,7 @@ concentrated:
 | Serial port (`serial/SerialPort`, 118 lines) | termios, `QSocketNotifier` | Win32 backend: `CreateFileW` on `\\.\COMn`, overlapped I/O, best-effort `SetCommState`, loss on unplug |
 | Discovery (`device/Discovery`, 386 lines) | sysfs on Linux, I/O Registry on macOS | SetupAPI: COM ports with USB ids, serial number and interface number (`MI_xx`), mapped to profiles as today |
 | Port list hot-plug (`device/SerialPorts`) | Watches `/dev` | Device-change notification, or a poll |
-| Simulator and tests (`serial/Pty`, `tools/sim`, 5 test suites) | PTYs | Named pipes, opened by the same Win32 backend; a "virtual port pair" helper for the tests |
+| Simulator and tests (`serial/Pty`, `tools/sim`, 5 test suites) | PTYs | Named pipes, opened by the same Win32 backend; a "virtual port pair" helper for the tests (done in phase 4: `serial/PipePort`) |
 | CMUX PPP port (`serial/Cmux`) | A PTY for `pppd` | Not available; the AT and GNSS channels are unaffected (done in phase 2: no PPP channel is opened) |
 | Signals (`util/Signals`) | `sigaction`, `socketpair` | Console control handler |
 | `qmodemctl` hidden input | termios | `SetConsoleMode` |
@@ -83,12 +84,13 @@ offscreen (`windows-tests` artifact).
 | `serial/Cmux.cpp` | No PTY: a layout with a PPP channel (two channels or more, the Nordic one) fails to connect, "The CMUX PPP serial port is not supported on Windows yet". It should leave the PPP channel out instead, as the table above plans | Phase 2 (done) |
 | `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`, done) |
 | `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 (done) |
-| `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 |
+| `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 (done: stays a stub, `serial/PipePort` takes its place) |
 | `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 |
 | `cli/main.cpp` (`EchoOff`) | Does nothing: a confirmation code typed at the prompt is echoed | Phase 5 |
 | `esim/ApduBridge.cpp` (`checkPeer`) | Fails closed, as on macOS: "the peer check is not supported on Windows yet" | Phase 5 |
 
-**Left out of the Windows build until phase 4** (`if(NOT WIN32)` in `CMakeLists.txt` and
+**Left out of the Windows build until phase 4** (in the build since, except `tst_pty`; see
+[Phase 4 status](#phase-4-status)) (`if(NOT WIN32)` in `CMakeLists.txt` and
 `tests/CMakeLists.txt`): `tools/sim`, `tst_pty`, `tst_atengine`, `tst_cmux`, `tst_session`,
 `tst_nordic` and `tst_screenshots`. **Skipped cases:** 23 in `tst_esim` (12 need the bridge's
 peer check, 6 `qmodem-sim`, 5 the POSIX shell stand-ins for `lpa`), 6 in `tst_system` (the fake
@@ -246,6 +248,78 @@ the GitHub Actions minutes are running low.
 - **`windows.yml` is disabled** (`gh workflow disable Windows`, 2026-11-17) while the GitHub
   Actions minutes are low, so it has not run on phase 3. Turn it back on with
   `gh workflow enable Windows`.
+
+## Phase 4 status
+
+Done on 2026-11-17, on `windows-port`, on the test PC. Tested locally only: `windows.yml` is
+disabled, so CI has not run it.
+
+**What was done:**
+
+- **`serial/PipePort`** (Windows only): the server end of a virtual serial port, a named pipe
+  `\\.\pipe\qmodem-<pid>-<n>` that `SerialPort` opens as it opens a COM port. It is where Linux
+  and macOS use a PTY's master side.
+  - It serves one client at a time; a second opener is told "busy".
+  - When the client leaves, it listens again.
+  - Output written while no client is connected is dropped, as opening a PTY flushes it.
+  - At most 64 KiB is kept queued, as `qmodem-sim` keeps for a PTY.
+  - It takes callbacks rather than signals, so neither `tools/sim` nor the tests need moc for it.
+- **`qmodem-sim`** builds on Windows and serves its AT and NMEA ports on two pipes. It prints
+  `AT=\\.\pipe\…` as on POSIX, with stdout in binary mode so readers splitting on `\n` get no
+  `\r`. Its protocol code is unchanged.
+- **Test suites now in the Windows build:**
+  - `tst_atengine`, `tst_cmux` and the silent port in `tst_nordic` play the modem on a
+    `PipePort`.
+  - `tst_session`, `tst_nordic` and `tst_esim` start `qmodem-sim`.
+  - `tst_session` freezes the simulator by suspending its threads, where POSIX sends `SIGSTOP`.
+  - On Windows `tst_cmux` and `tst_nordic` check that no PPP channel is opened and that the
+    modem's SABM for it gets DM.
+  - `tst_serialport` gains two `PipePort` cases.
+- **`tools/screenshots.sh`** runs under Git's bash. On Windows it takes the executables from the
+  build directory's root, accepts a pipe path as the AT port and points `QT_QPA_FONTDIR` at
+  `C:\Windows\Fonts`. `tst_screenshots` runs with Git's bash, never WSL's.
+
+**Checked:**
+
+- All 20 suites pass on the test PC, with no compiler warning. The simulator and virtual-port
+  suites also passed two runs in a row.
+- `qmodemctl --port \\.\pipe\qmodem-<pid>-1 at ATI` answers from the simulator, twice in a row
+  (the pipe listens again between clients).
+- The GUI against the simulator: `MODEL=ec25 PAGES="overview gnss" tools/screenshots.sh build`
+  renders both pages. On the GNSS page, AT and NMEA arrive on their own pipes, with a 3D fix,
+  the map and the sky view.
+
+**What the plan had wrong or did not say:**
+
+- **A pipe server needs a turn of its event loop to see a client leave** and listen again. A
+  test that closes and reopens the same path at once, with the server in the same thread, must
+  let it run first (`Peer::waitListening` in `tst_cmux`). Likewise a server's output is
+  dropped until it has seen the client arrive (`FakeModem::connected` in `tst_atengine`). A
+  PTY has neither gap.
+- **`tst_esim`'s service cases needed a shell, not only the simulator:** they write POSIX
+  shell stand-ins for `lpa`, and on Windows their `PATH` edit (`:`-separated) also hid Qt's
+  DLLs from the simulator. They skip with the other stand-in cases.
+- **On Windows `tools/screenshots.sh` uses the real settings file**
+  (`%APPDATA%\qmodem\qmodem.ini`): QSettings ignores `XDG_CONFIG_HOME` there, so the
+  documented clean-settings run is not available yet (phase 5, paths).
+- A truncating `char(0x81)` cast in `tools/sim` warned under MSVC (C4310). It is now a
+  character literal with the same value.
+
+**Still skipped on Windows:**
+
+- `tst_pty`: it tests PTYs themselves.
+- 21 cases in `tst_esim`: 12 need the bridge's peer check (phase 5), and 9 need the POSIX shell
+  stand-ins for `lpa` and `ipa`.
+- 6 cases in `tst_system`: the fake sysfs trees.
+- `TstPaths::privateFiles` and `tst_session`'s file modes: POSIX modes, where Windows has ACLs.
+
+**What is left:**
+
+- `windows.yml` is disabled. Its Test step will need Git's bash, which the `windows-latest`
+  image has, and Qt's `bin` directory on `PATH` for `qmodem-sim`, which `install-qt-action`
+  sets. Neither is checked in CI yet.
+- The stand-in `lpa`/`ipa` tools could become `.cmd` scripts or a small helper executable to
+  run the 9 shell cases on Windows.
 
 ## Packaging and size budget
 
