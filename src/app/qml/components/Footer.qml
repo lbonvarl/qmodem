@@ -35,7 +35,7 @@ Rectangle {
             visible: App.systemIntegration
             font.pixelSize: Theme.caption
             dim: true
-            text: qsTr("ModemManager %1 · NetworkManager %2")
+            text: (Ui.windows ? qsTr("Mobile broadband %1 · %2") : qsTr("ModemManager %1 · NetworkManager %2"))
                   .arg(App.mm.running ? (App.mm.state || "running") : qsTr("stopped"))
                   .arg(App.nm.available ? (App.nm.device || "running") : qsTr("unavailable"))
         }

@@ -14,6 +14,12 @@ QtObject {
     // get a short explanation instead of an empty map.
     readonly property bool hasGnss: !!App.modem.capabilities.gnss || App.gnss.receiving || App.gnss.source === "replay"
 
+    // What manages the host data connection: NetworkManager over ModemManager on
+    // Linux, Windows' mobile broadband service (App.nm and App.mm) on Windows.
+    readonly property bool windows: Qt.platform.os === "windows"
+    readonly property string networkManager: windows ? qsTr("Mobile broadband") : "NetworkManager"
+    readonly property string modemManager: windows ? qsTr("Mobile broadband service") : "ModemManager"
+
     function confirm(title, message, risk, onAccept) { confirmRequested(title, message, risk || "W", onAccept) }
     function toast(text, kind) { toastRequested(text, kind || "info") }
     function go(name) { pageRequested(name) }

@@ -192,7 +192,8 @@ Page {
         Field { label: qsTr("Transport error"); value: App.modem.transport.error; visible: !!App.modem.transport.error }
         Label {
             visible: App.mmManagesModem
-            text: qsTr("ModemManager manages this modem: use Enable/Disable so it keeps track of the radio state.")
+            text: Ui.windows ? qsTr("Windows' mobile broadband service manages this modem's data connection: use Enable/Disable so it keeps track of the radio state.")
+                          : qsTr("ModemManager manages this modem: use Enable/Disable so it keeps track of the radio state.")
             color: Theme.yellow
             wrapMode: Text.WordWrap
             font.pixelSize: Theme.bodySmall
@@ -202,7 +203,7 @@ Page {
             spacing: 6
             visible: App.mmManagesModem
             QButton { text: qsTr("Enable modem"); onClicked: App.mm.setEnabled(true) }
-            QButton { text: qsTr("Disable modem"); onClicked: Ui.confirm(qsTr("Disable modem"), qsTr("Turn the radio off through ModemManager?"), "W", () => App.mm.setEnabled(false)) }
+            QButton { text: qsTr("Disable modem"); onClicked: Ui.confirm(qsTr("Disable modem"), qsTr("Turn the radio off through %1?").arg(Ui.modemManager), "W", () => App.mm.setEnabled(false)) }
         }
         RowLayout {
             spacing: 6

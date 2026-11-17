@@ -7,6 +7,7 @@ Page {
     id: page
     title: qsTr("Setup")
     subtitle: page.linux ? qsTr("Host prerequisites. Privileged fixes run through pkexec and ask for your password.")
+                         : Ui.windows ? qsTr("Modem and session checks. Host data goes through Windows' mobile broadband service (Data page); udev and polkit are Linux services.")
                          : qsTr("Modem and session checks. ModemManager, NetworkManager and udev are Linux services and are not used here.")
     headerActions: [
         QButton { text: qsTr("Re-check"); glyph: Icons.refresh; onClicked: { App.system.refresh(); App.mm.refresh(); App.nm.refresh() } }

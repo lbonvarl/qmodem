@@ -44,6 +44,9 @@ private slots:
     // caller has entered its event loop, so `qmodemctl data` reports at once.
     void nmMissingCompletesRefresh()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Windows' client talks to the mobile broadband service, not nmcli (tst_winmbn)");
+#endif
         QTemporaryDir empty;
         const QByteArray path = qgetenv("PATH");
         qputenv("PATH", empty.path().toLocal8Bit());

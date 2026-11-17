@@ -122,7 +122,7 @@ Page {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         Field {
-            label: qsTr("NetworkManager")
+            label: Ui.networkManager
             value: App.systemIntegration ? (App.nm.available ? App.nm.deviceState : qsTr("not running")) : qsTr("disabled")
             valueColor: App.nm.connected ? Theme.green : Theme.foreground
         }

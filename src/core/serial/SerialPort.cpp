@@ -52,12 +52,14 @@ QString systemError(DWORD code)
 }
 
 // ModemController reads "busy" as port-busy: a COM port is never shared, so
-// another program holding it shows as "access denied".
+// another program holding it shows as "access denied" (usbser) or as
+// ERROR_BUSY (Quectel's qcusbser).
 QString openError(DWORD code)
 {
     switch (code) {
     case ERROR_ACCESS_DENIED:
     case ERROR_SHARING_VIOLATION:
+    case ERROR_BUSY:
     case ERROR_PIPE_BUSY:
         return QStringLiteral("port busy: another program has it open (%1)").arg(systemError(code));
     case ERROR_FILE_NOT_FOUND:

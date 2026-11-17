@@ -49,7 +49,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption atOpt(QStringLiteral("at"), QStringLiteral("AT port (skips discovery)."), QStringLiteral("device"));
     const QCommandLineOption nmeaOpt(QStringLiteral("nmea"), QStringLiteral("NMEA port."), QStringLiteral("device"));
     const QCommandLineOption replayOpt(QStringLiteral("replay"), QStringLiteral("Replay an NMEA log instead of the live GNSS port."), QStringLiteral("file"));
-    const QCommandLineOption noSystemOpt(QStringLiteral("no-system"), QStringLiteral("Do not talk to ModemManager/NetworkManager (simulator; always on outside Linux)."));
+    const QCommandLineOption noSystemOpt(QStringLiteral("no-system"), QStringLiteral("Do not talk to ModemManager/NetworkManager, or Windows' mobile broadband service (simulator; always on on macOS)."));
     const QCommandLineOption pageOpt(QStringLiteral("page"), QStringLiteral("Page to open (overview, radio, sim, esim, data, gnss, terminal, commands, device, setup, settings)."), QStringLiteral("name"));
     const QCommandLineOption themeOpt(QStringLiteral("theme"), QStringLiteral("Use this Omarchy theme instead of the active one (not saved)."), QStringLiteral("name"));
     const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot of the window and exit."), QStringLiteral("file"));
@@ -67,7 +67,8 @@ int main(int argc, char *argv[])
     options.atPort = cli.value(atOpt);
     options.nmeaPort = cli.value(nmeaOpt);
     options.replayNmea = cli.value(replayOpt);
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    // Windows: its mobile broadband service stands in for both (system/WinMbn).
     options.noSystem = cli.isSet(noSystemOpt);
 #else
     // ModemManager, NetworkManager, udev and polkit are Linux services.

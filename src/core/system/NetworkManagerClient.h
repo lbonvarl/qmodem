@@ -5,9 +5,18 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#ifdef Q_OS_WIN
+#include "system/WinMbn.h"
+
+#include <functional>
+#endif
+
 // Drives NetworkManager's gsm profiles through nmcli. NetworkManager (with
 // ModemManager underneath) brings the data call up and configures IP, routes
 // and DNS; qmodem creates/edits profiles and connects/disconnects them.
+// On Windows the same interface drives the mobile broadband service
+// (system/WinMbn): its profiles, connection and radio. A profile's uuid is its
+// name there, and route metrics and interface binding do not apply.
 class NetworkManagerClient : public QObject
 {
     Q_OBJECT
@@ -78,8 +87,16 @@ signals:
     void actionFinished(const QString &action, bool ok, const QString &message);
 
 private:
+#ifdef Q_OS_WIN
+    // The service answers at once and acts later: poll it every second until
+    // `verdict` says 1 (done) or -1 (failed), or `timeoutMs` passes.
+    void waitFor(const QString &action, std::function<int(const WinMbn::Status &)> verdict, int timeoutMs);
+    void finish(const QString &action, bool ok, const QString &error);
+    QString m_interfaceId;
+#else
     void runAction(const QString &action, const QStringList &args, int timeoutMs = 30000);
     void loadProfileDetails(const QStringList &uuids);
+#endif
     void setBusy(int delta);
 
     bool m_available = false;

@@ -7,7 +7,9 @@ import Qmodem.Core
 Page {
     id: page
     title: qsTr("Data")
-    subtitle: page.hostData ? qsTr("Connection through NetworkManager + ModemManager, module contexts and diagnostics") : qsTr("Module contexts, connectivity statistics and diagnostics")
+    subtitle: !page.hostData ? qsTr("Module contexts, connectivity statistics and diagnostics")
+            : Ui.windows ? qsTr("Connection through Windows mobile broadband, module contexts and diagnostics")
+            : qsTr("Connection through NetworkManager + ModemManager, module contexts and diagnostics")
     headerActions: [
         QButton { text: qsTr("Refresh"); glyph: Icons.refresh; onClicked: { App.nm.refresh(); App.mm.refresh(); App.modem.refresh("packet") } }
     ]
@@ -84,13 +86,14 @@ Page {
         Label {
             visible: !App.systemIntegration
             text: Qt.platform.os === "linux" ? qsTr("System integration is disabled (--no-system). NetworkManager and ModemManager are not used.")
-                                             : qsTr("NetworkManager and ModemManager are Linux services: qmodem cannot manage the host data connection here.")
+                : Ui.windows ? qsTr("System integration is disabled (--no-system). Windows' mobile broadband service is not used.")
+                : qsTr("NetworkManager and ModemManager are Linux services: qmodem cannot manage the host data connection here.")
             color: Theme.yellow
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
         Field {
-            label: qsTr("NetworkManager")
+            label: Ui.networkManager
             value: App.nm.available ? qsTr("running") : qsTr("not available")
             valueColor: App.nm.available ? Theme.green : Theme.red
         }
@@ -105,7 +108,7 @@ Page {
             }
             Label { text: App.nm.wwanEnabled ? qsTr("WWAN enabled") : qsTr("WWAN disabled"); dim: true }
         }
-        Field { label: qsTr("Modem device"); value: App.nm.device.length ? App.nm.device : qsTr("none (ModemManager must run)") }
+        Field { label: qsTr("Modem device"); value: App.nm.device.length ? App.nm.device : Ui.windows ? qsTr("none (no mobile broadband interface)") : qsTr("none (ModemManager must run)") }
         Field { label: qsTr("State"); value: App.nm.deviceState; valueColor: App.nm.connected ? Theme.green : Theme.foreground }
         Field { label: qsTr("Active profile"); value: App.nm.activeConnection }
         Field { label: qsTr("Interface"); value: App.nm.ipInterface }
@@ -165,12 +168,12 @@ Page {
 
         Field {
             visible: App.systemIntegration
-            label: qsTr("ModemManager")
+            label: Ui.modemManager
             value: !App.mm.installed ? qsTr("not installed") : App.mm.running ? (App.mm.state || qsTr("running")) : qsTr("stopped")
             valueColor: App.mm.running ? Theme.green : Theme.yellow
         }
         Field { visible: App.systemIntegration; label: qsTr("Power state"); value: App.mm.powerState }
-        Field { visible: App.systemIntegration; label: qsTr("Primary port"); value: App.mm.primaryPort }
+        Field { visible: App.systemIntegration; label: Ui.windows ? qsTr("Network adapter") : qsTr("Primary port"); value: App.mm.primaryPort }
         Field {
             visible: App.systemIntegration
             label: qsTr("Port conflicts")
@@ -180,16 +183,18 @@ Page {
         RowLayout {
             spacing: 6
             QButton {
-                visible: App.mm.installed && !App.mm.running
+                visible: App.mm.installed && !App.mm.running && !Ui.windows
                 text: qsTr("Start ModemManager")
                 primary: true
                 busy: App.system.busy
                 onClicked: App.system.runHelper("enable-mm")
             }
             QButton {
+                // Windows: the service's radio switch (powerState), not a modem state.
+                readonly property bool off: Ui.windows ? App.mm.powerState === "off" : App.mm.state === "disabled"
                 visible: App.mm.running && App.mm.hasModem
-                text: App.mm.state === "disabled" ? qsTr("Enable modem") : qsTr("Disable modem")
-                onClicked: App.mm.setEnabled(App.mm.state === "disabled")
+                text: off ? qsTr("Enable modem") : qsTr("Disable modem")
+                onClicked: App.mm.setEnabled(off)
             }
         }
     }
@@ -198,7 +203,7 @@ Page {
         title: qsTr("Profiles")
         visible: page.hostData
         glyph: Icons.list
-        subtitle: qsTr("NetworkManager gsm connections")
+        subtitle: Ui.windows ? qsTr("Windows mobile broadband profiles") : qsTr("NetworkManager gsm connections")
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop
         actions: [
@@ -252,20 +257,22 @@ Page {
             QField { id: pUser; Layout.fillWidth: true; placeholderText: qsTr("usually empty") }
             Label { text: qsTr("Password"); dim: true }
             QField { id: pPass; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: page.editing ? qsTr("unchanged") : qsTr("usually empty") }
-            Label { text: qsTr("IP type"); dim: true }
+            // Windows profiles have neither (the modem's default IP type, Windows' metric).
+            Label { visible: !Ui.windows; text: qsTr("IP type"); dim: true }
             QCombo {
                 id: pIp
+                visible: !Ui.windows
                 Layout.fillWidth: true
                 items: [{ value: "ipv4v6", label: "IPv4 + IPv6" }, { value: "ipv4", label: "IPv4 only" }, { value: "ipv6", label: "IPv6 only" }]
                 selectedValue: "ipv4v6"
             }
-            Label { text: qsTr("Route metric"); dim: true }
-            QField { id: pMetric; Layout.fillWidth: true; text: "700"; validator: IntValidator { bottom: 0; top: 100000 } }
+            Label { visible: !Ui.windows; text: qsTr("Route metric"); dim: true }
+            QField { id: pMetric; visible: !Ui.windows; Layout.fillWidth: true; text: "700"; validator: IntValidator { bottom: 0; top: 100000 } }
         }
         QToggle {
             id: pAuto
             text: qsTr("Connect automatically")
-            hint: qsTr("NetworkManager brings the link up whenever the modem is available.")
+            hint: qsTr("%1 brings the link up whenever the modem is available.").arg(Ui.windows ? "Windows" : "NetworkManager")
             onToggled: (on) => checked = on
         }
         QToggle {
@@ -275,6 +282,7 @@ Page {
             onToggled: (on) => checked = on
         }
         Label {
+            visible: !Ui.windows
             text: qsTr("A metric above Wi-Fi (600) keeps cellular as a fallback; lower it to prefer cellular.")
             dim: true
             font.pixelSize: Theme.caption
@@ -299,7 +307,7 @@ Page {
                 text: qsTr("Delete")
                 glyph: Icons.trash
                 danger: true
-                onClicked: Ui.confirm(qsTr("Delete profile"), qsTr("Delete the NetworkManager profile \"%1\"?").arg(pName.text), "!",
+                onClicked: Ui.confirm(qsTr("Delete profile"), qsTr("Delete the %1 profile \"%2\"?").arg(Ui.networkManager).arg(pName.text), "!",
                                       () => { App.nm.deleteProfile(page.editUuid); page.loadEditor(null) })
             }
         }
@@ -386,7 +394,7 @@ Page {
             value: App.modem.packet.qicsgp ? App.modem.packet.qicsgp.typeText + " · " + App.modem.packet.qicsgp.apn + " · " + App.modem.packet.qicsgp.authText : undefined
         }
         Label {
-            text: page.hostData ? qsTr("The data link itself is set up by NetworkManager. Changing a context here only edits the module's stored PDP definition.")
+            text: page.hostData ? qsTr("The data link itself is set up by %1. Changing a context here only edits the module's stored PDP definition.").arg(Ui.windows ? "Windows" : "NetworkManager")
                                 : qsTr("CID 0 is Nordic's default PDN. Set the APN while LTE is offline, then enable radio on the Device page. Additional contexts can be controlled from the terminal.")
             dim: true
             font.pixelSize: Theme.caption
@@ -485,7 +493,7 @@ Page {
             }
         }
         Label {
-            text: qsTr("This is the module's own TCP/IP stack, separate from the host link that NetworkManager manages. The profile is volatile (lost at module reset; \"AT^SIPS\" in the Commands page saves it). It cannot be changed for about 20 s after a ping, until its connection closes by itself.")
+            text: qsTr("This is the module's own TCP/IP stack, separate from the host link that %1 manages. The profile is volatile (lost at module reset; \"AT^SIPS\" in the Commands page saves it). It cannot be changed for about 20 s after a ping, until its connection closes by itself.").arg(Ui.windows ? "Windows" : "NetworkManager")
             dim: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
             font.pixelSize: Theme.bodySmall
         }

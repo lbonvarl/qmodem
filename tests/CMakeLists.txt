@@ -41,6 +41,7 @@ if(WIN32)
     # Windows' device tree.
     qmodem_test(tst_serialport)
     qmodem_test(tst_windiscovery)
+    qmodem_test(tst_winmbn)
 endif()
 
 # Theme lives in the app; its reload policy is tested without the QML engine.

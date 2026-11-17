@@ -1,6 +1,7 @@
 #include "system/ModemManagerClient.h"
 
 #include "system/Process.h"
+#include "system/WinMbn.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -10,10 +11,58 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QTimer>
 
 namespace {
 const QString kService = QStringLiteral("org.freedesktop.ModemManager1");
 }
+
+#ifdef Q_OS_WIN
+
+// Windows' mobile broadband service stands in for ModemManager (system/WinMbn):
+// it drives the modem's network adapter and never opens a COM port, so it
+// conflicts with none of qmodem's ports. A modem without a mobile broadband
+// interface (the Thingy:91 X) shows as no modem.
+ModemManagerClient::ModemManagerClient(QObject *parent)
+    : QObject(parent)
+    , m_installed(true) // part of Windows
+{
+}
+
+void ModemManagerClient::refresh()
+{
+    if (m_refreshing) return;
+    m_refreshing = true;
+    const WinMbn::Status s = WinMbn::query();
+    m_refreshing = false;
+    m_running = s.service;
+    m_lastError = s.service ? QString() : s.error;
+    if (!s.hasInterface) {
+        clearModem();
+    } else {
+        m_modemPath = s.interfaceId;
+        m_state = WinMbn::registrationText(s.registerState);
+        m_powerState = s.radioOn ? QStringLiteral("on") : QStringLiteral("off");
+        m_primaryPort = WinMbn::adapter(s.interfaceId).name;
+        m_signal = WinMbn::signalPercent(s.signal);
+        m_ports.clear();
+        computeConflicts();
+    }
+    emit changed();
+}
+
+void ModemManagerClient::setEnabled(bool enabled)
+{
+    const QString action = enabled ? QStringLiteral("enable") : QStringLiteral("disable");
+    QString error;
+    const bool ok = !m_modemPath.isEmpty() && WinMbn::setRadio(m_modemPath, enabled, &error);
+    if (m_modemPath.isEmpty()) error = QStringLiteral("no mobile broadband modem");
+    emit actionFinished(action, ok, error);
+    // The service switches the radio after answering.
+    QTimer::singleShot(2000, this, &ModemManagerClient::refresh);
+}
+
+#else
 
 ModemManagerClient::ModemManagerClient(QObject *parent)
     : QObject(parent)
@@ -33,6 +82,8 @@ ModemManagerClient::ModemManagerClient(QObject *parent)
         m_running = bus.interface() && bus.interface()->isServiceRegistered(kService).value();
     }
 }
+
+#endif // Q_OS_WIN
 
 void ModemManagerClient::setOwnPorts(const QStringList &devicePaths)
 {
@@ -68,6 +119,7 @@ QVariantMap ModemManagerClient::parseModemJson(const QByteArray &json)
     return m;
 }
 
+#ifndef Q_OS_WIN
 void ModemManagerClient::refresh()
 {
     if (!m_installed || m_refreshing) return;
@@ -91,6 +143,7 @@ void ModemManagerClient::refresh()
                  },
                  8000);
 }
+#endif
 
 void ModemManagerClient::applyModem(const QVariantMap &modem)
 {
@@ -132,6 +185,7 @@ void ModemManagerClient::computeConflicts()
     }
 }
 
+#ifndef Q_OS_WIN
 void ModemManagerClient::setEnabled(bool enabled)
 {
     if (!m_installed) return;
@@ -144,3 +198,4 @@ void ModemManagerClient::setEnabled(bool enabled)
                  },
                  30000);
 }
+#endif
