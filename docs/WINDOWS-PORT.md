@@ -16,7 +16,8 @@ and eSIM) and 6 (packaging, locally: CI and the release asset are left) are done
 - **Download:** 12 to 20 MB (estimate), see [size budget](#packaging-and-size-budget). The
   Kigen tools are not bundled, as on Linux.
 - **First version:** the macOS feature set plus eSIM profile changes, which macOS lacks. The
-  Linux-only parts (host data connection, notifications, Omarchy themes) stay out.
+  Linux-only parts (notifications, Omarchy themes) stay out. The host data connection was
+  added after phase 6, through Windows' own mobile broadband service.
 - **Decided on 2026-11-16:** eSIM is in scope (the Kigen SDK has a Windows build with `lpa.exe`
   and `ipa.exe`); no code signing; the Thingy:91 X is the first modem to validate; development
   is on the `windows-port` branch.
@@ -36,7 +37,7 @@ concentrated:
 | Signals (`util/Signals`) | `sigaction`, `socketpair` | Console control handler |
 | `qmodemctl` hidden input | termios | `SetConsoleMode` |
 | Setup checks (`system/SystemStatus`) | `uucp` group, polkit helper | Not needed; hidden as on macOS |
-| Host data (`system/ModemManagerClient`, `NetworkManagerClient`) | D-Bus | Hidden as on macOS |
+| Host data (`system/ModemManagerClient`, `NetworkManagerClient`) | D-Bus | Hidden as on macOS (since done through Windows' mobile broadband service, see [Host data on Windows](#host-data-on-windows)) |
 | eSIM bridge peer check (`esim/ApduBridge`) | Linux `/proc` | The TCP table API (`GetExtendedTcpTable`) gives the client's process id; `lpa.exe` and `ipa.exe` are looked up like `lpa` and `ipa` |
 | Paths, file permissions (`util/Paths`) | XDG, `0600` | `QStandardPaths` (state: `%LOCALAPPDATA%\State` with Qt 6.8); the user profile's ACLs replace the mode bits |
 | Fonts (`Theme`) | fontconfig, Menlo on macOS | Cascadia Mono, then Consolas |
@@ -479,6 +480,63 @@ its Basic style and impl modules, QtQuick.Layouts, QtQuick.Shapes and QtQuick.Te
 - **An Inno Setup installer** (smaller with LZMA, Start menu entry): optional, after the zip
   has run on another machine.
 
+## Host data on Windows
+
+Added on 2026-11-17, at the user's request, after phase 6: the Data page's host connection on
+Windows, with the EC25.
+
+**What Windows already does.** With Quectel's driver the EC25 is a mobile broadband device.
+The Quectel Wireless Ethernet Adapter (`qcusbwwan`) is the "Mobile" interface of Windows'
+mobile broadband service (WwanSvc). That service plays ModemManager and NetworkManager:
+
+- It holds the modem's data interface, its profiles (APN, credentials, auto-connect) and its
+  radio switch.
+- `netsh mbn` is its command-line tool.
+- It never opens a COM port, so qmodem keeps the AT port (COM4), as with the port rule on Linux.
+
+**What qmodem does with it.** `system/WinMbn` (Windows only) talks to the service through its
+COM API (`mbnapi.h`, `mbnapi_uuid.lib`), not `netsh`, whose labels are translated with
+Windows' language. On Windows, `NetworkManagerClient` and `ModemManagerClient` keep their
+properties and signals and use it, so the Data page, Overview and footer work unchanged:
+
+| qmodem | Windows |
+|---|---|
+| NetworkManager available | the service answers |
+| WWAN enabled (radio switch) | software and hardware radio on; the switch sets the software radio |
+| Modem device, IP interface | the interface's network adapter ("Mobile") |
+| State (NetworkManager codes, 100 connected) | radio, ready state (SIM, PIN), activation and registration |
+| IPv4, IPv6, gateway, DNS | the adapter's (`GetAdaptersAddresses`, matched by the interface GUID) |
+| GSM profiles | the service's profiles for the current SIM. The name is the uuid; a rename is create and delete. New profiles use schema v1: `ConnectionMode` manual / auto / auto-home for autoconnect and home-only, and CHAP when there is a username |
+| Connect, disconnect | `IMbnConnection`. The service answers at once: qmodem polls each second until activated or deactivated (90 s, 30 s) |
+| ModemManager running, state, power, signal, conflicts | the service, the registration, the radio, the signal (0–31 as %), and no conflicts |
+| Enable/Disable modem | the software radio |
+
+Also:
+
+- **Profile fields:** profiles for other SIMs (other eUICC profiles) are left out, as `netsh`
+  leaves them out. Neither the profile XML (it holds the IMSI and ICCID) nor the password
+  reaches QML.
+- **`--no-system`** now turns this off on Windows as on Linux; it was always off outside
+  Linux. The GUI starts without waiting for it: the service holds no COM port.
+- **Wording:** the pages name "Mobile broadband" where Linux names NetworkManager and
+  ModemManager (`Ui.networkManager`, `Ui.modemManager`). They hide the IP type and route
+  metric, which Windows profiles do not have, and the "Start ModemManager" button.
+- **`ERROR_BUSY` (170)** opening a COM port now reads as "port busy" too: Quectel's
+  `qcusbser` returns it where `usbser` returns "access denied".
+
+**Checked on the EC25** (EC25EFAR08A07M4G, registered roaming), read-only:
+
+- `qmodemctl data` and the Data page show the service running, the radio on, device "Mobile",
+  "disconnected", and the two profiles Windows has for the SIM. The page was rendered
+  offscreen with `--at COM4` and clean settings.
+- `tst_winmbn` covers the profile XML both ways (schema v1 and v4, escaping), the states, the
+  signal scale, and a live query of the service.
+- All 21 suites pass.
+
+**Not checked: connecting.** Bringing the link up routes the PC's traffic over the EC25, which
+is registered as roaming. It is left to the user, and so are creating, editing or deleting a
+profile, and the radio switch.
+
 ## Packaging and size budget
 
 Measured in phase 6: 49 MB unpacked, 19.8 MB as a zip ([Phase 6 status](#phase-6-status)). The
@@ -501,8 +559,8 @@ The Intel half of the 2.2.5 macOS app is the closest measurement available: 48 M
 
 ## Not in the first version
 
-- Host data connection. Windows has its own mobile broadband stack; an equivalent of the
-  NetworkManager page would be a separate feature.
+- ~~Host data connection.~~ Added on 2026-11-17 through Windows' own mobile broadband stack,
+  see [Host data on Windows](#host-data-on-windows).
 - Desktop notifications, Omarchy themes, the polkit helper, the udev rule.
 - The PPP serial port over CMUX.
 - Windows on ARM as a native build.

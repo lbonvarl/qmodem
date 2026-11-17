@@ -311,6 +311,7 @@ ctest --test-dir build --output-on-failure
 | `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset, link answers after the bridge is gone), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed (cases that connect to the bridge run on Linux and Windows only, except those that stand in for its peer check) |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 | `tst_screenshots` | Screenshot driver success and failure handling with stand-in simulator/app processes, including stale and missing images |
+| `tst_winmbn` | Windows only: the mobile broadband service as ModemManager and NetworkManager (profile XML both ways, states, signal scale, a live query) |
 | `tst_windiscovery` | Windows only: COM ports, USB ids, interfaces and roles from hand-built device-tree node chains (Thingy:91 X, EC25, FTDI, a motherboard port), and this machine's tree |
 | `tst_serialport` | Windows only: the Win32 SerialPort backend against a named pipe server (exchange, binary and 1 MiB transfers, peer gone, busy port, stalled reader, close inside `dataReceived`), and PipePort (clients coming and going, busy, output dropped while nobody is connected, the 64 KiB queue) |
 
