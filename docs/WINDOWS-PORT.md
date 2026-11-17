@@ -1,8 +1,9 @@
 # Windows 11 port: plan
 
-Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles) and 2 (the
-serial port) are done on the `windows-port` branch, see [Phase 1 status](#phase-1-status) and
-[Phase 2 status](#phase-2-status). Sizes marked "estimate" are not measured on Windows.
+Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles), 2 (the
+serial port) and 3 (discovery and the port picker) are done on the `windows-port` branch, see
+[Phase 1 status](#phase-1-status), [Phase 2 status](#phase-2-status) and
+[Phase 3 status](#phase-3-status). Sizes marked "estimate" are not measured on Windows.
 
 ## Decision
 
@@ -81,7 +82,7 @@ offscreen (`windows-tests` artifact).
 | `serial/SerialPort.cpp` | `open()` fails: "serial ports are not supported on Windows yet" | Phase 2 (done) |
 | `serial/Cmux.cpp` | No PTY: a layout with a PPP channel (two channels or more, the Nordic one) fails to connect, "The CMUX PPP serial port is not supported on Windows yet". It should leave the PPP channel out instead, as the table above plans | Phase 2 (done) |
 | `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`, done) |
-| `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 |
+| `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 (done) |
 | `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 |
 | `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 |
 | `cli/main.cpp` (`EchoOff`) | Does nothing: a confirmation code typed at the prompt is echoed | Phase 5 |
@@ -180,14 +181,68 @@ Done on 2026-11-17, on `windows-port`, on the test PC with the Thingy:91 X
 
 **What is left:**
 
-- **CMUX on Windows is not tried on hardware:** it switches the modem's link, and the brief
-  asked for read-only use. `tst_cmux` needs PTYs today and moves to named pipes in phase 4.
+- **CMUX on Windows was not tried on hardware in phase 2:** it switches the modem's link, and
+  the brief asked for read-only use. It was tried in phase 3, with the user's agreement (see
+  below). `tst_cmux` needs PTYs today and moves to named pipes in phase 4.
 - **Port loss on unplug is not checked on hardware.** `tst_serialport` covers a peer that goes
   away (a broken pipe gives "device closed"), but the error that Windows' USB serial driver
   returns when the cable is pulled is not known yet. `lossReason()` maps the likely codes to
   "device closed" and shows any other code with its number. To check: unplug the Thingy:91 X
   during a session, then read the "AT port lost (…)" event and watch the reconnect.
-- Phase 3 (discovery and the port picker) has not started.
+
+## Phase 3 status
+
+Done on 2026-11-17, on `windows-port`, on the test PC. Tested locally only, with no push:
+the GitHub Actions minutes are running low.
+
+**What was done:**
+
+- **`device/Discovery.cpp`:** the default root reads Windows' device tree, where Linux reads
+  sysfs and macOS the I/O Registry. An explicit root still reads sysfs.
+  - **Enumerating:** the COM ports of the Ports and Modem classes (SetupAPI, each port's
+    `PortName`), each with its device nodes up through its parents (configuration manager:
+    instance id, bus-reported description, location, driver).
+  - **Mapping**, a pure function over those records: the nearest
+    `USB\VID_xxxx&PID_xxxx\<instance>` node gives the USB ids, the product string and the
+    location. Its instance is the serial number when Windows used it as one (upper-cased) and a
+    generated id with `&` otherwise. The nearest `&MI_xx` gives the interface: Windows numbers
+    interfaces as the profiles do (Linux's numbering), so no correction is needed, unlike macOS.
+    A port with no USB device above it is left out.
+  - `findByPort()` takes `COM7`, `com7` or `\\.\COM7`.
+- **`device/SerialPorts.cpp`:** `CM_Register_Notification` on every device interface class
+  starts the same 400 ms debounce as `/dev` does on Linux. It needs no window, so the core
+  library keeps working without a GUI.
+- **`tst_windiscovery`** (Windows only) feeds hand-built node chains: the Thingy:91 X's, taken
+  from a real one with its serial replaced, an EC25 under Quectel's driver, an FTDI adapter and
+  a motherboard port. It also reads this machine's tree as a smoke test.
+
+**Checked:**
+
+- `qmodemctl ports` lists COM7 (`at`, interface 1) and COM8 (`dm`, interface 4) of the
+  Thingy:91 X, with its profile, product ("Thingy:91 X UART"), serial, driver (`usbser`) and
+  location. COM1, on the motherboard, is left out. `qmodemctl at AT+CGMM` finds COM7 with no
+  `--port`.
+- The GUI with no `--at` finds the Thingy:91 X on COM7 and attaches over CMUX ("AT COM7 ·
+  ready · CMUX"): the AT channel only, as phase 2 made it. Registration, serving cell, signal,
+  SIM and GNSS fill in over the multiplexed channel. After the GUI exits, plain AT answers
+  again.
+- All 15 suites pass on the test PC, with no compiler warning.
+
+**What the plan had wrong or did not say:**
+
+- **Windows does not keep the USB manufacturer string.** `DEVPKEY_Device_Manufacturer` is the
+  driver's ("Microsoft" for `usbser`). Reading the device's own string would mean asking the hub
+  for string descriptors (`IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION`). The field is empty,
+  and the picker shows the product string, as it does when the manufacturer is missing.
+- **The serial number is upper-cased** in the instance id, which is where it is read from.
+- **The Thingy:91 X reports the same string ("Thingy:91 X UART")** as its product and its
+  interfaces' description.
+
+**What is left:**
+
+- **The picker following plug and unplug is not checked yet:** the cable has to be pulled at
+  the PC. Phase 2's port loss on unplug waits on the same check.
+- Nothing is pushed: `windows.yml` has not run on phase 3.
 
 ## Packaging and size budget
 
