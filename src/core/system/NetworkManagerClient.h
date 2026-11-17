@@ -16,7 +16,9 @@
 // and DNS; qmodem creates/edits profiles and connects/disconnects them.
 // On Windows the same interface drives the mobile broadband service
 // (system/WinMbn): its profiles, connection and radio. A profile's uuid is its
-// name there, and route metrics and interface binding do not apply.
+// name there, and route metrics and interface binding do not apply. Profiles
+// also carry "label" (what to show) and "renamable" (false for those the modem
+// or Windows provisioned); without them, show the name.
 class NetworkManagerClient : public QObject
 {
     Q_OBJECT

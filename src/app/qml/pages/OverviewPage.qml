@@ -126,7 +126,7 @@ Page {
             value: App.systemIntegration ? (App.nm.available ? App.nm.deviceState : qsTr("not running")) : qsTr("disabled")
             valueColor: App.nm.connected ? Theme.green : Theme.foreground
         }
-        Field { label: qsTr("Profile"); value: App.nm.activeConnection }
+        Field { label: qsTr("Profile"); value: Ui.profileLabel(App.nm.activeConnection) }
         Field { label: qsTr("Address"); value: App.nm.ip4.length ? App.redact("ip", App.nm.ip4.join(", ")) : undefined }
         Field { label: qsTr("DNS"); value: App.nm.dns.length ? App.nm.dns.join(", ") : undefined }
         Field { label: qsTr("Interface"); value: App.net.interfaceName; unit: App.net.up ? "up" : "" }

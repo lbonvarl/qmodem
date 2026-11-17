@@ -3,6 +3,7 @@
 #ifdef Q_OS_WIN
 
 #include <QHostAddress>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -367,6 +368,32 @@ QString profileXml(const QVariantMap &profile, const QString &subscriberId, cons
     w.writeEndElement(); // MBNProfile
     w.writeEndDocument();
     return xml;
+}
+
+namespace {
+const QRegularExpression &modemProvisioned()
+{
+    static const QRegularExpression re(QStringLiteral("^!!##MBIMModemProvisionedContext(\\w*?)Profile##"));
+    return re;
+}
+const QRegularExpression &guidName()
+{
+    static const QRegularExpression re(QStringLiteral("^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$"));
+    return re;
+}
+} // namespace
+
+QString profileLabel(const QString &name)
+{
+    const auto m = modemProvisioned().match(name);
+    if (m.hasMatch()) return QStringLiteral("Modem · %1").arg(m.captured(1).isEmpty() ? QStringLiteral("default") : m.captured(1));
+    if (guidName().match(name).hasMatch()) return QStringLiteral("Windows · provisioned");
+    return name;
+}
+
+bool provisionedProfile(const QString &name)
+{
+    return modemProvisioned().match(name).hasMatch() || guidName().match(name).hasMatch();
 }
 
 QPair<int, QString> deviceState(const Status &s)

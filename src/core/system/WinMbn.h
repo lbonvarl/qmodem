@@ -63,6 +63,13 @@ QVariantMap parseProfile(const QString &xml);
 // NetworkManagerClient's profile map (name, apn, username, password, autoconnect,
 // homeOnly, ipType) -> a user profile for this SIM. The service checks it.
 QString profileXml(const QVariantMap &profile, const QString &subscriberId, const QString &iccid);
+// What the Data page shows for a profile name. The modem provisions
+// "!!##MBIMModemProvisionedContext<Type>Profile##<ICCID>" (-> "Modem · Internet")
+// and Windows names its own from the operator database with a GUID
+// (-> "Windows · provisioned"). Neither can be renamed: Windows would provision
+// it again. Other names are the user's, shown as they are.
+QString profileLabel(const QString &name);
+bool provisionedProfile(const QString &name);
 // NetworkManager-like state: {code, text}; 100 is connected.
 QPair<int, QString> deviceState(const Status &s);
 QString registrationText(int registerState);

@@ -111,6 +111,23 @@ private slots:
         QCOMPARE(WinMbn::signalPercent(31), 100);
     }
 
+    // Profile names as people read them; the provisioned ones keep their name.
+    void profileLabels()
+    {
+        const QString modem = QStringLiteral("!!##MBIMModemProvisionedContextInternetProfile##8988211000000000001");
+        QCOMPARE(WinMbn::profileLabel(modem), QStringLiteral("Modem · Internet"));
+        QVERIFY(WinMbn::provisionedProfile(modem));
+        QCOMPARE(WinMbn::profileLabel(QStringLiteral("!!##MBIMModemProvisionedContextProfile##8988211000000000001")),
+                 QStringLiteral("Modem · default"));
+        const QString windows = QStringLiteral("6B5C12DC-FC64-45AF-9DFB-8700E11C4270");
+        QCOMPARE(WinMbn::profileLabel(windows), QStringLiteral("Windows · provisioned"));
+        QVERIFY(WinMbn::provisionedProfile(windows));
+        QVERIFY(WinMbn::provisionedProfile(QStringLiteral("{6b5c12dc-fc64-45af-9dfb-8700e11c4270}")));
+        QCOMPARE(WinMbn::profileLabel(QStringLiteral("qmodem")), QStringLiteral("qmodem"));
+        QVERIFY(!WinMbn::provisionedProfile(QStringLiteral("qmodem")));
+        QVERIFY(!WinMbn::provisionedProfile(QStringLiteral("My profile 6B5C12DC-FC64-45AF-9DFB-8700E11C4270")));
+    }
+
     // What the EC25 met on a roaming IoT SIM with Windows' default roaming control.
     void connectHint()
     {

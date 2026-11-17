@@ -157,7 +157,7 @@ Page {
         title: qsTr("Data profile")
         visible: page.hostData && page.linux
         status: !App.systemIntegration ? 3 : App.nm.profiles.length ? 0 : 1
-        detail: App.nm.profiles.length ? qsTr("%1 gsm profile(s): %2").arg(App.nm.profiles.length).arg(App.nm.profiles.map(p => p.name + " (" + (p.apn || "?") + ")").join(", "))
+        detail: App.nm.profiles.length ? qsTr("%1 gsm profile(s): %2").arg(App.nm.profiles.length).arg(App.nm.profiles.map(p => (p.label || p.name) + " (" + (p.apn || "?") + ")").join(", "))
                                       : qsTr("No NetworkManager gsm profile yet. Create one on the Data page.")
         fixText: App.nm.profiles.length ? "" : qsTr("Open Data")
         onFix: Ui.go("data")

@@ -161,6 +161,9 @@ void NetworkManagerClient::refresh()
         // Not the XML or credentials: they hold the SIM's identifiers and the password.
         m_profiles << QVariantMap{ { QStringLiteral("name"), name },
                                    { QStringLiteral("uuid"), name },
+                                   // Shown in place of the name; the name stays the key.
+                                   { QStringLiteral("label"), WinMbn::profileLabel(name) },
+                                   { QStringLiteral("renamable"), !WinMbn::provisionedProfile(name) },
                                    { QStringLiteral("apn"), p.value(QStringLiteral("apn")) },
                                    { QStringLiteral("username"), p.value(QStringLiteral("username")) },
                                    { QStringLiteral("autoconnect"), p.value(QStringLiteral("autoconnect")) },

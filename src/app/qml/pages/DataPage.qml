@@ -23,9 +23,11 @@ Page {
     readonly property bool hostData: App.modem.capabilities.hostData !== false
     readonly property int moduleCid: App.modem.capabilities.cidMinimum === 0 ? 0 : 1
 
+    // Windows' provisioned profiles keep their name: Windows would provision them again.
+    readonly property bool nameFixed: !!editing && editing.renamable === false
     function loadEditor(p) {
         editUuid = p ? p.uuid : ""
-        pName.text = p ? p.name : "qmodem"
+        pName.text = p ? (p.label || p.name) : "qmodem"
         pApn.text = p ? (p.apn || "") : (App.modem.packet.qicsgp ? App.modem.packet.qicsgp.apn : "internet")
         pUser.text = p ? (p.username || "") : ""
         pPass.text = ""
@@ -36,7 +38,7 @@ Page {
     }
     function editorValues() {
         const v = {
-            name: pName.text, apn: pApn.text, username: pUser.text,
+            name: page.nameFixed ? page.editing.name : pName.text, apn: pApn.text, username: pUser.text,
             ipType: pIp.currentValue, routeMetric: parseInt(pMetric.text) || 700,
             autoconnect: pAuto.checked, homeOnly: pHome.checked
         }
@@ -110,7 +112,7 @@ Page {
         }
         Field { label: qsTr("Modem device"); value: App.nm.device.length ? App.nm.device : Ui.windows ? qsTr("none (no mobile broadband interface)") : qsTr("none (ModemManager must run)") }
         Field { label: qsTr("State"); value: App.nm.deviceState; valueColor: App.nm.connected ? Theme.green : Theme.foreground }
-        Field { label: qsTr("Active profile"); value: App.nm.activeConnection }
+        Field { label: qsTr("Active profile"); value: Ui.profileLabel(App.nm.activeConnection) }
         Field { label: qsTr("Interface"); value: App.nm.ipInterface }
         Field { label: qsTr("IPv4"); value: App.nm.ip4.length ? App.redact("ip", App.nm.ip4.join(", ")) : undefined }
         Field { label: qsTr("Gateway"); value: App.nm.gateway }
@@ -122,7 +124,7 @@ Page {
             QCombo {
                 id: connectProfile
                 Layout.fillWidth: true
-                items: App.nm.profiles.map(p => ({ value: p.uuid, label: p.name + " · " + (p.apn || "?") }))
+                items: App.nm.profiles.map(p => ({ value: p.uuid, label: (p.label || p.name) + " · " + (p.apn || "?") }))
                 selectedValue: App.settings.preferredProfile.length ? App.settings.preferredProfile : (App.nm.profiles.length ? App.nm.profiles[0].uuid : "")
                 onPicked: (v) => App.settings.preferredProfile = v
             }
@@ -228,7 +230,7 @@ Page {
                     anchors.rightMargin: 6
                     spacing: 8
                     Dot { tone: profile.modelData.active ? Theme.green : Theme.alpha(Theme.controlColor, 0.12); pulse: profile.modelData.active }
-                    Label { text: profile.modelData.name; Layout.fillWidth: true }
+                    Label { text: profile.modelData.label || profile.modelData.name; Layout.fillWidth: true }
                     Label { text: Fmt.dash(profile.modelData.apn); dim: true }
                     Badge { visible: profile.modelData.autoconnect; text: qsTr("auto"); tone: Theme.cyan }
                     Label { text: profile.modelData.routeMetric >= 0 ? qsTr("metric %1").arg(profile.modelData.routeMetric) : ""; dim: true; font.pixelSize: Theme.caption }
@@ -250,7 +252,7 @@ Page {
             rowSpacing: 6
             Layout.fillWidth: true
             Label { text: qsTr("Name"); dim: true }
-            QField { id: pName; Layout.fillWidth: true }
+            QField { id: pName; Layout.fillWidth: true; readOnly: page.nameFixed }
             Label { text: qsTr("APN"); dim: true }
             QField { id: pApn; Layout.fillWidth: true; placeholderText: "internet" }
             Label { text: qsTr("Username"); dim: true }

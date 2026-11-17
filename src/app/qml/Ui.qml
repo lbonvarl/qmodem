@@ -20,6 +20,13 @@ QtObject {
     readonly property string networkManager: windows ? qsTr("Mobile broadband") : "NetworkManager"
     readonly property string modemManager: windows ? qsTr("Mobile broadband service") : "ModemManager"
 
+    // A data profile as people read it: its label where it has one (Windows names
+    // provisioned profiles "!!##MBIMModemProvisioned…##<ICCID>" or with a GUID).
+    function profileLabel(name) {
+        for (const p of App.nm.profiles) if (p.name === name) return p.label || p.name
+        return name
+    }
+
     function confirm(title, message, risk, onAccept) { confirmRequested(title, message, risk || "W", onAccept) }
     function toast(text, kind) { toastRequested(text, kind || "info") }
     function go(name) { pageRequested(name) }
