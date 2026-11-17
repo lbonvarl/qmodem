@@ -102,7 +102,9 @@ Cellular. qmodem's Data page drives that service:
 
 The service never opens a COM port, so qmodem keeps the AT port meanwhile. Windows names the
 profiles that the modem itself provisions `!!##MBIMModemProvisionedContext…##<ICCID>`; those
-come back whenever the SIM does. The Thingy:91 X has no such interface.
+come back whenever the SIM does, so qmodem shows them as **Modem · Internet** and
+**Windows · provisioned** (for the one Windows makes from its operator database) and does not
+rename them. The Thingy:91 X has no such interface.
 
 The Data page drives Windows' first mobile broadband interface, whichever modem qmodem's
 session is on. With a Thingy:91 X and an EC25 plugged in, the Thingy's session shows the EC25's

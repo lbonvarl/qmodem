@@ -506,8 +506,10 @@ the shared Nordic event logic: worth a look on Linux.
 - The Release workflow's fourth asset, and download names in `README.md` and the release steps.
 - Optional: an Inno Setup installer, and the zip on a second Windows 11 machine without
   Visual Studio.
-- Optional: readable labels for Windows' modem-provisioned profile names
-  (`!!##MBIMModemProvisionedContext…##<ICCID>`), proposed but not done.
+- ~~Optional: readable labels for Windows' provisioned profile names~~ Done on 2026-11-17:
+  `!!##MBIMModemProvisionedContext<Type>Profile##<ICCID>` shows as "Modem · Internet" and a
+  GUID name as "Windows · provisioned" (`WinMbn::profileLabel`). The name stays the key, and
+  the form shows it read-only, since Windows would provision a renamed profile again.
 
 ## Host data on Windows
 
