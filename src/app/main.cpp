@@ -16,10 +16,20 @@
 #include <QQuickWindow>
 #include <QTimer>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 Q_IMPORT_QML_PLUGIN(Qmodem_CorePlugin)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_WIN
+    // A console program, so a terminal and --screenshot runs get its logs. Started
+    // from Explorer it got a console window of its own: let that go.
+    DWORD processes[2];
+    if (GetConsoleProcessList(processes, 2) == 1) FreeConsole();
+#endif
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("qmodem"));
     Paths::followConfigHome();

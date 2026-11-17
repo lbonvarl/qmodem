@@ -82,6 +82,10 @@ target_link_libraries(qmodem PRIVATE
 set_target_properties(qmodem PROPERTIES
     WIN32_EXECUTABLE OFF
     MACOSX_BUNDLE OFF)
+# The executable's icon in Explorer.
+if(WIN32)
+    target_sources(qmodem PRIVATE ${PROJECT_SOURCE_DIR}/packaging/windows/qmodem.rc)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS qmodem RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

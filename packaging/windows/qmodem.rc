@@ -1,0 +1,3 @@
+// The icon Explorer shows for qmodem.exe (the window's comes from Qt resources).
+// qmodem.ico is written by packaging/windows/make-ico.py.
+IDI_ICON1 ICON "qmodem.ico"
