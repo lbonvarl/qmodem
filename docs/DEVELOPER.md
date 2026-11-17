@@ -308,7 +308,7 @@ ctest --test-dir build --output-on-failure
 | `tst_session` | End to end against `qmodem-sim` (EC25 and WP76): session, recognition, state, read-only guard, eUICC (CCHO and CSIM), ping, writes, unsupported actions, terminal, per-modem quick commands and v1.0 migration, GNSS |
 | `tst_nordic` | Nordic parsers, high bands, AT Client / legacy SLM / Serial Modem sessions, radio failure recovery, GNSS PVT, connectivity statistics, eUICC and CLI status; the fast poll in RRC idle (%CONEVAL), +CEREG with PSM fields, quitting during a band change, `qmodemctl` CMUX recovery, `--write` and fail-fast |
 | `tst_eg91` | EG91 profile selection, GNSS-by-variant rule, and the EC25 driver replayed against answers recorded on an EG91-E (WCDMA readings) |
-| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset, link answers after the bridge is gone), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed (cases that connect to the bridge run on Linux only, except those that stand in for its peer check) |
+| `tst_esim` | APDU/class-byte/ES10 helpers, the bridge against a fake link (channels, read-only filter for SGP.22 and SGP.32, peer check, package progress, recovery after a card reset, link answers after the bridge is gone), the NDXML reader and decoders (`lpa` and `ipa` outputs), LpaRunner with stand-in tools, EsimService (`lpa` and `ipa` jobs), end to end on qmodem-sim (CCHO, CSIM, ELS61, SGP.32 read-out), and the real `lpa` and `ipa` when installed (cases that connect to the bridge run on Linux and Windows only, except those that stand in for its peer check) |
 | `tst_cinterion` | ELS61-E profile, serving/neighbor-cell formats, band masks, RAT actions, IP diagnostics and health parsers |
 | `tst_screenshots` | Screenshot driver success and failure handling with stand-in simulator/app processes, including stale and missing images |
 | `tst_windiscovery` | Windows only: COM ports, USB ids, interfaces and roles from hand-built device-tree node chains (Thingy:91 X, EC25, FTDI, a motherboard port), and this machine's tree |
@@ -328,9 +328,9 @@ modems ([macOS guide](MACOS.md)). The platform differences are few:
 - `serial/Pty`: `posix_openpt` with atomic close-on-exec on Linux, `openpty` and `fcntl` on macOS
   (libSystem); both raw and non-blocking.
 - `util/Paths` honours `XDG_STATE_HOME` on every platform, so the session suites stay isolated.
-- The APDU bridge authenticates TCP peers through Linux `/proc` and fails closed elsewhere:
-  `tst_esim` skips its 12 cases that connect a client through it (the others stand in for the
-  check).
+- The APDU bridge authenticates TCP peers through Linux `/proc` (Windows: its TCP table) and
+  fails closed on macOS: `tst_esim` skips its 12 cases that connect a client through it there
+  (the others stand in for the check).
 
 ```sh
 brew install qt ninja

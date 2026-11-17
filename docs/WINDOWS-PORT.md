@@ -1,9 +1,10 @@
 # Windows 11 port: plan
 
 Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles), 2 (the
-serial port), 3 (discovery and the port picker) and 4 (simulator and tests) are done on the
-`windows-port` branch, see [Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status),
-[Phase 3](#phase-3-status) and [Phase 4](#phase-4-status). Sizes marked "estimate" are not
+serial port), 3 (discovery and the port picker), 4 (simulator and tests) and 5 (platform
+pieces and eSIM) are done on the `windows-port` branch, see
+[Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status), [Phase 3](#phase-3-status),
+[Phase 4](#phase-4-status) and [Phase 5](#phase-5-status). Sizes marked "estimate" are not
 measured on Windows.
 
 ## Decision
@@ -85,9 +86,9 @@ offscreen (`windows-tests` artifact).
 | `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`, done) |
 | `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 (done) |
 | `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 (done: stays a stub, `serial/PipePort` takes its place) |
-| `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 |
-| `cli/main.cpp` (`EchoOff`) | Does nothing: a confirmation code typed at the prompt is echoed | Phase 5 |
-| `esim/ApduBridge.cpp` (`checkPeer`) | Fails closed, as on macOS: "the peer check is not supported on Windows yet" | Phase 5 |
+| `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 (done) |
+| `cli/main.cpp` (`EchoOff`) | Does nothing: a confirmation code typed at the prompt is echoed | Phase 5 (done) |
+| `esim/ApduBridge.cpp` (`checkPeer`) | Fails closed, as on macOS: "the peer check is not supported on Windows yet" | Phase 5 (done) |
 
 **Left out of the Windows build until phase 4** (in the build since, except `tst_pty`; see
 [Phase 4 status](#phase-4-status)) (`if(NOT WIN32)` in `CMakeLists.txt` and
@@ -308,8 +309,8 @@ disabled, so CI has not run it.
 **Still skipped on Windows:**
 
 - `tst_pty`: it tests PTYs themselves.
-- 21 cases in `tst_esim`: 12 need the bridge's peer check (phase 5), and 9 need the POSIX shell
-  stand-ins for `lpa` and `ipa`.
+- 21 cases in `tst_esim`: 12 need the bridge's peer check (they run since phase 5), and 9 need
+  the POSIX shell stand-ins for `lpa` and `ipa`.
 - 6 cases in `tst_system`: the fake sysfs trees.
 - `TstPaths::privateFiles` and `tst_session`'s file modes: POSIX modes, where Windows has ACLs.
 
@@ -320,6 +321,79 @@ disabled, so CI has not run it.
   sets. Neither is checked in CI yet.
 - The stand-in `lpa`/`ipa` tools could become `.cmd` scripts or a small helper executable to
   run the 9 shell cases on Windows.
+
+## Phase 5 status
+
+Done on 2026-11-17, on `windows-port`, on the test PC. Tested locally only: `windows.yml` is
+disabled.
+
+**What was done:**
+
+- **Ctrl+C (`util/Signals`):** a console control handler quits the event loop, as `SIGINT`
+  does, so shutdown runs: eUICC channels are closed and a CMUX link returns to plain AT. It
+  handles Ctrl+C, Ctrl+Break and closing the console. For a closed console it waits up to 4.5 s
+  for the shutdown, because Windows ends the process when the handler returns.
+- **Hidden input (`qmodemctl`):** `SetConsoleMode` without `ENABLE_ECHO_INPUT` while a
+  confirmation code is typed, when standard input is a console.
+- **Paths:** Qt already put everything under the user profile:
+
+  | What | Where |
+  |---|---|
+  | Settings | `%APPDATA%\qmodem\qmodem.ini` |
+  | State: history, tracks, eUICC channels, logs | `%LOCALAPPDATA%\State\qmodem` |
+  | Tile cache | `%LOCALAPPDATA%\cache\qmodem\tiles` |
+  | User profiles, commands, `theme.toml` | `%LOCALAPPDATA%\qmodem` |
+
+  - The Settings page showed Linux paths: it now shows the real ones, written
+    `%LOCALAPPDATA%\…` on Windows (`AppContext::displayPath`). On Windows it also drops the
+    Omarchy sentence, and the theme combo's default reads "Default".
+  - Both programs follow `XDG_CONFIG_HOME` for the settings file on Windows, as QSettings does
+    elsewhere (`Paths::followConfigHome`), so screenshots and tools can run with clean
+    settings.
+- **Fonts:** without fontconfig, Windows tries JetBrainsMono Nerd Font, Cascadia Mono, then
+  Consolas, and no longer runs `fc-match`.
+- **eSIM:**
+  - The bridge's peer check finds the process at the client's end of the connection in the
+    TCP table (`GetExtendedTcpTable`). It requires the same user (the SIDs of the two
+    processes' tokens) and, when one is set, the expected process.
+  - `lpa.exe` and `ipa.exe` are found on `PATH`, next to qmodem, or in the folder `KIGEN_SDK`
+    names. The "not installed" messages say so on Windows.
+  - The NDXML decoder reads the SGP.32 EID from `ipa` 0.7.2, which prints it as `<data>`
+    where 0.7.0 used the response message. It is not a Windows difference: any SDK 0.7.2 does
+    this.
+- **Tests:** `tst_esim`'s 12 bridge cases run on Windows. `tst_session` records a GNSS track
+  and checks its GPX and NMEA files in the state directory, on every platform.
+
+**Checked:**
+
+- **On the Thingy:91 X:** `qmodemctl esim getEid` (with `KIGEN_SDK` set) read the EID through
+  `lpa.exe` and the bridge. The modem answered plain AT afterwards.
+- **Against the simulator:** `realLpa`, `realIpa` and `serviceRealLpa` pass with the Windows
+  SDK on `PATH`, with the real `lpa.exe` and `ipa.exe` going through the bridge. Without the
+  SDK they skip as before.
+- **Ctrl+Break** (`build/check_ctrl_c.py`, not in the repository): `qmodemctl --cmux bridge`
+  exits 0 within half a second, and the CMUX link is closed. A killed `qmodemctl`, the control
+  run, leaves it up.
+- **Under the user profile:** the settings file, terminal history and tile cache, written by
+  earlier sessions, are back after restarts. `tst_session` writes GPX tracks to the state
+  directory.
+- **The Settings page** with `XDG_CONFIG_HOME` pointing at an empty folder: clean settings
+  (read-only on), font Consolas, and the Windows paths.
+- All 20 suites pass, with no compiler warning.
+
+**Not checked:** the hidden confirmation code, which needs typing at a console, and closing the
+console window while `qmodemctl` runs.
+
+**Shared changes the other platforms see:**
+
+- The Settings page takes the tile cache and `theme.toml` paths from the code. On Linux the
+  text is the same as before; on macOS it now shows the real `~/Library/…` paths instead of the
+  Linux ones.
+- `Ndxml::decode` accepts the `ipa` 0.7.2 EID.
+- The new GPX check in `tst_session`.
+
+**Still skipped on Windows:** 9 `tst_esim` cases (the POSIX shell stand-ins), the 6 fake-sysfs
+cases of `tst_system`, `TstPaths::privateFiles` and `tst_pty`.
 
 ## Packaging and size budget
 
