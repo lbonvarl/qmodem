@@ -1,8 +1,8 @@
 # Windows 11 port: plan
 
-Status: a plan, written 2026-11-16 from reading the code. Phase 1 (it compiles) is done on
-the `windows-port` branch, see [Phase 1 status](#phase-1-status). Sizes marked "estimate" are
-not measured on Windows.
+Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles) and 2 (the
+serial port) are done on the `windows-port` branch, see [Phase 1 status](#phase-1-status) and
+[Phase 2 status](#phase-2-status). Sizes marked "estimate" are not measured on Windows.
 
 ## Decision
 
@@ -29,7 +29,7 @@ concentrated:
 | Discovery (`device/Discovery`, 386 lines) | sysfs on Linux, I/O Registry on macOS | SetupAPI: COM ports with USB ids, serial number and interface number (`MI_xx`), mapped to profiles as today |
 | Port list hot-plug (`device/SerialPorts`) | Watches `/dev` | Device-change notification, or a poll |
 | Simulator and tests (`serial/Pty`, `tools/sim`, 5 test suites) | PTYs | Named pipes, opened by the same Win32 backend; a "virtual port pair" helper for the tests |
-| CMUX PPP port (`serial/Cmux`) | A PTY for `pppd` | Not available; the AT and GNSS channels are unaffected (the phase 1 stub still fails the whole link, see below) |
+| CMUX PPP port (`serial/Cmux`) | A PTY for `pppd` | Not available; the AT and GNSS channels are unaffected (done in phase 2: no PPP channel is opened) |
 | Signals (`util/Signals`) | `sigaction`, `socketpair` | Console control handler |
 | `qmodemctl` hidden input | termios | `SetConsoleMode` |
 | Setup checks (`system/SystemStatus`) | `uucp` group, polkit helper | Not needed; hidden as on macOS |
@@ -78,9 +78,9 @@ offscreen (`windows-tests` artifact).
 
 | File | On Windows now | Replaced in |
 |---|---|---|
-| `serial/SerialPort.cpp` | `open()` fails: "serial ports are not supported on Windows yet" | Phase 2 |
-| `serial/Cmux.cpp` | No PTY: a layout with a PPP channel (two channels or more, the Nordic one) fails to connect, "The CMUX PPP serial port is not supported on Windows yet". It should leave the PPP channel out instead, as the table above plans | Phase 2 |
-| `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`) |
+| `serial/SerialPort.cpp` | `open()` fails: "serial ports are not supported on Windows yet" | Phase 2 (done) |
+| `serial/Cmux.cpp` | No PTY: a layout with a PPP channel (two channels or more, the Nordic one) fails to connect, "The CMUX PPP serial port is not supported on Windows yet". It should leave the PPP channel out instead, as the table above plans | Phase 2 (done) |
+| `system/SystemStatus.cpp` | User from `USERNAME`, never in `uucp`; `canAccess()` is always false | Phase 2 (`canAccess`, done) |
 | `device/Discovery.cpp` | Not stubbed: it reads `/sys/bus/usb/devices`, which does not exist, so it finds nothing | Phase 3 |
 | `serial/Pty.cpp` | `openRawPty()` fails with `ENOSYS` | Phase 4 |
 | `util/Signals.cpp` | `quitOnSignals()` does nothing: Ctrl+C ends the process without the shutdown | Phase 5 |
@@ -116,6 +116,78 @@ What phase 1 found that the plan did not say:
   directory, not Windows' font database. The windowed app should not need it (not checked).
 - **the test PC** answers SSH now; it has Qt 6.8.3 `msvc2022_64` (qtbase, qtdeclarative,
   qtsvg, qtshadertools), Python 3.13 and Git for Windows, and builds the branch as CI does.
+
+## Phase 2 status
+
+Done on 2026-11-17, on `windows-port`, on the test PC with the Thingy:91 X
+(`mfw_nrf91x1_2.0.4`, COM7 = interface 1, the AT port).
+
+**What was done:**
+
+- **`serial/SerialPort.cpp`:** a Win32 backend replaces the stub, behind the same header.
+  - `COMn` opens as `\\.\COMn`; a path that starts with `\\` (a named pipe) opens as it is.
+    The handle has no sharing and `FILE_FLAG_OVERLAPPED`.
+  - One `ReadFile` is always in flight, and a `QWinEventNotifier` on its event wakes the owning
+    thread. Bytes arrive through the event loop as with the POSIX `QSocketNotifier`, with no
+    thread of its own. A failed read emits `lost()`. `close()` cancels the read and waits for it.
+  - `write()` blocks until everything is written, as on POSIX. It gives up after one second
+    without progress ("write timed out").
+  - Comm settings are best effort and can fail without failing the open, so a named pipe opens
+    too: 115200 8N1, no flow control, DTR and RTS raised, and `COMMTIMEOUTS` that return a read
+    as soon as one byte is there.
+- **`serial/Cmux.cpp`:** no PPP channel on Windows. The layout opens only the AT channel (GNSS
+  shares it), and the modem's SABM for the PPP channel gets DM.
+- **`system/SystemStatus.cpp`:** `canAccess()` is true when the device exists
+  (`QueryDosDeviceW`). Any user may open a COM port, and opening one to find out would take it
+  from its holder. Nothing calls `canAccess()` today.
+- **Settings page:** "Exclusive AT port" is hidden on Windows, and the CMUX hint no longer
+  mentions a PPP port there.
+- **`tst_serialport`** (Windows only, in CI): the backend against a named pipe server. It
+  covers the exchange, every byte value, 1 MiB inbound, the peer going away, a second opener, a
+  stalled reader and `close()` inside `dataReceived`.
+
+**Checked:**
+
+- `qmodemctl --port COM7 at AT+CGMM` answers `nRF9151-LACA`. `AT+CGMI`, `AT+CGMR`, `AT+CFUN?`
+  and `AT+CEREG?` answer too, and 20 open/query/close cycles in a row all succeeded (about
+  120 ms each).
+- With COM7 held by another process, `qmodemctl` fails with "port busy: another program has it
+  open (Access is denied. (error 5))", which `ModemController` shows as port-busy.
+- The GUI's session with the port given by hand (`qmodem --at COM7 --profile nordic-nrf9151`,
+  offscreen) recognises the Thingy:91 X and polls it: identity, firmware, IMEI, temperature,
+  supply voltage, and the radio and SIM states. CMUX was turned off in the settings for this
+  run, because `AT#XCMUX` changes the modem's state. A 3-minute session stayed connected and
+  polling throughout.
+- All 14 suites pass on the test PC and in `windows.yml`, with no compiler warning.
+
+**What the plan had wrong or did not say:**
+
+- **A COM port held by another program fails with `ERROR_ACCESS_DENIED`**, which does not
+  say "busy". The backend reports it as "port busy" so the controller's port-busy state still
+  works.
+- **Named pipes need no special case.** The plan's "virtual port pair" for phase 4 is a named
+  pipe server: the backend opens the client end like a COM port, and the comm calls fail
+  harmlessly.
+- **This PC's `gh` token cannot change workflow files** (it lacks the `workflow` scope). The
+  comment in `windows.yml` that says "phase 1" was left as it is: change it from the Mac.
+- **qmllint on Windows** reports 224 warnings with this Qt installation, none from phase 2:
+  unresolved QtGui and QtQuick types (`QColor`, `QQuickPaintedItem`). `windows.yml` does not
+  lint, and the Linux job remains the lint gate.
+- **`--screenshot` prints `QEventDispatcherWin32::wakeUp: Failed to post a message`** as the
+  GUI exits, with or without a port. It looks harmless (exit code 0).
+- The Settings page still shows Linux paths (`~/.config`, `~/.cache`), "Follow Omarchy" and a
+  "monospace" font. Those are phase 5 items.
+
+**What is left:**
+
+- **CMUX on Windows is not tried on hardware:** it switches the modem's link, and the brief
+  asked for read-only use. `tst_cmux` needs PTYs today and moves to named pipes in phase 4.
+- **Port loss on unplug is not checked on hardware.** `tst_serialport` covers a peer that goes
+  away (a broken pipe gives "device closed"), but the error that Windows' USB serial driver
+  returns when the cable is pulled is not known yet. `lossReason()` maps the likely codes to
+  "device closed" and shows any other code with its number. To check: unplug the Thingy:91 X
+  during a session, then read the "AT port lost (…)" event and watch the reconnect.
+- Phase 3 (discovery and the port picker) has not started.
 
 ## Packaging and size budget
 
