@@ -47,7 +47,7 @@ qmodem/
 ├── tools/screenshots.sh      renders pages offscreen against the simulator
 ├── tools/icons/render.sh     renders the app icon's PNGs and packaging/macos/qmodem.icns from data/icons/*.svg
 ├── tests/                    QtTest suites
-├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example, macos/ (bundle, icon)
+├── packaging/                PKGBUILD, desktop file, udev rule, qmodem-setup, Hyprland example, macos/ (bundle, icon), windows/ (zip, icon)
 └── docs/                     user guide, developer guide, design, AT command catalogue, man pages
 ```
 
@@ -340,6 +340,13 @@ ctest --test-dir build --output-on-failure
 QT_QUICK_BACKEND=software PAGES="overview esim" tools/screenshots.sh build
 packaging/macos/make-app.sh build dist   # qmodem.app (with qmodemctl, qmodem-sim) and its zip
 ```
+
+**Windows** (MSVC and Qt 6.8, see [WINDOWS-PORT.md](WINDOWS-PORT.md)): in the MSVC environment
+(`vcvars64.bat`) with Qt's `bin` on `PATH`,
+`python packaging/windows/make-zip.py build dist` writes `dist/qmodem` and
+`dist/qmodem-X.Y.Z-windows-x64.zip`, with the Qt DLLs, the QML modules the pages use and the
+MSVC runtime next to the executables. `python packaging/windows/smoke-test.py <zip> dist/smoke`
+then runs the unpacked zip with Qt off `PATH`: the CLI, the bundled simulator and eight pages.
 
 Generated QML lives in `build/qml/Qmodem` (`QT_QML_OUTPUT_DIRECTORY`), the import root for
 qmllint and qmlls: a `Qmodem/` directory next to the `qmodem` executable collides on

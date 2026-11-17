@@ -1,11 +1,11 @@
 # Windows 11 port: plan
 
 Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles), 2 (the
-serial port), 3 (discovery and the port picker), 4 (simulator and tests) and 5 (platform
-pieces and eSIM) are done on the `windows-port` branch, see
-[Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status), [Phase 3](#phase-3-status),
-[Phase 4](#phase-4-status) and [Phase 5](#phase-5-status). Sizes marked "estimate" are not
-measured on Windows.
+serial port), 3 (discovery and the port picker), 4 (simulator and tests), 5 (platform pieces
+and eSIM) and 6 (packaging, locally: CI and the release asset are left) are done on the
+`windows-port` branch, see [Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status),
+[Phase 3](#phase-3-status), [Phase 4](#phase-4-status), [Phase 5](#phase-5-status) and
+[Phase 6](#phase-6-status). Sizes marked "estimate" are not measured on Windows.
 
 ## Decision
 
@@ -395,7 +395,94 @@ console window while `qmodemctl` runs.
 **Still skipped on Windows:** 9 `tst_esim` cases (the POSIX shell stand-ins), the 6 fake-sysfs
 cases of `tst_system`, `TstPaths::privateFiles` and `tst_pty`.
 
+## Phase 6 status
+
+Done locally on 2026-11-17, on `windows-port`, on the test PC. CI and the Release workflow are
+left: this PC's `gh` token cannot change workflow files, and `windows.yml` is disabled.
+
+**What was done:**
+
+- **`packaging/windows/make-zip.py <build> <out>`** (Python, no extra module), run in the MSVC
+  environment with Qt's `bin` on `PATH` or `QT_ROOT_DIR` set. It writes `<out>/qmodem` and
+  `<out>/qmodem-X.Y.Z-windows-x64.zip`:
+  - `windeployqt` deploys `qmodem.exe`, `qmodemctl.exe` and `qmodem-sim.exe`, without
+    translations, the software OpenGL renderer, the system D3D and DXC shader compilers, FFmpeg
+    or the compiler runtime.
+  - It adds the offscreen platform plugin, for `--screenshot`.
+  - It copies the MSVC runtime DLLs the binaries import (`msvcp140*`, `vcruntime140*`) from
+    Visual Studio's redist folder, next to the executables, so nothing has to be installed.
+    With `--compiler-runtime`, windeployqt would add the 25 MB `vc_redist.x64.exe` instead.
+  - It applies the QML rule of `packaging/macos/prune-bundle.py`, loaded from that file so the
+    rule stays in one place. It adds the modules Qt imports by itself (`IMPLIED_MODULES`):
+    windeployqt left out `QtQuick.Controls`, whose attached ToolTip the pages use. It removes
+    `qmltooling`, the QML debugger plugins.
+  - It drops Qt DLLs that nothing imports, reading the PE import tables. Every import left must
+    be in the folder or in `System32`, and the MSVC runtime must be in the folder: a runner
+    with Visual Studio has it in `System32`.
+- **`packaging/windows/smoke-test.py <zip> <out>`:**
+  - It unpacks the zip into a fresh folder and runs it with `PATH` reduced to Windows' own
+    folders and Qt's variables removed: `qmodemctl --version`, the bundled `qmodem-sim`
+    (nRF9151), `qmodemctl` against it, and the GUI rendering eight pages offscreen into `<out>`.
+  - A bad exit, a missing capture, or a QML module or library that does not load fails it.
+- **`qmodem.exe`** has an icon in Explorer (`packaging/windows/qmodem.ico`, written from the
+  hicolor PNGs by `make-ico.py`, through `qmodem.rc`).
+- **The console window:** the GUI stays a console program, so a terminal and `--screenshot`
+  runs get its logs. Started from Explorer, it lets go of the console window it was given
+  (`FreeConsole` when it is the console's only process).
+
+**Measured:** 51 MB as windeployqt leaves it, 49 MB after pruning, **19.8 MB zipped**. The
+plan's estimate was 12 to 20 MB; the Intel half of the macOS app is 48 MB and 19 MB. The zip
+holds 11 QML modules: QML, QtQml, QtQml.Models, QtQml.WorkerScript, QtQuick, QtQuick.Controls,
+its Basic style and impl modules, QtQuick.Layouts, QtQuick.Shapes and QtQuick.Templates.
+
+**Checked:**
+
+- The smoke test passes: version, simulator, CLI and all eight pages, with Qt and Visual Studio
+  off `PATH`. The GNSS page loads map tiles over HTTPS, so the TLS plugin is in.
+- The same test fails on a copy of the zip without `QtQuick.Layouts` ("module
+  "QtQuick.Layouts" is not installed"), so it does catch a missing module.
+- All 20 suites still pass.
+
+**What the plan had wrong or did not say:**
+
+- **windeployqt is more precise than macdeployqt:** it deploys only the styles in use.
+  `QtQuick.Controls` itself is missing, though, because no page imports it by name.
+- **`--compiler-runtime` ships the redistributable installer** in Qt 6.8, not the DLLs.
+- **`opengl32sw.dll` is not part of this Qt installation** (aqt, `msvc2022_64`), so its size
+  is not measured here. `--no-opengl-sw` keeps it out wherever it exists.
+
+**Not checked:**
+
+- **Another Windows 11 machine.** This PC has Visual Studio, and its `System32` has the MSVC
+  runtime, so a run here cannot prove the app-local copies are enough. The import check does
+  require them in the folder.
+- **Starting from Explorer**, for the icon and the console window: this needs the PC's desktop.
+
+**What is left:**
+
+- **CI**, in `windows.yml` after the Test step. It needs a token with the `workflow` scope, and
+  the workflow enabled again (`gh workflow enable Windows`):
+  ```yaml
+      - name: Package
+        run: python packaging/windows/make-zip.py build dist
+      - name: Package smoke test
+        run: python packaging/windows/smoke-test.py dist/qmodem-*-windows-x64.zip dist/smoke
+      - uses: actions/upload-artifact@<pinned sha> # as above
+        with:
+          name: qmodem-windows
+          path: dist/qmodem-*-windows-x64.zip
+  ```
+  The MSVC environment step already exports `VCToolsRedistDir`, and `install-qt-action` sets
+  `QT_ROOT_DIR`.
+- **The Release workflow's fourth asset:** call that job from `release.yml`, then add the zip
+  to the draft release and the download names to `README.md` and the release steps.
+- **An Inno Setup installer** (smaller with LZMA, Start menu entry): optional, after the zip
+  has run on another machine.
+
 ## Packaging and size budget
+
+Measured in phase 6: 49 MB unpacked, 19.8 MB as a zip ([Phase 6 status](#phase-6-status)). The
+estimate below was written before.
 
 The Intel half of the 2.2.5 macOS app is the closest measurement available: 48 MB unpacked,
 19 MB as a zip, 12 MB with LZMA. A Windows x64 build should land near it (estimate).
