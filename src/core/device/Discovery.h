@@ -32,12 +32,33 @@ struct ModemPorts
     QVariantMap toMap() const;
 };
 
+#ifdef Q_OS_WIN
+// Windows: a COM port and the device nodes from the port up through its parents,
+// as SetupAPI and the configuration manager give them. A USB serial interface
+// node is "USB\VID_1915&PID_910A&MI_01\7&…" and its USB device
+// "USB\VID_1915&PID_910A\<serial>". Tests build these by hand.
+struct WinDeviceNode
+{
+    QString instanceId;
+    QString description; // DEVPKEY_Device_BusReportedDeviceDesc: the USB product string
+    QString location;    // DEVPKEY_Device_LocationInfo: "Port_#0001.Hub_#0003"
+    QString service;     // DEVPKEY_Device_Service: the driver, "usbser"
+};
+
+struct WinSerialPort
+{
+    QString path;                // COM7
+    QList<WinDeviceNode> nodes;  // the port's own node first
+};
+#endif
+
 namespace Discovery {
 
 inline constexpr const char *SysfsUsbDevices = "/sys/bus/usb/devices";
 
 // First USB device matching a modem profile. On macOS the default root reads the
-// I/O Registry instead of sysfs (/dev/cu.* ports); an explicit root still reads sysfs.
+// I/O Registry instead of sysfs (/dev/cu.* ports), on Windows the device tree
+// (COMn ports); an explicit root still reads sysfs.
 ModemPorts find(const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
 // Resolve the ports of one device directory against a profile.
 ModemPorts portsFor(const QString &deviceDir, const ModemProfile &profile);
@@ -49,5 +70,14 @@ QVariantList usbSerialPorts(const QString &sysfsRoot = QString::fromLatin1(Sysfs
 // device when the device matches a profile (with `at` = path), else just `at` and
 // the USB strings. `found` is always true; unknown paths (PTYs) give only `at`.
 ModemPorts findByPort(const QString &path, const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
+
+#ifdef Q_OS_WIN
+// On Windows the default root reads the device tree through these. Profiles
+// number interfaces as Linux does, and so does Windows (MI_xx).
+QList<WinSerialPort> windowsSerialPorts();
+QVariantList usbSerialPortsIn(const QList<WinSerialPort> &ports);
+ModemPorts findIn(const QList<WinSerialPort> &ports);
+ModemPorts findByPortIn(const QString &path, const QList<WinSerialPort> &ports);
+#endif
 
 } // namespace Discovery

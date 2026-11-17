@@ -9,6 +9,7 @@
 
 // The USB serial ports on the machine (Discovery::usbSerialPorts), refreshed when
 // a port appears in or leaves /dev (plug, unplug, driver bind). Backs the port picker.
+// Windows has no /dev: a device interface arriving or leaving triggers the refresh.
 class SerialPorts : public QObject
 {
     Q_OBJECT
@@ -16,6 +17,9 @@ class SerialPorts : public QObject
 
 public:
     explicit SerialPorts(QObject *parent = nullptr);
+#ifdef Q_OS_WIN
+    ~SerialPorts() override;
+#endif
     // Tests: read this sysfs tree and watch this directory instead of /dev.
     void setRoots(const QString &sysfsRoot, const QString &devDir);
 
@@ -33,4 +37,7 @@ private:
     QVariantList m_ports;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
+#ifdef Q_OS_WIN
+    void *m_notification = nullptr; // HCMNOTIFICATION
+#endif
 };

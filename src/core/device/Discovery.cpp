@@ -12,7 +12,153 @@
 #include <IOKit/serial/IOSerialKeys.h>
 #endif
 
+#ifdef Q_OS_WIN
+#include <QRegularExpression>
+#include <QSet>
+
+#include <optional>
+#include <vector>
+
+#include <windows.h>
+#include <cfgmgr32.h>
+#include <setupapi.h>
+// The class GUIDs and property keys, defined in this file (selectany).
+#include <initguid.h>
+#include <devguid.h>
+#include <devpkey.h>
+#endif
+
 namespace {
+
+#ifdef Q_OS_WIN
+// A COM port on a USB device, read from its node chain.
+struct WinUsbPort
+{
+    QString path;          // COM7
+    QString device;        // the USB device's instance id: one per device
+    QString vendorId;      // lower case, as sysfs gives it
+    QString productId;
+    int interfaceNumber = -1;
+    QString product;
+    QString serial;
+    QString location;
+    QString driver;
+};
+
+// The nearest node that is a USB device ("USB\VID_xxxx&PID_xxxx\<instance>")
+// gives the ids and strings; the nearest "&MI_xx" gives the interface. A device
+// with one function has no MI_xx: its port is interface 0, as Linux numbers it.
+// Windows uses the USB serial number as the instance when the device has one
+// (upper-cased), and a generated id with '&' in it otherwise.
+std::optional<WinUsbPort> describe(const WinSerialPort &port)
+{
+    static const QRegularExpression usbDevice(QStringLiteral(R"(^USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})\\([^\\]+)$)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression function(QStringLiteral(R"(&MI_([0-9A-F]{2})(?:[&\\]|$))"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    WinUsbPort out;
+    out.path = port.path;
+    if (!port.nodes.isEmpty()) out.driver = port.nodes.first().service;
+    for (const WinDeviceNode &node : port.nodes) {
+        if (out.interfaceNumber < 0) {
+            const auto m = function.match(node.instanceId);
+            if (m.hasMatch()) out.interfaceNumber = m.captured(1).toInt(nullptr, 16);
+        }
+        const auto m = usbDevice.match(node.instanceId);
+        if (!m.hasMatch()) continue;
+        out.device = node.instanceId;
+        out.vendorId = m.captured(1).toLower();
+        out.productId = m.captured(2).toLower();
+        const QString instance = m.captured(3);
+        if (!instance.contains(u'&')) out.serial = instance;
+        out.product = node.description;
+        out.location = node.location;
+        if (out.interfaceNumber < 0) out.interfaceNumber = 0;
+        return out;
+    }
+    return std::nullopt; // not on USB: a motherboard or Bluetooth port
+}
+
+QList<WinUsbPort> winUsbPorts(const QList<WinSerialPort> &ports)
+{
+    QList<WinUsbPort> out;
+    for (const WinSerialPort &port : ports)
+        if (const auto usb = describe(port)) out << *usb;
+    std::sort(out.begin(), out.end(), [](const WinUsbPort &a, const WinUsbPort &b) {
+        if (a.device != b.device) return a.device < b.device;
+        if (a.interfaceNumber != b.interfaceNumber) return a.interfaceNumber < b.interfaceNumber;
+        return a.path < b.path;
+    });
+    return out;
+}
+
+// "COM7", "com7" and "\\.\COM7" name the same port.
+QString portName(const QString &path)
+{
+    QString name = path.startsWith(QLatin1String("\\\\.\\")) ? path.mid(4) : path;
+    return name.toUpper();
+}
+
+ModemPorts portsForDevice(const QList<WinUsbPort> &ports, const WinUsbPort &first, const ModemProfile &profile)
+{
+    ModemPorts p;
+    p.found = true;
+    p.profileId = profile.id;
+    p.usbPath = first.device;
+    p.vendorId = first.vendorId;
+    p.productId = first.productId;
+    p.product = first.product;
+    p.serial = first.serial;
+    p.serialDriver = first.driver;
+    for (auto role = profile.ports.cbegin(); role != profile.ports.cend(); ++role) {
+        bool ok = false;
+        const int number = role.value().toInt(&ok);
+        if (!ok) continue;
+        for (const WinUsbPort &port : ports) {
+            if (port.device != first.device || port.interfaceNumber != number) continue;
+            if (role.key() == QLatin1String("dm")) p.dm = port.path;
+            else if (role.key() == QLatin1String("nmea")) p.nmea = port.path;
+            else if (role.key() == QLatin1String("at")) p.at = port.path;
+            else if (role.key() == QLatin1String("modem")) p.modem = port.path;
+        }
+    }
+    return p;
+}
+
+QString devnodeId(DEVINST node)
+{
+    wchar_t id[MAX_DEVICE_ID_LEN + 1] = {};
+    if (CM_Get_Device_IDW(node, id, MAX_DEVICE_ID_LEN + 1, 0) != CR_SUCCESS) return {};
+    return QString::fromWCharArray(id);
+}
+
+QString devnodeString(DEVINST node, const DEVPROPKEY &key)
+{
+    DEVPROPTYPE type = 0;
+    ULONG size = 0;
+    if (CM_Get_DevNode_PropertyW(node, &key, &type, nullptr, &size, 0) != CR_BUFFER_SMALL
+        || type != DEVPROP_TYPE_STRING || size < sizeof(wchar_t))
+        return {};
+    std::vector<wchar_t> buffer(size / sizeof(wchar_t) + 1, 0);
+    if (CM_Get_DevNode_PropertyW(node, &key, &type, reinterpret_cast<PBYTE>(buffer.data()), &size, 0) != CR_SUCCESS)
+        return {};
+    return QString::fromWCharArray(buffer.data()).trimmed();
+}
+
+// The device's "PortName" (COM7), from its hardware key.
+QString devicePortName(HDEVINFO set, SP_DEVINFO_DATA &info)
+{
+    const HKEY key = SetupDiOpenDevRegKey(set, &info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+    if (key == INVALID_HANDLE_VALUE) return {};
+    wchar_t name[64] = {};
+    DWORD size = sizeof name - sizeof(wchar_t);
+    DWORD type = 0;
+    const LSTATUS status = RegQueryValueExW(key, L"PortName", nullptr, &type, reinterpret_cast<LPBYTE>(name), &size);
+    RegCloseKey(key);
+    if (status != ERROR_SUCCESS || type != REG_SZ) return {};
+    return QString::fromWCharArray(name).trimmed();
+}
+#endif
 
 #ifdef Q_OS_MACOS
 struct IoSerialPort
@@ -255,6 +401,9 @@ ModemPorts find(const QString &sysfsRoot)
 #ifdef Q_OS_MACOS
     if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return findIoRegistry();
 #endif
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return findIn(windowsSerialPorts());
+#endif
     const QDir root(sysfsRoot);
     const QStringList entries = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (const QString &name : entries) {
@@ -297,6 +446,9 @@ QVariantList usbSerialPorts(const QString &sysfsRoot)
         }
         return out;
     }
+#endif
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return usbSerialPortsIn(windowsSerialPorts());
 #endif
     const QDir root(sysfsRoot);
     const QStringList devices = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
@@ -362,6 +514,9 @@ ModemPorts findByPort(const QString &path, const QString &sysfsRoot)
         return p;
     }
 #endif
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return findByPortIn(path, windowsSerialPorts());
+#endif
     for (const QVariant &v : usbSerialPorts(sysfsRoot)) {
         const QVariantMap port = v.toMap();
         if (port.value(QStringLiteral("path")).toString() != path) continue;
@@ -382,5 +537,101 @@ ModemPorts findByPort(const QString &path, const QString &sysfsRoot)
     }
     return p;
 }
+
+#ifdef Q_OS_WIN
+
+// COM ports of the Ports class (USB serial, vendor serial drivers) and of the
+// Modem class (vendor drivers that present the modem function as a modem),
+// each with its node chain up to the root.
+QList<WinSerialPort> windowsSerialPorts()
+{
+    QList<WinSerialPort> out;
+    QSet<QString> seen;
+    for (const GUID &cls : { GUID_DEVCLASS_PORTS, GUID_DEVCLASS_MODEM }) {
+        const HDEVINFO set = SetupDiGetClassDevsW(&cls, nullptr, nullptr, DIGCF_PRESENT);
+        if (set == INVALID_HANDLE_VALUE) continue;
+        SP_DEVINFO_DATA info{};
+        info.cbSize = sizeof info;
+        for (DWORD i = 0; SetupDiEnumDeviceInfo(set, i, &info); ++i) {
+            const QString path = devicePortName(set, info);
+            if (!path.startsWith(QLatin1String("COM"), Qt::CaseInsensitive) || seen.contains(portName(path))) continue;
+            seen.insert(portName(path));
+            WinSerialPort port;
+            port.path = path;
+            DEVINST node = info.DevInst;
+            for (int depth = 0; depth < 8; ++depth) {
+                port.nodes << WinDeviceNode{ devnodeId(node), devnodeString(node, DEVPKEY_Device_BusReportedDeviceDesc),
+                                             devnodeString(node, DEVPKEY_Device_LocationInfo),
+                                             devnodeString(node, DEVPKEY_Device_Service) };
+                DEVINST parent = 0;
+                if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS) break;
+                node = parent;
+            }
+            out << port;
+        }
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    return out;
+}
+
+QVariantList usbSerialPortsIn(const QList<WinSerialPort> &ports)
+{
+    QVariantList out;
+    for (const WinUsbPort &port : winUsbPorts(ports)) {
+        const ModemProfile profile = ModemProfiles::findByUsb(port.vendorId, port.productId);
+        out << QVariantMap{
+            { QStringLiteral("path"), port.path },
+            { QStringLiteral("device"), port.device },
+            { QStringLiteral("usbPath"), port.device },
+            { QStringLiteral("vendorId"), port.vendorId },
+            { QStringLiteral("productId"), port.productId },
+            { QStringLiteral("interface"), port.interfaceNumber },
+            { QStringLiteral("location"), port.location },
+            // Windows keeps the driver's manufacturer, not the device's string.
+            { QStringLiteral("manufacturer"), QString() },
+            { QStringLiteral("product"), port.product },
+            { QStringLiteral("serial"), port.serial },
+            { QStringLiteral("driver"), port.driver },
+            { QStringLiteral("profileId"), profile.id },
+            { QStringLiteral("profileName"), profile.isValid() ? profile.vendor + u' ' + profile.name : QString() },
+            { QStringLiteral("role"), profile.isValid() ? roleFor(profile, port.interfaceNumber) : QString() },
+        };
+    }
+    return out;
+}
+
+ModemPorts findIn(const QList<WinSerialPort> &ports)
+{
+    const QList<WinUsbPort> usb = winUsbPorts(ports);
+    for (const WinUsbPort &first : usb) {
+        const ModemProfile profile = ModemProfiles::findByUsb(first.vendorId, first.productId);
+        if (profile.isValid()) return portsForDevice(usb, first, profile);
+    }
+    return {};
+}
+
+ModemPorts findByPortIn(const QString &path, const QList<WinSerialPort> &ports)
+{
+    ModemPorts p;
+    p.found = true;
+    p.at = path;
+    const QList<WinUsbPort> usb = winUsbPorts(ports);
+    for (const WinUsbPort &port : usb) {
+        if (portName(port.path) != portName(path)) continue;
+        const ModemProfile profile = ModemProfiles::findByUsb(port.vendorId, port.productId);
+        if (profile.isValid()) p = portsForDevice(usb, port, profile);
+        p.usbPath = port.device;
+        p.vendorId = port.vendorId;
+        p.productId = port.productId;
+        p.product = port.product;
+        p.serial = port.serial;
+        p.serialDriver = port.driver;
+        p.at = path; // the chosen port, even when the profile names another
+        break;
+    }
+    return p;
+}
+
+#endif // Q_OS_WIN
 
 } // namespace Discovery

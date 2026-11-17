@@ -37,8 +37,10 @@ if(NOT WIN32)
     add_dependencies(tst_esim qmodem-sim)
     target_compile_definitions(tst_esim PRIVATE QMODEM_SIM_PATH="$<TARGET_FILE:qmodem-sim>")
 else()
-    # The Win32 SerialPort backend against a named pipe server.
+    # The Win32 SerialPort backend against a named pipe server, and discovery from
+    # Windows' device tree.
     qmodem_test(tst_serialport)
+    qmodem_test(tst_windiscovery)
 endif()
 
 # Theme lives in the app; its reload policy is tested without the QML engine.
