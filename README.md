@@ -5,7 +5,8 @@ Nordic nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a gene
 for other modems. It covers radio, SIM/eSIM, the data
 connection, GNSS and an AT terminal in one window. It takes its ideas from Quectel
 QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarchy.org).
-It also runs on macOS with CDC-ACM modems such as the Thingy:91 X ([macOS](docs/MACOS.md)).
+It also runs on macOS with CDC-ACM modems such as the Thingy:91 X ([macOS](docs/MACOS.md)), and
+on Windows 11 on the `windows-port` branch ([Windows](docs/WINDOWS.md)).
 
 ![Overview](docs/screenshots/overview.png)
 

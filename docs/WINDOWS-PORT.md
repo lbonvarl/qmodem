@@ -1,11 +1,12 @@
 # Windows 11 port: plan
 
-Status: a plan, written 2026-11-16 from reading the code. Phases 1 (it compiles), 2 (the
-serial port), 3 (discovery and the port picker), 4 (simulator and tests), 5 (platform pieces
-and eSIM) and 6 (packaging, locally: CI and the release asset are left) are done on the
-`windows-port` branch, see [Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status),
-[Phase 3](#phase-3-status), [Phase 4](#phase-4-status), [Phase 5](#phase-5-status) and
-[Phase 6](#phase-6-status). Sizes marked "estimate" are not measured on Windows.
+Status: a plan, written 2026-11-16 from reading the code. All seven phases are done on the
+`windows-port` branch, tested locally; CI and the release asset are left
+([Phase 7 status](#phase-7-status)). The user guide is [WINDOWS.md](WINDOWS.md). See also
+[Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status), [Phase 3](#phase-3-status),
+[Phase 4](#phase-4-status), [Phase 5](#phase-5-status), [Phase 6](#phase-6-status) and
+[Host data on Windows](#host-data-on-windows). Sizes marked "estimate" are not measured on
+Windows.
 
 ## Decision
 
@@ -479,6 +480,34 @@ its Basic style and impl modules, QtQuick.Layouts, QtQuick.Shapes and QtQuick.Te
   to the draft release and the download names to `README.md` and the release steps.
 - **An Inno Setup installer** (smaller with LZMA, Start menu entry): optional, after the zip
   has run on another machine.
+
+## Phase 7 status
+
+Done on 2026-11-17, on the test PC, with the portable zip.
+
+- **[WINDOWS.md](WINDOWS.md):** the user guide. It covers installing, drivers per modem, what
+  differs from Linux, files, host data, eSIM, troubleshooting (dial-up included), the checklist
+  results and building. The README points to it.
+- **The Thingy:91 X passes the checklist of [MACOS.md](MACOS.md#hardware-test-checklist-nrf9151).**
+  Items 1, 2, 3 and 7 pass as written. For items 4 and 5 (`+CFUN=41`, `+CFUN=1`) the state was
+  checked but the actions were not exercised: the SIM and radio were already on, as on macOS.
+  For item 6, the receiver runs and data arrives over the AT channel, without a fix indoors.
+- **The EC25 is tested** (discovery, AT, GNSS with a fix, host data). The EG91, WP76xx and
+  ELS61 are recorded as not tested on Windows.
+
+**Found during the pass, not Windows-specific:** the nRF9151 session logs "Cell change" events
+every few seconds for one unchanged cell, with fields alternately missing (EARFCN). That is
+the shared Nordic event logic: worth a look on Linux.
+
+**Left for the Windows version** (nothing ships before these):
+
+- Turn `windows.yml` back on and add the package and smoke-test steps
+  ([Phase 6](#phase-6-status)). This needs a token with the `workflow` scope.
+- The Release workflow's fourth asset, and download names in `README.md` and the release steps.
+- Optional: an Inno Setup installer, and the zip on a second Windows 11 machine without
+  Visual Studio.
+- Optional: readable labels for Windows' modem-provisioned profile names
+  (`!!##MBIMModemProvisionedContext…##<ICCID>`), proposed but not done.
 
 ## Host data on Windows
 
