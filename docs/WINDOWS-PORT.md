@@ -184,11 +184,9 @@ Done on 2026-11-17, on `windows-port`, on the test PC with the Thingy:91 X
 - **CMUX on Windows was not tried on hardware in phase 2:** it switches the modem's link, and
   the brief asked for read-only use. It was tried in phase 3, with the user's agreement (see
   below). `tst_cmux` needs PTYs today and moves to named pipes in phase 4.
-- **Port loss on unplug is not checked on hardware.** `tst_serialport` covers a peer that goes
-  away (a broken pipe gives "device closed"), but the error that Windows' USB serial driver
-  returns when the cable is pulled is not known yet. `lossReason()` maps the likely codes to
-  "device closed" and shows any other code with its number. To check: unplug the Thingy:91 X
-  during a session, then read the "AT port lost (…)" event and watch the reconnect.
+- **Port loss on unplug was not checked on hardware in phase 2.** It was checked in phase 3
+  (see below). The error code Windows' USB serial driver returns is still not recorded:
+  `lossReason()` maps the likely codes to "device closed" and shows any other with its number.
 
 ## Phase 3 status
 
@@ -226,6 +224,9 @@ the GitHub Actions minutes are running low.
   ready · CMUX"): the AT channel only, as phase 2 made it. Registration, serving cell, signal,
   SIM and GNSS fill in over the multiplexed channel. After the GUI exits, plain AT answers
   again.
+- **Plug and unplug, checked at the PC by the user:** the Thingy:91 X's ports leave the picker
+  when the cable is pulled and come back when it is plugged in again. The session loses the
+  port and reconnects.
 - All 15 suites pass on the test PC, with no compiler warning.
 
 **What the plan had wrong or did not say:**
@@ -240,9 +241,11 @@ the GitHub Actions minutes are running low.
 
 **What is left:**
 
-- **The picker following plug and unplug is not checked yet:** the cable has to be pulled at
-  the PC. Phase 2's port loss on unplug waits on the same check.
-- Nothing is pushed: `windows.yml` has not run on phase 3.
+- **The text of the loss reason on unplug is not recorded:** it shows in the "AT port lost (…)"
+  event.
+- **`windows.yml` is disabled** (`gh workflow disable Windows`, 2026-11-17) while the GitHub
+  Actions minutes are low, so it has not run on phase 3. Turn it back on with
+  `gh workflow enable Windows`.
 
 ## Packaging and size budget
 
