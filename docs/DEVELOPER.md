@@ -67,6 +67,8 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
 
 ### AtEngine (`src/core/at`)
 
+The [TLA+ model](../formal/README.md) checks queue ordering, completion and recovery with TLC.
+
 - **One command at a time.** A priority queue (Interactive > Action > Poll) with stable
   ordering. A 15 ms gap separates commands.
 - **Completion:** final result codes (`OK`, `ERROR`, `+CME/+CMS ERROR`, `NO CARRIER`, `CONNECT`).
