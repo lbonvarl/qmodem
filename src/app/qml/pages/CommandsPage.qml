@@ -191,12 +191,12 @@ Item {
                             Badge { text: page.selected ? Ui.riskText(page.selected.risk) : ""; tone: page.selected ? page.riskTone(page.selected.risk) : Theme.accent; solid: true }
                             Badge { text: page.selected ? page.selected.vendor : ""; tone: Theme.accent }
                             Badge {
-                                readonly property var state: page.support(page.selected)
+                                readonly property string supportStatus: page.support(page.selected) ?? ""
                                 visible: !!page.selected
-                                text: state === "verified" ? qsTr("verified on %1").arg(page.modemName || page.modemId)
-                                    : state === "unsupported" ? qsTr("not supported on %1").arg(page.modemName || page.modemId)
-                                    : state === "documented" ? qsTr("documented; hardware validation pending") : qsTr("unverified on this modem")
-                                tone: state === "verified" ? Theme.green : state === "unsupported" ? Theme.red : Theme.darkForeground
+                                text: supportStatus === "verified" ? qsTr("verified on %1").arg(page.modemName || page.modemId)
+                                    : supportStatus === "unsupported" ? qsTr("not supported on %1").arg(page.modemName || page.modemId)
+                                    : supportStatus === "documented" ? qsTr("documented; hardware validation pending") : qsTr("unverified on this modem")
+                                tone: supportStatus === "verified" ? Theme.green : supportStatus === "unsupported" ? Theme.red : Theme.darkForeground
                             }
                             Badge { visible: page.sensitive; text: qsTr("sensitive"); tone: Theme.magenta }
                             Badge { visible: !!page.selected && page.selected.urc !== undefined; text: qsTr("result via URC"); tone: Theme.cyan }
