@@ -104,12 +104,18 @@ QVariantMap TerminalModel::submitLine(const QString &text)
 {
     const QString cmd = text.trimmed();
     QVariantMap out;
-    out.insert(QStringLiteral("command"), cmd);
     if (cmd.isEmpty()) {
         out.insert(QStringLiteral("status"), QStringLiteral("empty"));
         return out;
     }
     const QVariantMap cls = m_library->classify(cmd);
+    if (cls.value(QStringLiteral("invalid")).toBool()) {
+        append(QStringLiteral("warn"), tr("Expected a single AT command line"));
+        out.insert(QStringLiteral("status"), QStringLiteral("invalid"));
+        return out;
+    }
+    const QString shown = cls.value(QStringLiteral("sensitiveInput")).toBool() ? AtEngine::maskSecrets(cmd) : cmd;
+    out.insert(QStringLiteral("command"), shown);
     const int level = cls.value(QStringLiteral("riskLevel")).toInt();
     out.insert(QStringLiteral("risk"), cls.value(QStringLiteral("risk")));
     out.insert(QStringLiteral("summary"), cls.value(QStringLiteral("summary")));
@@ -117,24 +123,20 @@ QVariantMap TerminalModel::submitLine(const QString &text)
     out.insert(QStringLiteral("known"), cls.value(QStringLiteral("known")));
 
     if (level >= CommandLibrary::Write && m_modem->readOnly()) {
-        append(QStringLiteral("warn"), tr("Blocked by read-only mode: %1").arg(cls.value(QStringLiteral("sensitive")).toBool() ? AtEngine::maskSecrets(cmd) : cmd));
+        append(QStringLiteral("warn"), tr("Blocked by read-only mode: %1").arg(shown));
         out.insert(QStringLiteral("status"), QStringLiteral("blocked"));
         return out;
     }
     // Read-only mode is the guard for AT commands; with writes enabled they
     // are sent as typed, without a confirmation step.
-    execute(cmd);
+    execute(cmd, cls);
     out.insert(QStringLiteral("status"), QStringLiteral("sent"));
     return out;
 }
 
-void TerminalModel::execute(const QString &command)
+void TerminalModel::execute(const QString &cmd, const QVariantMap &cls)
 {
-    const QString cmd = command.trimmed();
-    if (cmd.isEmpty()) return;
-    const QVariantMap cls = m_library->classify(cmd);
-    const bool sensitive = cls.value(QStringLiteral("sensitive")).toBool()
-                           && cmd.contains(u'=') && !cmd.endsWith(QLatin1String("=?")) && !cmd.endsWith(u'?');
+    const bool sensitive = cls.value(QStringLiteral("sensitiveInput")).toBool();
     const int timeout = cls.value(QStringLiteral("timeoutMs")).toInt() > 0 ? cls.value(QStringLiteral("timeoutMs")).toInt() : 15000;
     const QString urc = cls.value(QStringLiteral("urc")).toString();
 
@@ -163,11 +165,16 @@ void TerminalModel::runMacro(const QString &id)
     append(QStringLiteral("info"), tr("Macro: %1").arg(macro.value(QStringLiteral("title")).toString()));
     for (const QString &c : commands) {
         const QVariantMap cls = m_library->classify(c);
-        if (cls.value(QStringLiteral("riskLevel")).toInt() >= CommandLibrary::Write && m_modem->readOnly()) {
-            append(QStringLiteral("warn"), tr("Skipped (read-only): %1").arg(c));
+        if (cls.value(QStringLiteral("invalid")).toBool()) {
+            append(QStringLiteral("warn"), tr("Skipped invalid macro command"));
             continue;
         }
-        execute(c);
+        if (cls.value(QStringLiteral("riskLevel")).toInt() >= CommandLibrary::Write && m_modem->readOnly()) {
+            const bool sensitive = cls.value(QStringLiteral("sensitiveInput")).toBool();
+            append(QStringLiteral("warn"), tr("Skipped (read-only): %1").arg(sensitive ? AtEngine::maskSecrets(c) : c));
+            continue;
+        }
+        if (!c.trimmed().isEmpty()) execute(c.trimmed(), cls);
     }
 }
 
@@ -200,7 +207,15 @@ void TerminalModel::loadHistory()
 {
     QFile f(Paths::privateStateDir() + QStringLiteral("/history"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
-    m_history = QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
+    const QStringList stored = QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
+    f.close();
+    m_history.clear();
+    for (const QString &cmd : stored) {
+        const QVariantMap cls = m_library->classify(cmd);
+        if (!cls.value(QStringLiteral("sensitiveInput")).toBool() && !cls.value(QStringLiteral("invalid")).toBool())
+            m_history.append(cmd);
+    }
+    if (m_history.size() != stored.size()) saveHistory();
 }
 
 void TerminalModel::saveHistory()

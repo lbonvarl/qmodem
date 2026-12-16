@@ -1,4 +1,6 @@
 #include "library/CommandLibrary.h"
+#include "at/AtEngine.h"
+#include "at/AtParse.h"
 #include "uicc/Euicc.h"
 
 #include <QDir>
@@ -183,27 +185,7 @@ QString CommandLibrary::build(const QString &id, const QVariantMap &params) cons
 
 QStringList CommandLibrary::splitChain(const QString &command)
 {
-    // "AT+A?;+B=1" is two commands; a ';' inside a quoted string is not a separator.
-    QStringList parts;
-    QString current;
-    bool quoted = false;
-    for (const QChar c : command) {
-        if (c == u'"') quoted = !quoted;
-        if (c == u';' && !quoted) {
-            parts << current.trimmed();
-            current.clear();
-        } else {
-            current += c;
-        }
-    }
-    parts << current.trimmed();
-    QStringList out;
-    for (QString &p : parts) {
-        if (p.isEmpty()) continue;
-        if (!out.isEmpty() && !p.startsWith(QLatin1String("AT"), Qt::CaseInsensitive)) p.prepend(QStringLiteral("AT"));
-        out << p;
-    }
-    return out;
+    return AtParse::splitChain(command);
 }
 
 // Raw APDUs (AT+CSIM, AT+CGLA) are rated by what they do: reads, channel management
@@ -247,14 +229,18 @@ QVariantMap CommandLibrary::classifyOne(const QString &cmd) const
             bestId = c.id;
         }
     }
+    // A trailing question mark alone does not turn an assignment into a test.
+    static const QRegularExpression query(QStringLiteral("^AT[+!%#$^]?[A-Z0-9_]+=?\\?$"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    const bool isQuery = query.match(cmd).hasMatch();
     if (best < 0) {
         // Unknown: queries and tests are reads; assignments and actions (dialling,
         // hanging up, resets) are writes.
-        best = cmd.endsWith(u'?') ? Read : Write;
+        best = isQuery ? Read : Write;
         result.insert(QStringLiteral("known"), false);
     } else {
         if ((bestId == QLatin1String("csim") || bestId == QLatin1String("cgla")) && apduReads(cmd)) best = Read;
-        if (cmd.endsWith(QLatin1String("=?"))) best = Read; // a test command lists what the set form takes
+        if (isQuery && cmd.contains(u'=')) best = Read; // a test command lists what the set form takes
         const QVariantMap e = entry(bestId);
         result.insert(QStringLiteral("known"), true);
         result.insert(QStringLiteral("id"), bestId);
@@ -264,6 +250,15 @@ QVariantMap CommandLibrary::classifyOne(const QString &cmd) const
         result.insert(QStringLiteral("urc"), e.value(QStringLiteral("urc")));
         result.insert(QStringLiteral("sensitive"), e.value(QStringLiteral("sensitive")).toBool());
     }
+    // Protect credentials even if spacing or incomplete input prevents a
+    // catalogue match. A known lock-status read carries no PIN.
+    static const QRegularExpression credential(
+        QStringLiteral("^AT\\s*(?:\\+CPIN2?|\\+CPWD|\\+CLCK|!ENTERCND|#XMQTTCON|\\+QICSGP)\\s*="),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool secret = result.value(QStringLiteral("sensitive")).toBool()
+                        || (!result.value(QStringLiteral("known")).toBool() && credential.match(cmd).hasMatch());
+    if (secret && cmd.contains(u'=') && !isQuery)
+        result.insert(QStringLiteral("sensitiveInput"), true);
     result.insert(QStringLiteral("risk"), riskName(best));
     result.insert(QStringLiteral("riskLevel"), best);
     return result;
@@ -273,17 +268,30 @@ QVariantMap CommandLibrary::classify(const QString &command) const
 {
     // A command line is as risky as its riskiest command.
     QVariantMap result;
+    const QString line = command.trimmed();
+    if (!AtParse::isSingleLine(line)) {
+        return { { QStringLiteral("invalid"), true }, { QStringLiteral("known"), false },
+                 { QStringLiteral("riskLevel"), int(Dangerous) }, { QStringLiteral("risk"), riskName(Dangerous) } };
+    }
     bool sensitive = false;
-    for (const QString &part : splitChain(command.trimmed())) {
+    bool sensitiveInput = false;
+    for (const QString &part : splitChain(line)) {
         const QVariantMap c = classifyOne(part);
+        sensitiveInput = sensitiveInput || c.value(QStringLiteral("sensitiveInput")).toBool();
         sensitive = sensitive || c.value(QStringLiteral("sensitive")).toBool();
         if (result.isEmpty() || c.value(QStringLiteral("riskLevel")).toInt() > result.value(QStringLiteral("riskLevel")).toInt()
             || (c.value(QStringLiteral("riskLevel")) == result.value(QStringLiteral("riskLevel")) && !c.value(QStringLiteral("known")).toBool()))
             result = c;
     }
     if (result.isEmpty()) result = classifyOne(command.trimmed());
-    if (sensitive) result.insert(QStringLiteral("sensitive"), true);
+    if (sensitiveInput) result.insert(QStringLiteral("sensitiveInput"), true);
+    if (sensitive || sensitiveInput) result.insert(QStringLiteral("sensitive"), true);
     return result;
+}
+
+QString CommandLibrary::maskSecrets(const QString &command) const
+{
+    return AtEngine::maskSecrets(command);
 }
 
 QStringList CommandLibrary::complete(const QString &prefix, int max) const

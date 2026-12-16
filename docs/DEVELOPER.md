@@ -78,7 +78,12 @@ The [TLA+ model](../formal/README.md) checks queue ordering, completion and reco
   prefix of the command in flight (`AT+CEREG?` owns `+CEREG`). Echo of the command is ignored.
 - **Timeouts:** per request. After a timeout the next command is preceded by a bare `AT` to
   resync the line.
-- **Sensitive requests** (`AtRequest::sensitive`) are masked in `lineSent` and in the result.
+- **Input validation** rejects embedded CR, LF and NUL before queueing. The classifier
+  and the CMUX guard share the same quote-aware command splitter.
+- **Sensitive requests** (`AtRequest::sensitive`) mask the command in `lineSent` and
+  the result. Matching echoes stay out of `lineReceived` and URCs. Use the classifier's
+  `sensitiveInput` for terminal history and display. A sensitive response alone, such as
+  the IMSI returned by `AT+CIMI`, does not make the command text secret.
 - **Activity** (`Idle`/`Sending`/`Receiving`) drives the status-strip dot. Receiving is held
   150 ms after the last byte.
 

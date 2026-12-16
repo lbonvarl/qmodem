@@ -253,7 +253,7 @@ Item {
                                 id: builtText
                                 anchors.fill: parent
                                 anchors.margins: 7
-                                text: page.sensitive && page.built.indexOf("=") > 0 ? page.built.replace(/"[^"]*"/g, "\"****\"") : page.built
+                                text: page.sensitive && page.built.indexOf("=") > 0 ? App.library.maskSecrets(page.built) : page.built
                                 readOnly: true
                                 selectByMouse: true
                                 wrapMode: TextEdit.WrapAnywhere
@@ -285,7 +285,7 @@ Item {
                                 checked: page.inQuick
                                 enabled: page.built.length > 0 && !page.inQuick
                                 onClicked: {
-                                    const shown = page.sensitive ? page.built.replace(/"[^"]*"/g, "\"****\"") : page.built
+                                    const shown = builtText.text
                                     if (App.settings.addQuickCommand(page.built)) Ui.toast(qsTr("Added %1 to quick commands").arg(shown), "ok")
                                 }
                             }

@@ -215,15 +215,27 @@ quint64 AtEngine::send(AtRequest request)
     p.result.command = p.request.sensitive ? maskSecrets(p.request.command) : p.request.command;
     p.result.tag = p.request.tag;
 
+    if (!AtParse::isSingleLine(p.request.command)) {
+        p.result.command = QStringLiteral("****");
+        p.result.status = AtResult::Status::Error;
+        p.result.errorText = QStringLiteral("AT command must contain exactly one line");
+        if (p.request.callback) p.request.callback(p.result);
+        emit commandFinished(p.result);
+        return p.id;
+    }
+
     if (!m_port->isOpen() || m_closing) {
         p.result.status = AtResult::Status::PortClosed;
         if (p.request.callback) p.request.callback(p.result);
         return p.id;
     }
-    const QString cmd = p.request.command.toUpper();
+    // A link change is reserved for startCmux, even inside a command chain.
+    static const QRegularExpression linkChange(
+        QStringLiteral("^AT\\s*(?:#XCMUX(?:CLD)?\\s*$|(?:#XCMUX|\\+CMUX)\\s*=)"),
+        QRegularExpression::CaseInsensitiveOption);
     if (p.request.tag != QLatin1String("internal:cmux") &&
-        (cmd == QLatin1String("AT#XCMUX") || cmd.startsWith(QLatin1String("AT#XCMUX="))
-         || cmd == QLatin1String("AT#XCMUXCLD") || cmd.startsWith(QLatin1String("AT+CMUX=")))) {
+        p.request.command.contains(QLatin1String("CMUX"), Qt::CaseInsensitive) &&
+        !AtParse::splitChain(p.request.command).filter(linkChange).isEmpty()) {
         p.result.status = AtResult::Status::Error;
         p.result.errorText = QStringLiteral("Use qmodem's CMUX transport setting or --cmux instead of changing the link in the terminal");
         if (p.request.callback) p.request.callback(p.result);
@@ -307,18 +319,15 @@ const QSet<QString> &AtEngine::urcPrefixes()
 
 QString AtEngine::maskSecrets(const QString &command)
 {
-    QString out;
-    bool inQuote = false;
-    for (const QChar c : command) {
-        if (c == u'"') {
-            inQuote = !inQuote;
-            out += c;
-            if (inQuote) out += QStringLiteral("****");
-            continue;
-        }
-        if (!inQuote) out += c;
-    }
-    return out;
+    // Mask every argument after the first assignment, including any later
+    // commands in a chain. Never copy unquoted or malformed values back out.
+    const auto eq = command.indexOf(u'=');
+    if (eq < 0 || !AtParse::isSingleLine(command)) return QStringLiteral("****");
+    QList<bool> quoted;
+    AtParse::fields(command.mid(eq + 1), &quoted);
+    QStringList masked;
+    for (bool q : quoted) masked << (q ? QStringLiteral("\"****\"") : QStringLiteral("****"));
+    return command.left(eq + 1) + masked.join(u',');
 }
 
 bool AtEngine::looksLikeUrc(const QString &line, const QString &currentPrefix)
@@ -353,7 +362,9 @@ void AtEngine::onData(const QByteArray &data, bool fromPort)
         while (raw.startsWith('\r')) raw.remove(0, 1);
         const QString line = QString::fromUtf8(raw);
         if (line.trimmed().isEmpty()) continue;
-        emit lineReceived(line);
+        const bool sensitiveEcho = m_current && m_current->request.sensitive
+            && line.trimmed().compare(m_current->request.command, Qt::CaseInsensitive) == 0;
+        if (!sensitiveEcho) emit lineReceived(line);
         handleLine(line);
         // The enable command can switch transport in the middle of one read.
         if (fromPort && m_cmux->state() != Cmux::Idle && m_cmux->state() != Cmux::Connected) {
@@ -386,6 +397,9 @@ void AtEngine::handleLine(const QString &line)
     Pending &p = *m_current;
     const QString trimmed = line.trimmed();
 
+    // Ignore echoes even if OK has already switched us to URC collection.
+    if (trimmed.compare(p.request.command, Qt::CaseInsensitive) == 0) return;
+
     if (p.awaitingUrc) {
         if (AtParse::prefixOf(trimmed).compare(p.request.urcPrefix, Qt::CaseInsensitive) == 0) {
             p.result.urcLines << trimmed;
@@ -396,9 +410,6 @@ void AtEngine::handleLine(const QString &line)
         }
         return;
     }
-
-    // Echo (ATE1) of the command itself.
-    if (trimmed.compare(p.request.command, Qt::CaseInsensitive) == 0) return;
 
     int code = -1;
     QString text;

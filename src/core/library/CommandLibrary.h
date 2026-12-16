@@ -34,7 +34,10 @@ public:
     Q_INVOKABLE QVariantMap entry(const QString &id) const;
     // Substitute {param} placeholders; missing params fall back to defaults.
     Q_INVOKABLE QString build(const QString &id, const QVariantMap &params) const;
+    Q_INVOKABLE QString maskSecrets(const QString &command) const;
     // {risk: "R"|"W"|"!", riskLevel, id, summary, timeoutMs, urc, sensitive, known}
+    // sensitiveInput flags arguments to conceal, independently of response
+    // sensitivity. invalid means the input cannot be sent as one AT line.
     Q_INVOKABLE QVariantMap classify(const QString &command) const;
     Q_INVOKABLE QStringList complete(const QString &prefix, int max = 12) const;
     Q_INVOKABLE QVariantMap macro(const QString &id) const;

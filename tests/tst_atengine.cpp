@@ -306,6 +306,75 @@ private slots:
         QVERIFY(modem->received.contains(QStringLiteral("AT+CPIN=\"1234\"")));
     }
 
+    void masksAllSensitiveArguments()
+    {
+        for (const QString &cmd : { QStringLiteral("AT+CPIN=1234"),
+                                    QStringLiteral("AT+CLCK=\"SC\",1,1234"),
+                                    QStringLiteral("AT+CPWD=\"SC\",1234,\"1234\""),
+                                    QStringLiteral("AT!ENTERCND=\"1234"),
+                                    QStringLiteral("AT+CFUN=1;+CPIN=1234;+CSQ?") }) {
+            const QString shown = AtEngine::maskSecrets(cmd);
+            QVERIFY(shown.contains(QStringLiteral("****")));
+            QVERIFY(!shown.contains(QStringLiteral("1234")));
+        }
+    }
+
+    void rejectsMultipleCommandsAndNul()
+    {
+        int callbacks = 0;
+        QSignalSpy sent(engine.get(), &AtEngine::lineSent);
+        for (const QString &cmd : { QStringLiteral("AT\rAT+BAD"), QStringLiteral("AT\nAT+BAD"),
+                                    QStringLiteral("AT\0AT+BAD") }) {
+            engine->send(cmd, AtRequest::Interactive, [&](const AtResult &r) {
+                QCOMPARE(r.status, AtResult::Status::Error);
+                ++callbacks;
+            });
+        }
+        QCOMPARE(callbacks, 3);
+        QCOMPARE(engine->queueLength(), 0);
+        QCOMPARE(sent.count(), 0);
+        QVERIFY(modem->received.isEmpty());
+    }
+
+    void reservesTransportChangesInChains()
+    {
+        int rejected = 0;
+        for (const QString &cmd : { QStringLiteral("AT#XCMUX=1"), QStringLiteral("AT+CSQ;#XCMUXCLD"),
+                                    QStringLiteral("AT+CSQ;at+cmux =0") }) {
+            engine->send(cmd, AtRequest::Interactive, [&](const AtResult &r) {
+                QCOMPARE(r.status, AtResult::Status::Error);
+                QVERIFY(r.errorText.contains("CMUX"));
+                ++rejected;
+            });
+        }
+        QCOMPARE(rejected, 3);
+        QCOMPARE(engine->queueLength(), 0);
+        const QString quoted = QStringLiteral("AT+TEST=\"a;#XCMUX=1\"");
+        engine->send(quoted, AtRequest::Interactive, {});
+        QCOMPARE(engine->queueLength(), 1);
+    }
+
+    void sensitiveEchoIsNotPublished()
+    {
+        handler = [this](const QString &cmd) {
+            modem->write(cmd.toLatin1() + "\r\nOK\r\n" + cmd.toLatin1() + "\r\n+DONE: 1\r\n");
+        };
+        QSignalSpy lines(engine.get(), &AtEngine::lineReceived);
+        QSignalSpy urcs(engine.get(), &AtEngine::urc);
+        AtRequest req;
+        req.command = QStringLiteral("AT+CPIN=1234");
+        req.urcPrefix = QStringLiteral("+DONE");
+        req.sensitive = true;
+        bool done = false;
+        req.callback = [&](const AtResult &r) { QVERIFY(r.ok()); done = true; };
+        engine->send(std::move(req));
+        QTRY_VERIFY(done);
+        QCOMPARE(urcs.count(), 0);
+        QVERIFY(!lines.isEmpty());
+        for (const auto &entry : lines)
+            QVERIFY(!entry.at(0).toString().contains(QStringLiteral("1234")));
+    }
+
     // A modem that answers the first AT, then stays silent (ATI and AT+CGMM time
     // out) must end "unresponsive", never "ready" with polling on a dead port.
     void silentModemIsNotReady()

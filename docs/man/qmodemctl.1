@@ -46,7 +46,9 @@ The modem's state as its driver reads it: identity, SIM, network, serving cell, 
 neighbours, radio configuration, PDP contexts, health and GNSS engine.
 .TP
 .BI at " command"
-Send one AT command and print the response lines and the final result. A command that changes
+Send one AT command line and print the response lines and the final result.
+Embedded line breaks are rejected. Each command in a semicolon-separated chain is
+checked, and transport changes require the dedicated CMUX option. A command that changes
 the modem (risk W or !, as the GUI's read-only mode rates it) needs
 .BR \-\-write .
 .TP
