@@ -5,7 +5,9 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 
+#ifndef Q_OS_WIN
 #include <grp.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -35,13 +37,18 @@ bool userListedInGroup(const char *groupName, const QString &user)
 }
 
 } // namespace
+#endif
 
 SystemStatus::SystemStatus(QObject *parent)
     : QObject(parent)
 {
+#ifdef Q_OS_WIN
+    m_user = qEnvironmentVariable("USERNAME");
+#else
     if (const passwd *pw = getpwuid(getuid())) m_user = QString::fromLocal8Bit(pw->pw_name);
     m_helper = findHelper();
     m_pkexec = Process::exists(QStringLiteral("pkexec"));
+#endif
     refresh();
 }
 
@@ -88,13 +95,21 @@ bool SystemStatus::portRuleCovers(const QString &vid, const QString &pid) const
 bool SystemStatus::canAccess(const QString &devicePath)
 {
     if (devicePath.isEmpty()) return false;
+#ifdef Q_OS_WIN
+    return QRegularExpression(QStringLiteral("^COM[1-9][0-9]*$"),
+                              QRegularExpression::CaseInsensitiveOption).match(devicePath).hasMatch();
+#else
     return ::access(QFile::encodeName(devicePath).constData(), R_OK | W_OK) == 0;
+#endif
 }
 
 void SystemStatus::refresh()
 {
+
+#ifndef Q_OS_WIN
     m_inUucp = processInGroup("uucp");
     m_uucpPending = !m_inUucp && userListedInGroup("uucp", m_user);
+#endif
     emit changed();
 }
 

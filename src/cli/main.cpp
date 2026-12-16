@@ -39,8 +39,12 @@
 #include <memory>
 #include <utility>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 namespace P = Ec25Parsers;
 
@@ -136,22 +140,36 @@ class EchoOff
 public:
     explicit EchoOff(bool wanted)
     {
+#ifdef Q_OS_WIN
+        if (!wanted || !GetConsoleMode(m_input, &m_saved)) return;
+        m_active = SetConsoleMode(m_input, m_saved & ~ENABLE_ECHO_INPUT);
+#else
         if (!wanted || !::isatty(STDIN_FILENO) || ::tcgetattr(STDIN_FILENO, &m_saved) != 0) return;
         termios quiet = m_saved;
         quiet.c_lflag &= ~tcflag_t(ECHO);
         m_active = ::tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet) == 0;
+#endif
     }
     ~EchoOff()
     {
         if (!m_active) return;
+#ifdef Q_OS_WIN
+        SetConsoleMode(m_input, m_saved);
+#else
         ::tcsetattr(STDIN_FILENO, TCSANOW, &m_saved);
+#endif
         fputc('\n', stderr); // the newline the user typed was not echoed
     }
     EchoOff(const EchoOff &) = delete;
     EchoOff &operator=(const EchoOff &) = delete;
 
 private:
+#ifdef Q_OS_WIN
+    HANDLE m_input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD m_saved = 0;
+#else
     termios m_saved {};
+#endif
     bool m_active = false;
 };
 

@@ -19,6 +19,9 @@ Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), Cinterion ELS61-E R2 / Zoom 4625
 
 ---
 
+On Windows 11 x64, use the [Windows guide](WINDOWS.md) for USB serial drivers,
+COM-port selection and platform limits.
+
 ## 1. Installation
 
 ### Arch / Omarchy package

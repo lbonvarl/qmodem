@@ -1,4 +1,5 @@
 #include "serial/SerialPort.h"
+#ifndef Q_OS_WIN
 
 #include <QSocketNotifier>
 
@@ -116,3 +117,7 @@ void SerialPort::onReadable()
     }
     if (!chunk.isEmpty()) emit dataReceived(chunk);
 }
+
+bool SerialPort::isOpen() const { return m_fd >= 0; }
+
+#endif

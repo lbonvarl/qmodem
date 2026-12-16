@@ -379,6 +379,15 @@ logs alongside the images for CI diagnostics.
 **On hardware:** `qmodemctl status`, `eid`, `gnss` and `data` are quick read-only smoke tests.
 Run them with the GUI closed.
 
+## Native Windows builds
+
+Build in MSYS2 UCRT64 with Qt Serial Port in addition to the GUI modules. The
+[Windows guide](WINDOWS.md#build-from-source) lists the build and test commands.
+Windows uses Qt Serial Port for AT/NMEA and SetupAPI to associate USB serial
+interfaces with the modem profile. CMUX can carry AT traffic on Windows.
+The simulator and PPP pseudo-terminal require a Unix PTY. The TCP APDU
+bridge authenticates its client through Linux /proc.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
@@ -418,7 +427,7 @@ points at an Arch update; compare the Qt version in its log with the last green 
 1. Update `CHANGELOG.md` (a `## [X.Y.Z] — date` section; a paragraph under the heading
    becomes the release's first line), the `project(VERSION …)` in
    `CMakeLists.txt`, `pkgver`/`pkgrel` in `packaging/PKGBUILD`, the version in the man pages
-   (`docs/man/*.1`) and the download names in `README.md` and `docs/MACOS.md`.
+   (`docs/man/*.1`) and the download names in `README.md`, `docs/MACOS.md` and `docs/WINDOWS.md`.
 2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI
    changed. The map's theme tint needs GPU rendering: render on a machine with a GPU.
 3. Open a pull request and merge it once CI is green.
@@ -437,6 +446,13 @@ points at an Arch update; compare the Qt version in its log with the last green 
 A pull request that changes `packaging/`, `release.yml` or `package-aarch64.yml` builds both
 packages as a dry run. By hand, `(cd packaging && makepkg -fC)` builds the x86_64 package from
 the checkout, and `gh workflow run package-aarch64.yml -f source_ref=vX.Y.Z` the ARM one.
+
+### Local validation and packaging
+
+Run the build, QML lint and CTest on each target, then run hardware smoke tests
+with the matching modem and verify the installed executable. Keep the annotated
+tag local when testing locally. Pushing any `v*` tag invokes the Release workflow.
+Record each test platform, modem and any untested capability with the artifacts.
 
 ## Privacy rule for fixtures
 

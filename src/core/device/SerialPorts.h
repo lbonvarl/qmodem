@@ -33,4 +33,7 @@ private:
     QVariantList m_ports;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
+#ifdef Q_OS_WIN
+    QTimer m_poll;
+#endif
 };

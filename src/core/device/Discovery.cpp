@@ -1,4 +1,7 @@
 #include "device/Discovery.h"
+#ifdef Q_OS_WIN
+#include "device/DiscoveryWindows.h"
+#endif
 
 #include <QDir>
 #include <QFile>
@@ -252,7 +255,9 @@ ModemPorts portsFor(const QString &dev, const ModemProfile &profile)
 
 ModemPorts find(const QString &sysfsRoot)
 {
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return windowsModem(windowsSerialPorts());
+#elif defined(Q_OS_MACOS)
     if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return findIoRegistry();
 #endif
     const QDir root(sysfsRoot);
@@ -273,7 +278,9 @@ ModemPorts find(const QString &sysfsRoot)
 QVariantList usbSerialPorts(const QString &sysfsRoot)
 {
     QVariantList out;
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return windowsSerialPorts();
+#elif defined(Q_OS_MACOS)
     if (sysfsRoot == QLatin1String(SysfsUsbDevices)) {
         for (const IoSerialPort &port : ioSerialPorts()) {
             const ModemProfile profile = ModemProfiles::findByUsb(port.vendorId, port.productId);
@@ -344,7 +351,9 @@ ModemPorts findByPort(const QString &path, const QString &sysfsRoot)
     ModemPorts p;
     p.found = true;
     p.at = path;
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_WIN
+    if (sysfsRoot == QLatin1String(SysfsUsbDevices)) return windowsModem(windowsSerialPorts(), path);
+#elif defined(Q_OS_MACOS)
     if (sysfsRoot == QLatin1String(SysfsUsbDevices)) {
         const QList<IoSerialPort> ports = ioSerialPorts();
         for (const IoSerialPort &port : ports) {

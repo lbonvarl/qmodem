@@ -2,9 +2,34 @@
 
 #include <QCoreApplication>
 #include <QSocketNotifier>
+#include <QTimer>
 
 #include <csignal>
 
+#ifdef Q_OS_WIN
+
+namespace {
+
+volatile std::sig_atomic_t exitRequested = 0;
+
+void onSignal(int)
+{
+    exitRequested = 1;
+}
+
+} // namespace
+
+void quitOnSignals(QObject *context)
+{
+    for (int signal : { SIGINT, SIGTERM }) std::signal(signal, onSignal);
+    auto *timer = new QTimer(context);
+    QObject::connect(timer, &QTimer::timeout, context, [] {
+        if (exitRequested) QCoreApplication::quit();
+    });
+    timer->start(100);
+}
+
+#else
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -38,3 +63,5 @@ void quitOnSignals(QObject *context)
     sa.sa_flags = SA_RESTART;
     for (int sig : { SIGINT, SIGTERM, SIGHUP }) ::sigaction(sig, &sa, nullptr);
 }
+
+#endif

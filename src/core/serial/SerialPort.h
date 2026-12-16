@@ -5,8 +5,9 @@
 #include <QString>
 
 class QSocketNotifier;
+class QSerialPort;
 
-// Minimal raw termios port. The Quectel `option` driver rejects some termios
+// Raw serial port using termios on Unix and Qt Serial Port on Windows. The Quectel `option` driver rejects some termios
 // changes (minicom's "Failed to set baud rate"), so settings are best effort:
 // the port is usable as long as open() succeeds. USB serial ignores the baud
 // rate anyway.
@@ -18,10 +19,10 @@ public:
     ~SerialPort() override;
 
     // `exclusive` sets TIOCEXCL so other non-root programs cannot open the
-    // port and interleave with our commands.
+    // port and interleave with our commands. Windows opens COM ports exclusively.
     bool open(const QString &path, bool exclusive, QString *error = nullptr);
     void close();
-    bool isOpen() const { return m_fd >= 0; }
+    bool isOpen() const;
     QString path() const { return m_path; }
 
     bool write(const QByteArray &data, QString *error = nullptr);
@@ -32,9 +33,12 @@ signals:
     void lost(const QString &reason);
 
 private:
-    void onReadable();
-
-    int m_fd = -1;
     QString m_path;
+#ifdef Q_OS_WIN
+    QSerialPort *m_serial;
+#else
+    void onReadable();
+    int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;
+#endif
 };

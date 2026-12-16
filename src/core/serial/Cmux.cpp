@@ -4,7 +4,9 @@
 #include <QSocketNotifier>
 #include <QVariantMap>
 #include <cerrno>
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
 namespace {
 constexpr int mtu = 127, limit = 128 * 1024;
@@ -81,7 +83,9 @@ void Cmux::start(int atDlci, int channelCount, std::function<bool(const QByteArr
     m_transmit = std::move(transmit);
     if (atDlci < 1 || atDlci > channelCount || channelCount > 63) { fail(QStringLiteral("Invalid CMUX channel layout")); return; }
     m_at = atDlci; m_count = channelCount;
+#ifndef Q_OS_WIN
     m_ppp = channelCount >= 2 ? (atDlci == 1 ? 2 : 1) : -1;
+#endif
     m_state = Connecting;
     m_opening = 0; m_tries = 0;
     m_retry.start();
@@ -231,6 +235,9 @@ QVariantMap Cmux::status() const
 
 bool Cmux::openPty()
 {
+#ifdef Q_OS_WIN
+    return false;
+#else
     if (!openRawPty(m_master, m_slave, m_pty)) return false;
     m_read = new QSocketNotifier(m_master, QSocketNotifier::Read, this);
     m_write = new QSocketNotifier(m_master, QSocketNotifier::Write, this); m_write->setEnabled(false);
@@ -238,14 +245,17 @@ bool Cmux::openPty()
     connect(m_write, &QSocketNotifier::activated, this, &Cmux::flushPty);
     flushPty();
     return true;
+#endif
 }
 
 void Cmux::closePty()
 {
     for (auto *n : {m_read, m_write}) if (n) { n->setEnabled(false); n->deleteLater(); }
     m_read = m_write = nullptr;
+#ifndef Q_OS_WIN
     if (m_master >= 0) ::close(m_master);
     if (m_slave >= 0) ::close(m_slave);
+#endif
     m_master = m_slave = -1; m_pty.clear(); m_ptyPending.clear();
 }
 
@@ -258,6 +268,7 @@ void Cmux::updatePtyReader()
 
 void Cmux::readPty()
 {
+#ifndef Q_OS_WIN
     if (!m_flow || m_paused.contains(m_ppp)) { updatePtyReader(); return; }
     char data[4096];
     while (m_master >= 0) {
@@ -267,6 +278,7 @@ void Cmux::readPty()
         else if (n < 0 && errno != EAGAIN) fail(QStringLiteral("CMUX PPP serial read failed"));
         else return;
     }
+#endif
 }
 
 void Cmux::receiveFlow(bool paused)
@@ -277,6 +289,7 @@ void Cmux::receiveFlow(bool paused)
 
 void Cmux::flushPty()
 {
+#ifndef Q_OS_WIN
     if (m_master < 0) return;
     while (!m_ptyPending.isEmpty()) {
         const ssize_t n = ::write(m_master, m_ptyPending.constData(), m_ptyPending.size());
@@ -288,4 +301,5 @@ void Cmux::flushPty()
     m_write->setEnabled(!m_ptyPending.isEmpty());
     if (m_ptyPending.size() >= 32768) receiveFlow(true);
     else if (m_ptyPending.size() < 16384) receiveFlow(false);
+#endif
 }

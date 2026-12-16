@@ -1,4 +1,5 @@
 #include "serial/Pty.h"
+#ifndef Q_OS_WIN
 
 #include <cerrno>
 #include <cstdlib>
@@ -51,3 +52,5 @@ bool openRawPty(int &master, int &slave, QString &path)
     path = QString::fromLocal8Bit(name);
     return true;
 }
+
+#endif

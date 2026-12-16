@@ -1,10 +1,12 @@
 #include "system/Notifier.h"
 
+#ifndef Q_OS_WIN
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QVariantMap>
+#endif
 
 Notifier::Notifier(QObject *parent)
     : QObject(parent)
@@ -13,6 +15,11 @@ Notifier::Notifier(QObject *parent)
 
 void Notifier::notify(const QString &summary, const QString &body, bool urgent)
 {
+#ifdef Q_OS_WIN
+    Q_UNUSED(summary);
+    Q_UNUSED(body);
+    Q_UNUSED(urgent);
+#else
     if (!m_enabled) return;
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) return;
@@ -31,4 +38,5 @@ void Notifier::notify(const QString &summary, const QString &body, bool urgent)
         if (reply.isValid()) m_lastId = reply.value();
         w->deleteLater();
     });
+#endif
 }

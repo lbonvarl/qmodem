@@ -1,4 +1,7 @@
 #include "device/Discovery.h"
+#ifdef Q_OS_WIN
+#include "device/DiscoveryWindows.h"
+#endif
 #include "device/SerialPorts.h"
 #include "system/ModemManagerClient.h"
 #include "system/NetworkManagerClient.h"
@@ -14,6 +17,30 @@ class TstSystem : public QObject
     Q_OBJECT
 
 private slots:
+#ifdef Q_OS_WIN
+    void windowsPortGrouping()
+    {
+        const auto port = [](const QString &name, const QString &device, const QString &role) {
+            return QVariantMap{ { "path", name }, { "usbPath", device }, { "role", role },
+                                { "profileId", "quectel-ec25" } };
+        };
+        const QVariantList ports = {
+            port("COM12", "second", "nmea"), port("COM6", "first", "nmea"),
+            port("COM4", "first", "at"), port("COM10", "second", "at"), port("COM3", "first", "dm")
+        };
+        const auto first = Discovery::windowsModem(ports);
+        QVERIFY(first.found);
+        QCOMPARE(first.at, QStringLiteral("COM4"));
+        QCOMPARE(first.nmea, QStringLiteral("COM6"));
+        QCOMPARE(first.dm, QStringLiteral("COM3"));
+        const auto second = Discovery::windowsModem(ports, QStringLiteral("com10"));
+        QCOMPARE(second.at, QStringLiteral("COM10"));
+        QCOMPARE(second.nmea, QStringLiteral("COM12"));
+        QVERIFY(second.dm.isEmpty());
+        QVERIFY(!Discovery::windowsModem({}).found);
+    }
+#endif
+
     void nmTerse()
     {
         QCOMPARE(NetworkManagerClient::splitTerse(QStringLiteral("Omarchy Cellular:4038b837:gsm:no:no:")),
@@ -96,6 +123,9 @@ private slots:
 
     void discoveryFromFakeSysfs()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         // Mirror of the reference EC25 sysfs layout.
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -135,6 +165,9 @@ private slots:
 
     void discoveryEg91FromFakeSysfs()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         // Quectel EG91-E (2c7c:0191): same interface layout as the EC25.
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -177,6 +210,9 @@ private slots:
 
     void discoveryWp76FromFakeSysfs()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         // Sierra WP7607 (qcserial): if00 DM, if02 NMEA, if03 AT, if08 QMI,
         // if13 (0x13 = 19) ECM to the module's Linux.
         QTemporaryDir root;
@@ -252,6 +288,9 @@ private slots:
 
     void discoveryNordicCdc()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         QTemporaryDir root;
         const QString dev = root.filePath("1-1.5");
         auto write = [](const QString &path, const QByteArray &content) {
@@ -277,6 +316,9 @@ private slots:
 
     void discoveryCinterionZoom4625()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         QTemporaryDir root;
         QVERIFY(root.isValid());
         const QString dev = root.filePath(QStringLiteral("1-1.7"));
@@ -314,6 +356,9 @@ private slots:
 
     void serialPortsFromFakeSysfs()
     {
+#ifdef Q_OS_WIN
+        QSKIP("USB sysfs fixtures require colons in directory names");
+#endif
         // An EC25, an unknown FTDI adapter and a Nordic CDC-ACM board.
         QTemporaryDir root;
         QVERIFY(root.isValid());

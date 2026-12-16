@@ -12,7 +12,9 @@
 
 #include <memory>
 
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#endif
 
 namespace {
 
@@ -44,12 +46,14 @@ QByteArray placeholderAtr()
     return QByteArray(1, '\0');
 }
 
+#ifdef Q_OS_LINUX
 QString readLink(const QString &path)
 {
     char buf[256];
     const ssize_t n = ::readlink(QFile::encodeName(path).constData(), buf, sizeof(buf) - 1);
     return n > 0 ? QString::fromLatin1(buf, int(n)) : QString();
 }
+#endif
 
 } // namespace
 
@@ -74,12 +78,18 @@ ApduBridge::~ApduBridge()
 
 bool ApduBridge::listen(quint16 port, QString *error)
 {
+#ifdef Q_OS_WIN
+    Q_UNUSED(port);
+    if (error) *error = tr("APDU bridge peer authentication requires Linux");
+    return false;
+#else
     if (m_server->isListening()) return true;
     if (!m_server->listen(QHostAddress::LocalHost, port)) {
         if (error) *error = m_server->errorString();
         return false;
     }
     return true;
+#endif
 }
 
 bool ApduBridge::isListening() const
@@ -474,6 +484,10 @@ void ApduBridge::closeChannels(std::function<void()> done)
 // inode among the process's file descriptors.
 QString ApduBridge::checkPeer(QTcpSocket *socket) const
 {
+    #ifndef Q_OS_LINUX
+    Q_UNUSED(socket);
+    return tr("APDU bridge peer authentication requires Linux");
+#else
     const quint16 clientPort = socket->peerPort();
     const quint16 serverPort = socket->localPort();
     quint64 inode = 0;
@@ -503,4 +517,5 @@ QString ApduBridge::checkPeer(QTcpSocket *socket) const
     for (const QString &fd : fds)
         if (readLink(fdDir + u'/' + fd) == target) return {};
     return tr("the connection does not belong to process %1").arg(m_expectedPid);
+#endif
 }

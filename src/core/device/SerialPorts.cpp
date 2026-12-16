@@ -23,6 +23,15 @@ void SerialPorts::setRoots(const QString &sysfsRoot, const QString &devDir)
 void SerialPorts::watch()
 {
     if (!m_watcher.directories().isEmpty()) m_watcher.removePaths(m_watcher.directories());
+#ifdef Q_OS_WIN
+    if (m_sysfsRoot == QLatin1String(Discovery::SysfsUsbDevices)) {
+        m_poll.setInterval(2000);
+        connect(&m_poll, &QTimer::timeout, this, &SerialPorts::refresh, Qt::UniqueConnection);
+        m_poll.start();
+        return;
+    }
+    m_poll.stop();
+#endif
     m_watcher.addPath(m_devDir);
 }
 
