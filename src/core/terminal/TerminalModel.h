@@ -33,9 +33,8 @@ public:
     int pending() const { return m_pending; }
     QStringList history() const { return m_history; }
 
-    // {status: "sent" | "blocked" | "empty", risk, summary, notes, command}
+    // {status: "sent" | "blocked" | "empty" | "invalid", risk, summary, notes, command}
     Q_INVOKABLE QVariantMap submitLine(const QString &text);
-    Q_INVOKABLE void execute(const QString &command);
     Q_INVOKABLE void runMacro(const QString &id);
     Q_INVOKABLE void clear();
     Q_INVOKABLE QString exportLog(const QString &path = {});
@@ -51,6 +50,7 @@ private:
     };
     void append(const QString &kind, const QString &text, const QString &detail = {});
     void appendResult(const AtResult &r, bool background);
+    void execute(const QString &cmd, const QVariantMap &cls);
     void loadHistory();
     void saveHistory();
 

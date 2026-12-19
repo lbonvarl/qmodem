@@ -1,15 +1,18 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 2.2.5
-    DESCRIPTION "Cellular modem workbench for Linux"
+    VERSION 2.3.0
+    DESCRIPTION "Cellular modem workbench"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network DBus Gui Qml Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Gui Qml Quick QuickControls2 ShaderTools)
+if(NOT WIN32)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 
 option(QMODEM_BUILD_TESTS "Build the test suite" ON)
@@ -60,14 +63,16 @@ if(QMODEM_BUILD_TESTS)
 endif()
 
 include(GNUInstallDirs)
-install(FILES packaging/qmodem.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
-install(FILES data/icons/qmodem.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmodem)
-install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
-install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+if(UNIX)
+    install(FILES packaging/qmodem.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+    install(FILES data/icons/qmodem.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+    install(PROGRAMS packaging/qmodem-setup DESTINATION ${CMAKE_INSTALL_LIBDIR}/qmodem)
+    install(FILES packaging/78-qmodem.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
+    install(FILES docs/man/qmodem.1 docs/man/qmodemctl.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+endif()
 install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/ESIM.md docs/NORDIC.md docs/CINTERION.md docs/AT-COMMANDS.md docs/DESIGN.md
-        docs/MACOS.md data/fonts/FontAwesome-OFL.txt
+        docs/MACOS.md docs/WINDOWS.md data/fonts/FontAwesome-OFL.txt
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(FILES tools/nordic/qmodem.conf tools/nordic/serial-modem-1.0.1-nmea.patch
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)

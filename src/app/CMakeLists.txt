@@ -10,6 +10,7 @@ qt_add_library(qmodemui STATIC
 qt_add_qml_module(qmodemui
     URI Qmodem.Core
     VERSION 1.0
+    DEPENDENCIES QtQuick
 )
 target_include_directories(qmodemui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qmodemui PUBLIC

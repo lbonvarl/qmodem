@@ -6,6 +6,7 @@
 #include "terminal/TerminalModel.h"
 #include "uicc/Euicc.h"
 #include "util/Settings.h"
+#include "util/Paths.h"
 
 #include <QProcess>
 #include <QStandardPaths>
@@ -84,6 +85,43 @@ private slots:
     {
         sim.kill();
         sim.waitForFinished(2000);
+    }
+
+    void sensitiveTerminalInput()
+    {
+        Settings settings;
+        settings.setReadOnly(true);
+        ModemController modem(&settings);
+        CommandLibrary lib;
+        QVERIFY(lib.loadFile(QStringLiteral(":/qmodem/commands.json")));
+        QVERIFY(lib.loadJson(R"({"macros":[{"id":"test","commands":["AT+CPIN=912345;+CFUN?"]}]})"));
+        QFile history(Paths::privateStateDir() + QStringLiteral("/history"));
+        QVERIFY(history.open(QIODevice::WriteOnly));
+        history.write("AT+CPIN=912345;+CFUN?\nAT+CPIN?");
+        history.close();
+        TerminalModel term(&modem, &lib, &settings);
+        QCOMPARE(term.history(), QStringList{ "AT+CPIN?" });
+        QVERIFY(history.open(QIODevice::ReadOnly));
+        QCOMPARE(history.readAll(), QByteArray("AT+CPIN?"));
+        history.close();
+
+        const QString command = QStringLiteral("AT+CPIN=912345;+CFUN?");
+        const auto blocked = term.submitLine(command);
+        QCOMPARE(blocked.value("status").toString(), QStringLiteral("blocked"));
+        QVERIFY(!blocked.value("command").toString().contains("912345"));
+        term.runMacro(QStringLiteral("test"));
+        settings.setReadOnly(false);
+        QCOMPARE(term.submitLine(QStringLiteral("AT\rAT+CPIN=912345")).value("status").toString(), QStringLiteral("invalid"));
+        QCOMPARE(term.submitLine(command).value("status").toString(), QStringLiteral("sent"));
+        term.submitLine(QStringLiteral("AT+CSQ"));
+        QCOMPARE(term.history(), QStringList({ "AT+CPIN?", "AT+CSQ" }));
+        QVERIFY(history.open(QIODevice::ReadOnly));
+        QVERIFY(!history.readAll().contains("912345"));
+        QFile log(term.exportLog());
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+        QVERIFY(text.contains("****"));
+        QVERIFY(!text.contains("912345"));
     }
 
     void fullSession()

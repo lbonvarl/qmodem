@@ -19,7 +19,7 @@ import tempfile
 import time
 import zipfile
 
-PAGES = ("overview", "radio", "sim", "esim", "gnss", "terminal", "device", "settings")
+PAGES = ("overview", "radio", "sim", "esim", "data", "gnss", "terminal", "device", "settings", "setup")
 FAILURES = re.compile(r'module "[^"]+" is not installed|is not a type|Component is not ready|'
                       r"Cannot load library|Could not load the Qt platform plugin|Failed to create RHI|"
                       r"plugin cannot be loaded", re.I)

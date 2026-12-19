@@ -95,7 +95,7 @@ public:
     // command currently in flight.
     static const QSet<QString> &urcPrefixes();
     static bool looksLikeUrc(const QString &line, const QString &currentPrefix);
-    // Replaces quoted arguments with **** ("AT+CPIN=\"1234\"" -> "AT+CPIN=\"****\"").
+    // Replaces assignment arguments with **** ("AT+CPIN=\"1234\"" -> "AT+CPIN=\"****\"").
     static QString maskSecrets(const QString &command);
 
 signals:

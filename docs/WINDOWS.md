@@ -1,8 +1,6 @@
 # qmodem on Windows
 
-qmodem runs on Windows 11 (x64), on the `windows-port` branch. It is not in a release yet:
-build the portable zip as described in [Building from source](#building-from-source). The
-port's plan and status, phase by phase, are in [WINDOWS-PORT.md](WINDOWS-PORT.md).
+qmodem 2.3.0 runs on Windows 11 x64. See [the port notes](WINDOWS-PORT.md) for the implementation history.
 
 **Status:** checked on hardware on 2026-11-17, on Windows 11 Pro 23H2 (build 22631), with
 the portable zip:
@@ -17,7 +15,7 @@ The test suites run on Windows against the simulator, which serves named pipes t
 
 ## Install
 
-Unzip `qmodem-X.Y.Z-windows-x64.zip` anywhere. The `qmodem` folder holds everything, Qt and
+Unzip `qmodem-2.3.0-windows-x64.zip` anywhere. The `qmodem` folder holds everything, Qt and
 the Microsoft C++ runtime included, so nothing else has to be installed:
 
 ```
@@ -165,13 +163,13 @@ checked against the simulator.
 
 You need Visual Studio 2022 Build Tools with the C++ workload, Qt 6.8.3 for `msvc2022_64`
 (with `qtshadertools`; for example `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m
-qtshadertools`), CMake, Ninja, Git for Windows and Python 3. In a terminal where
-`vcvars64.bat` has run:
+qtshadertools`), CMake, Ninja, Git for Windows and Python 3. In an x64 Native Tools Command Prompt for VS 2022:
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64 -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
 cmake --build build
 set PATH=C:\Qt\6.8.3\msvc2022_64\bin;%PATH%
+cmake --build build --target qmodem_qmllint
 ctest --test-dir build --output-on-failure
 build\qmodem.exe
 ```

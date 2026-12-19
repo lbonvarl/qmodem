@@ -18,7 +18,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <iphlpapi.h>
-#else
+#elif defined(Q_OS_LINUX)
 #include <unistd.h>
 #endif
 
@@ -102,7 +102,7 @@ bool sameUser(DWORD pid)
     return EqualSid(reinterpret_cast<const TOKEN_USER *>(theirs.data())->User.Sid,
                     reinterpret_cast<const TOKEN_USER *>(mine.data())->User.Sid);
 }
-#else
+#elif defined(Q_OS_LINUX)
 QString readLink(const QString &path)
 {
     char buf[256];
@@ -541,7 +541,7 @@ QString ApduBridge::checkPeer(QTcpSocket *socket) const
     if (!sameUser(pid)) return tr("connection from another user (process %1)").arg(pid);
     if (m_expectedPid <= 0 || qint64(pid) == m_expectedPid) return {};
     return tr("the connection does not belong to process %1").arg(m_expectedPid);
-#else
+#elif defined(Q_OS_LINUX)
     const quint16 clientPort = socket->peerPort();
     const quint16 serverPort = socket->localPort();
     quint64 inode = 0;
@@ -571,5 +571,8 @@ QString ApduBridge::checkPeer(QTcpSocket *socket) const
     for (const QString &fd : fds)
         if (readLink(fdDir + u'/' + fd) == target) return {};
     return tr("the connection does not belong to process %1").arg(m_expectedPid);
+#else
+    Q_UNUSED(socket);
+    return tr("APDU bridge peer authentication is unavailable on this platform");
 #endif
 }

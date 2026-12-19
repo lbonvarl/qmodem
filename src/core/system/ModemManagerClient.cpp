@@ -3,9 +3,11 @@
 #include "system/Process.h"
 #include "system/WinMbn.h"
 
+#ifndef Q_OS_WIN
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusServiceWatcher>
+#endif
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,9 +15,11 @@
 #include <QRegularExpression>
 #include <QTimer>
 
+#ifndef Q_OS_WIN
 namespace {
 const QString kService = QStringLiteral("org.freedesktop.ModemManager1");
 }
+#endif
 
 #ifdef Q_OS_WIN
 
@@ -68,6 +72,8 @@ ModemManagerClient::ModemManagerClient(QObject *parent)
     : QObject(parent)
     , m_installed(Process::exists(QStringLiteral("mmcli")))
 {
+
+#ifndef Q_OS_WIN
     QDBusConnection bus = QDBusConnection::systemBus();
     if (bus.isConnected()) {
         m_watcher = new QDBusServiceWatcher(kService, bus,
@@ -81,6 +87,7 @@ ModemManagerClient::ModemManagerClient(QObject *parent)
                 });
         m_running = bus.interface() && bus.interface()->isServiceRegistered(kService).value();
     }
+#endif
 }
 
 #endif // Q_OS_WIN

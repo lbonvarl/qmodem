@@ -219,7 +219,8 @@ Card {
                     required property string modelData
                     readonly property bool hot: chipMouse.containsMouse || removeMouse.containsMouse
                     // Sensitive entries (PINs…) keep their marker and never show the secret.
-                    readonly property bool sensitive: App.library.classify(modelData).sensitive === true && modelData.indexOf("\"") >= 0
+                    readonly property var classification: App.library.classify(modelData)
+                    readonly property bool sensitive: classification.sensitiveInput === true || classification.invalid === true
                     height: Math.round(Theme.controlHeight * 0.82)
                     width: chipText.implicitWidth + 16 + (sensitive ? lockGlyph.implicitWidth + 5 : 0) + (hot ? removeGlyph.implicitWidth + 6 : 0)
                     color: chipMouse.pressed ? Theme.alpha(Theme.controlColor, Theme.pressedFillAlpha)
@@ -241,7 +242,7 @@ Card {
                         id: chipText
                         x: chip.sensitive ? lockGlyph.x + lockGlyph.implicitWidth + 5 : 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: chip.sensitive ? chip.modelData.replace(/"[^"]*"/g, "\"****\"") : chip.modelData
+                        text: chip.sensitive ? App.library.maskSecrets(chip.modelData) : chip.modelData
                         font.pixelSize: Theme.bodySmall
                     }
                     MouseArea {
@@ -313,6 +314,7 @@ Card {
                 id: input
                 Layout.fillWidth: true
                 placeholderText: qsTr("AT command")
+                echoMode: riskHint.cls && riskHint.cls.sensitiveInput === true ? TextInput.Password : TextInput.Normal
                 enabled: App.modem.ready
                 onTextEdited: view.completions = text.length >= 3 ? App.library.complete(text, 6).filter(c => c.toUpperCase() !== text.toUpperCase()) : []
                 Keys.onReturnPressed: view.submitInput()
@@ -338,6 +340,7 @@ Card {
             }
         }
         Label {
+            id: riskHint
             readonly property var cls: input.text.length > 2 ? App.library.classify(input.text) : null
             visible: cls !== null
             text: cls ? Ui.riskText(cls.risk) + (cls.known ? " · " + cls.summary : qsTr(" · not in the command library")) : ""

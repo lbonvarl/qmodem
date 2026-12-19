@@ -1,8 +1,7 @@
 # Windows 11 port: plan
 
-Status: a plan, written 2026-11-16 from reading the code. All seven phases are done on the
-`windows-port` branch, tested locally; CI and the release asset are left
-([Phase 7 status](#phase-7-status)). The user guide is [WINDOWS.md](WINDOWS.md). See also
+This document records the seven phases of the Windows port, starting on 2026-11-16.
+For current build, packaging and hardware instructions, see [WINDOWS.md](WINDOWS.md). See also
 [Phase 1 status](#phase-1-status), [Phase 2](#phase-2-status), [Phase 3](#phase-3-status),
 [Phase 4](#phase-4-status), [Phase 5](#phase-5-status), [Phase 6](#phase-6-status) and
 [Host data on Windows](#host-data-on-windows). Sizes marked "estimate" are not measured on

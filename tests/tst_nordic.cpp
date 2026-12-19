@@ -592,6 +592,22 @@ private slots:
     {
         startSim({ "--model", "nrf9151-at" });
         QProcess cli;
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--write", "at", "AT\rAT+CPIN=912345" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 1);
+        const QByteArray invalid = cli.readAllStandardError();
+        QVERIFY(invalid.contains("single AT"));
+        QVERIFY(!invalid.contains("912345"));
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CPIN=912345;+CFUN?" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 1);
+        const QByteArray blocked = cli.readAllStandardError();
+        QVERIFY(blocked.contains("--write"));
+        QVERIFY(!blocked.contains("912345"));
+        cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "--write", "at", "AT+CSQ;#XCMUX=1" });
+        QVERIFY(cli.waitForFinished(5000));
+        QCOMPARE(cli.exitCode(), 1);
+        QVERIFY(cli.readAllStandardOutput().contains("CMUX"));
         cli.start(QStringLiteral(QMODEM_CTL_PATH), { "--port", at, "at", "AT+CFUN=4" });
         QVERIFY(cli.waitForFinished(5000));
         QCOMPARE(cli.exitCode(), 1);

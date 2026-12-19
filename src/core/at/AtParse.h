@@ -6,6 +6,15 @@
 // Helpers for the textual shape of AT responses: "+PREFIX: a,"b",c".
 namespace AtParse {
 
+// Call on trimmed input. A queued request must fit one serial command line.
+inline bool isSingleLine(const QString &command)
+{
+    return !command.contains(u'\r') && !command.contains(u'\n') && !command.contains(u'\0');
+}
+
+// Semicolon-separated commands, including implied AT prefixes.
+QStringList splitChain(const QString &command);
+
 // "+QENG" for "+QENG: ...", "" for lines without a "+X:" prefix.
 QString prefixOf(const QString &line);
 

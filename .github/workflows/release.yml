@@ -1,28 +1,14 @@
 name: Release
 
-# A v* tag builds every release asset and drafts the GitHub release:
-#   - the whole CI on the tag (tests; its macOS job builds qmodem.app),
-#   - the Arch Linux x86_64 package (packaging/PKGBUILD in an Arch container),
-#   - the Arch Linux ARM package (package-aarch64.yml),
-# then a draft release with the three assets and the version's CHANGELOG section.
-# Review the draft and publish it. A pull request that changes packaging or this
-# workflow builds both packages as a dry run; nothing is released.
-
+# Run manually on a v* tag to validate, build and draft a GitHub release.
 on:
-  push:
-    tags: ['v*']
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/workflows/package-aarch64.yml
-      - packaging/**
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:
@@ -43,23 +29,23 @@ jobs:
           echo "CMakeLists.txt: $version, PKGBUILD: $pkgver"
           test -n "$version"
           test "$version" = "$pkgver"
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            test "$GITHUB_REF_NAME" = "v$version" || {
-              echo "::error::Tag $GITHUB_REF_NAME does not match version $version"
-              exit 1
-            }
-            grep -q "^## \[$version\]" CHANGELOG.md || {
-              echo "::error::CHANGELOG.md has no section for $version"
-              exit 1
-            }
+          if [[ $GITHUB_REF != refs/tags/* ]]; then
+            echo '::error::Select a release tag when dispatching this workflow'
+            exit 1
           fi
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          }
+          grep -q "^## \[$version\]" CHANGELOG.md || {
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          }
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
   ci:
     name: CI
     needs: version
-    # Pull requests already run CI on their own.
-    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ github.ref }}
@@ -108,7 +94,6 @@ jobs:
   draft:
     name: Draft release
     needs: [version, ci, aarch64, x86_64]
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -381,11 +381,13 @@ QVariantMap decode(const QString &command, const QList<Record> &records)
             if (r.element == QLatin1String("response")) response = r;
         const QString message = response.attribute(QStringLiteral("message"));
         if (command == QLatin1String("getEid")) {
-            // ipa 0.7.0 gives the EID as the response message, 0.7.2 as data.
-            QString eid = message;
-            for (const Record &r : records)
-                if (eid.isEmpty() && r.element == QLatin1String("data")) eid = r.content.trimmed();
-            if (response.attribute(QStringLiteral("result")) == QLatin1String("OK")) m.insert(QStringLiteral("eid"), eid);
+            if (response.attribute(QStringLiteral("result")) == QLatin1String("OK")) {
+                // IPA 0.7.2 uses a data record like LPA. IPA 0.7.0 used the response message.
+                QString eid = message;
+                for (const Record &r : records)
+                    if (r.element == QLatin1String("data") && !r.content.trimmed().isEmpty()) eid = r.content.trimmed();
+                m.insert(QStringLiteral("eid"), eid);
+            }
         } else if (command == QLatin1String("listProfiles")) {
             m.insert(QStringLiteral("profiles"), profiles(records));
         } else if (command == QLatin1String("list")) {

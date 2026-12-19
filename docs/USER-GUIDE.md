@@ -19,6 +19,9 @@ Nordic nRF9151 / Thingy:91 X (USB `1915:910a`), Cinterion ELS61-E R2 / Zoom 4625
 
 ---
 
+On Windows 11 x64, use the [Windows guide](WINDOWS.md) for USB serial drivers,
+COM-port selection and platform limits.
+
 ## 1. Installation
 
 ### Arch / Omarchy package
@@ -463,7 +466,7 @@ settings. Each modem keeps its own list, starting from its profile's defaults:
 - **Restore defaults** (Terminal page) puts back the modem's default list.
 
 Commands marked sensitive (PIN entry, PIN changes) can be added. Their chip shows 🔒 and masks
-the quoted value, but the command sent is the real one. The value is stored in plain text in
+the arguments. Sending the command uses the original value. Saving a chip stores it in plain text in
 `~/.config/qmodem/qmodem.ini`, which only you can read.
 
 ---
@@ -481,13 +484,18 @@ Classification comes from the command library: an entry's `match` pattern or tem
 the highest risk winning. A template's placeholder stands for one parameter of its type, so a
 read entry does not match the write form that adds parameters. A command line that chains
 commands (`AT+CFUN?;+CGMM`) is as risky as its riskiest command. An unknown command counts as a
-write unless it is a query or a test (`?`, `=?`): `ATD`, `ATH` and resets are blocked. Raw APDUs
+write unless it has the form `AT+NAME?` or `AT+NAME=?` (or the equivalent vendor prefix).
+A trailing question mark on a value does not make an assignment a query. Raw APDUs
 (`AT+CSIM`, `AT+CGLA`) are rated by what they do: reads, channel management and ES10 read
 requests (EID, profile list, EuiccInfo) pass; anything else, such as enabling or deleting a
 profile, is **!**. `qmodemctl at` sends **W** and **!** commands only with `--write`.
 
 Other safeguards:
-- PINs are masked in the terminal, logs and history.
+- The terminal masks sensitive arguments, including unquoted PINs and commands in chains.
+  It excludes the entire sensitive line from history and removes such entries from older
+  history files on load. Previously exported logs are unchanged.
+- Each queued request accepts one line. The GUI checks pasted lines individually.
+  Transport changes, even in chains, must use the CMUX setting or `--cmux`.
 - **Revert** on the band editor restores the previous masks.
 - The AT port is opened exclusively (`TIOCEXCL`), so other programs can't interleave
   commands. You can turn this off in Settings.

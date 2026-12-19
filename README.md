@@ -5,8 +5,8 @@ Nordic nRF9151 on Thingy:91 X, and Cinterion ELS61-E R2 / Zoom 4625, with a gene
 for other modems. It covers radio, SIM/eSIM, the data
 connection, GNSS and an AT terminal in one window. It takes its ideas from Quectel
 QNavigator and is built in C++/Qt 6 to look like part of [Omarchy](https://omarchy.org).
-It also runs on macOS with CDC-ACM modems such as the Thingy:91 X ([macOS](docs/MACOS.md)), and
-on Windows 11 on the `windows-port` branch ([Windows](docs/WINDOWS.md)).
+It also runs on macOS with CDC-ACM modems such as the Thingy:91 X ([macOS](docs/MACOS.md))
+and on Windows 11 x64 with modem COM ports ([Windows](docs/WINDOWS.md)).
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -67,7 +67,8 @@ on Windows 11 on the `windows-port` branch ([Windows](docs/WINDOWS.md)).
     and the ECM host data interfaces; [feature scope and test status](docs/CINTERION.md))
   - other 3GPP modems with a profile of your own (generic commands only)
 - Linux with Qt 6.5+ (base, declarative, wayland) and polkit. Omarchy has all of these.
-  Or macOS 12+: the release's `qmodem.app` includes Qt ([macOS](docs/MACOS.md)).
+  On Windows 11 x64, install the modem vendor's USB serial driver.
+  On macOS 12+, the release's `qmodem.app` includes Qt ([macOS](docs/MACOS.md)).
 - Optional: ModemManager + NetworkManager (data connection), gpsd, kigen-sdk (eSIM profile changes).
 
 ## Install
@@ -79,8 +80,10 @@ cd qmodem/packaging && makepkg -si
 
 Release packages are also attached to the
 [GitHub releases](https://github.com/lbonvarl/qmodem/releases):
-`sudo pacman -U qmodem-2.2.5-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
-`qmodem-2.2.5-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
+`sudo pacman -U qmodem-2.2.6-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
+`qmodem-2.2.6-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
+
+For Windows, download `qmodem-2.3.0-windows-x64.zip` and follow the [Windows guide](docs/WINDOWS.md).
 
 From source:
 
@@ -93,7 +96,9 @@ On macOS, build with Homebrew's Qt as described in the [macOS guide](docs/MACOS.
 
 ## First run
 
-Open **Setup** (`Ctrl+0`) and follow the checklist. In short:
+On Windows, start with the [COM-port setup](docs/WINDOWS.md#modems).
+On macOS, use the [Thingy:91 X setup](docs/MACOS.md).
+On Linux, open **Setup** (`Ctrl+0`) and follow the checklist. In short:
 
 1. Be in the `uucp` group, then log out and back in.
 2. For EC25/WP76/Cinterion host data, enable ModemManager: `sudo systemctl enable --now ModemManager`.
@@ -109,6 +114,7 @@ Open **Setup** (`Ctrl+0`) and follow the checklist. In short:
 
 | Document | For |
 |---|---|
+| [Windows](docs/WINDOWS.md) | Native build, USB driver and COM-port setup |
 | [User guide](docs/USER-GUIDE.md) | Every page, the terminal and quick commands, safety, privacy, theming, CLI, files, troubleshooting |
 | [Modems](docs/MODEMS.md) | Supported modems and their features, recognition, profile files, adding a modem |
 | [Nordic / Thingy:91 X](docs/NORDIC.md) | Firmware choice, supported features, limitations, review findings and tests |

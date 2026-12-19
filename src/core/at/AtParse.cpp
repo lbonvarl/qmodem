@@ -4,6 +4,31 @@
 
 namespace AtParse {
 
+QStringList splitChain(const QString &command)
+{
+    // "AT+A?;+B=1" is two commands; a ';' inside a quoted string is not a separator.
+    QStringList parts;
+    QString current;
+    bool quoted = false;
+    for (const QChar c : command) {
+        if (c == u'"') quoted = !quoted;
+        if (c == u';' && !quoted) {
+            parts << current.trimmed();
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    parts << current.trimmed();
+    QStringList out;
+    for (QString &p : parts) {
+        if (p.isEmpty()) continue;
+        if (!out.isEmpty() && !p.startsWith(QLatin1String("AT"), Qt::CaseInsensitive)) p.prepend(QStringLiteral("AT"));
+        out << p;
+    }
+    return out;
+}
+
 QString prefixOf(const QString &line)
 {
     if (line.isEmpty()) return {};

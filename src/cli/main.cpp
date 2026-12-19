@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -202,6 +203,10 @@ QVariantMap stateMap(const ModemState &s)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_WIN
+    // Keep help, version and parse errors on the console or redirected streams.
+    qputenv("QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES", "1");
+#endif
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qmodem"));
     Paths::followConfigHome();
@@ -487,14 +492,17 @@ int main(int argc, char *argv[])
 
     // Writes need --write, as the GUI's read-only mode would block them.
     QString at;
+    bool sensitiveInput = false;
     if (command == QLatin1String("at")) {
         if (args.size() < 2) return fail(QStringLiteral("usage: qmodemctl at <command>"));
         at = args.mid(1).join(u' ');
         CommandLibrary library;
         library.loadDefaults();
         const QVariantMap risk = library.classify(at);
+        if (risk.value(QStringLiteral("invalid")).toBool()) return fail(QStringLiteral("expected a single AT command line"));
+        sensitiveInput = risk.value(QStringLiteral("sensitiveInput")).toBool();
         if (risk.value(QStringLiteral("riskLevel")).toInt() >= CommandLibrary::Write && !cli.isSet(writeOpt)) {
-            const QString shown = risk.value(QStringLiteral("sensitive")).toBool() ? AtEngine::maskSecrets(at) : at;
+            const QString shown = sensitiveInput ? AtEngine::maskSecrets(at) : at;
             return fail(QStringLiteral("%1 changes the modem (risk %2): add --write to send it")
                             .arg(shown, risk.value(QStringLiteral("risk")).toString()));
         }
@@ -543,13 +551,20 @@ int main(int argc, char *argv[])
     }
 
     if (command == QLatin1String("at")) {
-        int exitCode = 1;
-        engine.send(at, AtRequest::Interactive, [&](const AtResult &r) {
+        AtRequest req;
+        req.command = at;
+        req.priority = AtRequest::Interactive;
+        req.sensitive = sensitiveInput;
+        req.timeoutMs = cli.value(timeoutOpt).toInt();
+        req.tag = QStringLiteral("cli");
+        req.callback = [&app](const AtResult &r) {
             for (const QString &l : r.lines) printf("%s\n", qPrintable(l));
             printf("%s\n", qPrintable(r.finalLine() + (r.errorText.isEmpty() ? QString() : QStringLiteral(" (") + r.errorText + u')')));
-            exitCode = r.ok() ? 0 : 1;
-            QCoreApplication::exit(exitCode);
-        }, cli.value(timeoutOpt).toInt(), QStringLiteral("cli"));
+            const int exitCode = r.ok() ? 0 : 1;
+            // The engine can also reject a request synchronously before exec().
+            QTimer::singleShot(0, &app, [exitCode] { QCoreApplication::exit(exitCode); });
+        };
+        engine.send(std::move(req));
         return app.exec();
     }
 

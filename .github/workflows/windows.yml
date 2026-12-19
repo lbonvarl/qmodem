@@ -1,10 +1,7 @@
 name: Windows
 
-# The Windows port (docs/WINDOWS-PORT.md) builds from its own branch only: a pull
-# request would also start ci.yml's Linux and macOS jobs on every push.
+# Manually validate the native Windows build.
 on:
-  push:
-    branches: [windows-port]
   workflow_dispatch:
 
 permissions:

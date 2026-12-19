@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
   # The release workflow runs the whole CI on the tag; its macOS job builds the bundle.
   workflow_call:
     inputs:

@@ -68,6 +68,8 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
 
 ### AtEngine (`src/core/at`)
 
+The [TLA+ model](../formal/README.md) checks queue ordering, completion and recovery with TLC.
+
 - **One command at a time.** A priority queue (Interactive > Action > Poll) with stable
   ordering. A 15 ms gap separates commands.
 - **Completion:** final result codes (`OK`, `ERROR`, `+CME/+CMS ERROR`, `NO CARRIER`, `CONNECT`).
@@ -77,7 +79,12 @@ QML pages ──► App (AppContext) ──┬─► ModemController ──► A
   prefix of the command in flight (`AT+CEREG?` owns `+CEREG`). Echo of the command is ignored.
 - **Timeouts:** per request. After a timeout the next command is preceded by a bare `AT` to
   resync the line.
-- **Sensitive requests** (`AtRequest::sensitive`) are masked in `lineSent` and in the result.
+- **Input validation** rejects embedded CR, LF and NUL before queueing. The classifier
+  and the CMUX guard share the same quote-aware command splitter.
+- **Sensitive requests** (`AtRequest::sensitive`) mask the command in `lineSent` and
+  the result. Matching echoes stay out of `lineReceived` and URCs. Use the classifier's
+  `sensitiveInput` for terminal history and display. A sensitive response alone, such as
+  the IMSI returned by `AT+CIMI`, does not make the command text secret.
 - **Activity** (`Idle`/`Sending`/`Receiving`) drives the status-strip dot. Receiving is held
   150 ms after the last byte.
 
@@ -384,9 +391,16 @@ logs alongside the images for CI diagnostics.
 **On hardware:** `qmodemctl status`, `eid`, `gnss` and `data` are quick read-only smoke tests.
 Run them with the GUI closed.
 
+## Native Windows builds
+
+Build with MSVC, Qt, CMake and Ninja. The [Windows guide](WINDOWS.md#building-from-source)
+lists the commands. Windows uses overlapped Win32 I/O for AT and NMEA, SetupAPI and device
+notifications for discovery, named pipes for the simulator, and the Mobile Broadband service
+for host data. CMUX carries AT and GNSS on Windows. The PPP pseudo-terminal needs Unix.
+
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and pull requests:
+`.github/workflows/ci.yml` runs on manual dispatch. The Windows and Release workflows are also manual. The Linux and macOS matrix includes:
 - **Rolling Linux/Qt (Arch):** a GCC release build and a Clang debug build with ASan/UBSan;
   both run all tests, with leak detection enabled on the sanitizer job. The release build also
   runs qmllint on every QML file and fails on any warning.
@@ -423,25 +437,15 @@ points at an Arch update; compare the Qt version in its log with the last green 
 1. Update `CHANGELOG.md` (a `## [X.Y.Z] — date` section; a paragraph under the heading
    becomes the release's first line), the `project(VERSION …)` in
    `CMakeLists.txt`, `pkgver`/`pkgrel` in `packaging/PKGBUILD`, the version in the man pages
-   (`docs/man/*.1`) and the download names in `README.md` and `docs/MACOS.md`.
+   (`docs/man/*.1`) and the download names in `README.md`, `docs/MACOS.md` and `docs/WINDOWS.md`.
 2. Refresh `docs/screenshots/` (`tools/screenshots.sh build` with a clean config) if the UI
    changed. The map's theme tint needs GPU rendering: render on a machine with a GPU.
-3. Open a pull request and merge it once CI is green.
-4. Tag the release commit on `main` and push the tag:
-   ```sh
-   git tag -a vX.Y.Z -m "qmodem X.Y.Z" && git push origin vX.Y.Z
-   ```
-5. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag, `CMakeLists.txt`,
-   `PKGBUILD` and `CHANGELOG.md` agree, runs the whole CI on the tag, builds the Arch Linux
-   x86_64 and ARM packages, and creates a **draft** release with the three assets
-   (`qmodem-X.Y.Z-1-x86_64.pkg.tar.zst`, `qmodem-X.Y.Z-1-aarch64.pkg.tar.zst`,
-   `qmodem-X.Y.Z-macos.zip`) and the version's changelog section.
-6. Review the draft on GitHub, then publish it. `tools/release-notes.py X.Y.Z owner/repo`
-   prints the same notes locally.
-
-A pull request that changes `packaging/`, `release.yml` or `package-aarch64.yml` builds both
-packages as a dry run. By hand, `(cd packaging && makepkg -fC)` builds the x86_64 package from
-the checkout, and `gh workflow run package-aarch64.yml -f source_ref=vX.Y.Z` the ARM one.
+3. Run the build, QML lint and CTest locally. On Windows, run the portable ZIP smoke test,
+   test the connected modem and run [TLC](../formal/README.md).
+4. Merge the validated commit into `main`, then create and push the annotated tag.
+5. For a local Windows release, upload the tested `qmodem-X.Y.Z-windows-x64.zip` to the
+   GitHub release. To build assets through GitHub Actions, dispatch the Release workflow
+   on the tag. It builds the Arch and macOS assets and drafts a release for review.
 
 ## Privacy rule for fixtures
 

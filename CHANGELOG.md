@@ -2,6 +2,39 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.3.0] — 2026-12-19
+
+Adds the native MSVC Windows port and a portable Windows x64 ZIP with the GUI, CLI and modem simulator.
+
+- Win32 serial I/O, USB modem discovery and COM port hotplug notifications.
+- Windows Mobile Broadband controls for radio, connection status and APN profiles.
+- Named-pipe simulation, AT and GNSS over CMUX, and support for the Windows Kigen SDK.
+
+## [2.2.6] — 2026-12-16
+
+AT command validation and credential masking are stricter. QML lint is clean, and
+Kigen IPA 0.7.2 EID reads work with the newer response format.
+
+### Fixed
+
+- Reject embedded carriage returns, line feeds and NUL characters before an AT request
+  reaches the serial port. Check every command in a chain for CMUX changes. A question
+  mark at the end of an assignment no longer classifies it as a query.
+- Keep sensitive arguments out of terminal history, output, modem echoes and CLI
+  diagnostics, including chained commands and unquoted PINs. Remove affected entries
+  when loading existing terminal history.
+- Decode EIDs from IPA 0.7.2 data records and preserve compatibility with older
+  response messages.
+- Bind QML map delegates to their component and avoid shadowing the built-in
+  `state` property in the Commands badge.
+
+### Added
+
+- A native Windows x64 build with COM-port discovery and serial AT and NMEA support.
+  See the [Windows guide](docs/WINDOWS.md) for platform scope.
+- A [TLA+ model](formal/README.md) for the AT scheduler that checks ordering,
+  cancellation, unsolicited responses and timeout recovery with TLC.
+
 ## [2.2.5] — 2026-11-16
 
 A packaging release: the macOS download is a third smaller. Nothing changes in the app.

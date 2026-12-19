@@ -742,6 +742,15 @@ private slots:
                        "<data>89049032123451234512345678901235</data>\n<response result=\"ERROR\" message=\"no card\"/>\n");
         QVERIFY(!Ndxml::decode(QStringLiteral("getEid"), recs).contains("eid"));
 
+        recs = records(
+            "<request program=\"ipa\" command=\"getEid\" sdkVersion=\"0.7.2\"/>\n"
+            "<data>89049032123451234512345678901235</data>\n<response result=\"OK\"/>\n");
+        QCOMPARE(Ndxml::decode(QStringLiteral("getEid"), recs).value("eid").toString(), kEid);
+        recs = records(
+            "<request program=\"ipa\" command=\"getEid\" sdkVersion=\"0.7.2\"/>\n"
+            "<data>89049032123451234512345678901235</data>\n<response result=\"ERROR\"/>\n");
+        QVERIFY(!Ndxml::decode(QStringLiteral("getEid"), recs).contains("eid"));
+
         // list: one EimConfigurationData per <data>; a NULL is an empty element.
         recs = records(
             "<request program=\"ipa\" command=\"list\" sdkVersion=\"0.7.0\"/>\n"

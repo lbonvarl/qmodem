@@ -10,13 +10,20 @@ OUT=${2:?usage: make-app.sh <build-dir> <out-dir>}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 VERSION=$("$BUILD/src/cli/qmodemctl" --version | awk '{ print $NF }')
 MINIMUM=$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[A-Z]*=//p' "$BUILD/CMakeCache.txt")
+if [[ -z "$MINIMUM" ]]; then
+    MINIMUM=$(xcrun vtool -show-build "$BUILD/src/app/qmodem" | awk '/^[[:space:]]*minos / && !found++ { print $2 }')
+    if [[ -z "$MINIMUM" ]]; then
+        echo "Cannot determine the executable's minimum macOS version" >&2
+        exit 1
+    fi
+fi
 APP=$OUT/qmodem.app
 
 mkdir -p "$OUT"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BUILD/src/app/qmodem" "$BUILD/src/cli/qmodemctl" "$BUILD/tools/sim/qmodem-sim" "$APP/Contents/MacOS/"
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINIMUM_SYSTEM_VERSION@/${MINIMUM:-12.0}/g" \
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINIMUM_SYSTEM_VERSION@/$MINIMUM/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 cp "$ROOT/data/fonts/FontAwesome-OFL.txt" "$ROOT/packaging/macos/qmodem.icns" "$APP/Contents/Resources/"
 

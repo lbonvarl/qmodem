@@ -74,6 +74,8 @@ private slots:
         QTest::newRow("cell unlock") << "AT+QNWLOCK=\"common/4g\",0" << "W" << true;
         QTest::newRow("eid") << "AT+CGLA=1,22,\"80E2910006BF3E035C015A\"" << "R" << true;
         QTest::newRow("unknown write") << "AT+FOO=1" << "W" << false;
+        QTest::newRow("assignment ending in query") << "AT+FOO=1?" << "W" << false;
+        QTest::newRow("assignment ending in test") << "AT+CPIN=1234=?" << "!" << true;
         QTest::newRow("unknown test") << "AT+FOO=?" << "R" << false;
         QTest::newRow("lowercase") << "at+cfun=1,1" << "!" << true;
         QTest::newRow("sierra band read") << "AT!BAND?" << "R" << true;
@@ -166,6 +168,17 @@ private slots:
         const QVariantMap c = lib.classify(command);
         QCOMPARE(c.value("risk").toString(), risk);
         QCOMPARE(c.value("known").toBool(), known);
+    }
+
+    void sensitiveArguments()
+    {
+        for (const QString &cmd : { QStringLiteral("AT+CPIN=1234;+CFUN?"), QStringLiteral("at+cpin = 1234"),
+                                    QStringLiteral("AT+CSQ;+CPWD=\"SC\",1234,5678;+CPIN=?"),
+                                    QStringLiteral("AT+CLCK=\"SC\", 1,1234"), QStringLiteral("AT!ENTERCND=\"1234") })
+            QVERIFY2(lib.classify(cmd).value("sensitiveInput").toBool(), qPrintable(cmd));
+        for (const QString &cmd : { QStringLiteral("AT+CPIN?"), QStringLiteral("AT+CPWD=?"),
+                                    QStringLiteral("AT+CLCK=\"SC\",2"), QStringLiteral("AT+CIMI;+CGPADDR=1") })
+            QVERIFY2(!lib.classify(cmd).value("sensitiveInput").toBool(), qPrintable(cmd));
     }
 
     void build()
