@@ -13,6 +13,13 @@ the portable zip:
 
 The test suites run on Windows against the simulator, which serves named pipes there.
 
+For v2.3.0, the portable ZIP was checked with the EC25 (EC25EFAR08A07M4G) on
+Windows 11 Pro build 26300. USB discovery matched the AT, NMEA, diagnostic and
+modem ports. The modem reported a ready SIM and roaming registration. Windows
+Mobile Broadband reported the cellular interface with its radio on and the link
+disconnected. This pass used read-only queries and left GNSS and cellular
+connection settings untouched.
+
 ## Install
 
 Unzip `qmodem-2.3.0-windows-x64.zip` anywhere. The `qmodem` folder holds everything, Qt and
