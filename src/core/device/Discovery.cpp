@@ -540,6 +540,39 @@ ModemPorts findByPort(const QString &path, const QString &sysfsRoot)
 
 #ifdef Q_OS_WIN
 
+QStringList windowsNetworkAdapters(const QString &usbDevice)
+{
+    QStringList adapters;
+    if (usbDevice.isEmpty()) return adapters;
+    const HDEVINFO set = SetupDiGetClassDevsW(&GUID_DEVCLASS_NET, nullptr, nullptr, DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) return adapters;
+    SP_DEVINFO_DATA info{};
+    info.cbSize = sizeof info;
+    for (DWORD i = 0; SetupDiEnumDeviceInfo(set, i, &info); ++i) {
+        DEVINST node = info.DevInst;
+        bool matches = false;
+        for (int depth = 0; depth < 8; ++depth) {
+            if (devnodeId(node).compare(usbDevice, Qt::CaseInsensitive) == 0) {
+                matches = true;
+                break;
+            }
+            DEVINST parent = 0;
+            if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS) break;
+            node = parent;
+        }
+        if (!matches) continue;
+        const HKEY key = SetupDiOpenDevRegKey(set, &info, DICS_FLAG_GLOBAL, 0, DIREG_DRV, KEY_READ);
+        if (key == INVALID_HANDLE_VALUE) continue;
+        wchar_t id[64] = {};
+        DWORD size = sizeof id;
+        const LSTATUS status = RegGetValueW(key, nullptr, L"NetCfgInstanceId", RRF_RT_REG_SZ, nullptr, id, &size);
+        RegCloseKey(key);
+        if (status == ERROR_SUCCESS && id[0]) adapters << QString::fromWCharArray(id);
+    }
+    SetupDiDestroyDeviceInfoList(set);
+    return adapters;
+}
+
 // COM ports of the Ports class (USB serial, vendor serial drivers) and of the
 // Modem class (vendor drivers that present the modem function as a modem),
 // each with its node chain up to the root.

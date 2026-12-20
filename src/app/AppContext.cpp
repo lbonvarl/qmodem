@@ -53,12 +53,24 @@ AppContext::AppContext(const AppOptions &options, Theme *theme, Settings *settin
         const QString at = ports.value(QStringLiteral("at")).toString();
         const QString nmea = m_modem->nmeaPort();
         m_mm->setOwnPorts({ at, nmea });
+#ifdef Q_OS_WIN
+        if (!m_options.noSystem) {
+            const QString usbDevice = ports.value(QStringLiteral("usbPath")).toString();
+            m_nm->setUsbDevice(usbDevice);
+            m_mm->setUsbDevice(usbDevice);
+            m_nm->refresh();
+            m_mm->refresh();
+        }
+#endif
         applyNmeaPort();
         // NetworkManager's interface wins while it is connected: modems with two
         // network interfaces (Cinterion ECM) may carry data on either.
         const QString netdev = !m_nm->ipInterface().isEmpty() ? m_nm->ipInterface()
                                                               : ports.value(QStringLiteral("netdev")).toString();
         if (!netdev.isEmpty()) m_net->setInterfaceName(netdev);
+#ifdef Q_OS_WIN
+        else m_net->setInterfaceName({});
+#endif
     });
     connect(m_modem, &ModemController::gnssEngineStarted, m_gnss, &GnssController::engineStarted);
     connect(m_modem, &ModemController::nmeaSentence, this, [this](const QString &line) {

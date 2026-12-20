@@ -105,7 +105,7 @@ Page {
             Label { text: qsTr("Mobile radio"); dim: true; font.pixelSize: Theme.bodySmall; Layout.preferredWidth: Math.round(132 * Theme.scale) }
             QToggle {
                 checked: App.nm.wwanEnabled
-                enabled: App.nm.available
+                enabled: App.nm.available && (!Ui.windows || App.nm.device.length > 0)
                 onToggled: (on) => App.nm.setWwanEnabled(on)
             }
             Label { text: App.nm.wwanEnabled ? qsTr("WWAN enabled") : qsTr("WWAN disabled"); dim: true }
@@ -133,7 +133,8 @@ Page {
                 glyph: App.nm.connected ? Icons.unlink : Icons.link
                 primary: !App.nm.connected
                 busy: App.nm.busy
-                enabled: App.nm.available && App.nm.device.length > 0 && (App.nm.connected || connectProfile.currentValue !== undefined)
+                enabled: App.nm.available && App.nm.device.length > 0
+                         && (App.nm.connected || ((!Ui.windows || App.nm.wwanEnabled) && connectProfile.currentValue !== undefined))
                 onClicked: App.nm.connected ? App.nm.disconnectDevice() : App.nm.connectProfile(connectProfile.currentValue)
             }
         }

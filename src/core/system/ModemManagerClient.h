@@ -41,6 +41,9 @@ public:
     // Ports qmodem wants for itself (basename, e.g. "ttyUSB2"); conflicts lists
     // those ModemManager currently uses.
     void setOwnPorts(const QStringList &devicePaths);
+#ifdef Q_OS_WIN
+    void setUsbDevice(const QString &usbDevice) { m_usbDevice = usbDevice; }
+#endif
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setEnabled(bool enabled);
@@ -62,6 +65,9 @@ private:
     bool m_running = false;
     bool m_refreshing = false;
     QString m_modemPath;
+#ifdef Q_OS_WIN
+    QString m_usbDevice;
+#endif
     QString m_state;
     QString m_powerState;
     QString m_primaryPort;

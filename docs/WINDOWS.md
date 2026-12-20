@@ -1,6 +1,6 @@
 # qmodem on Windows
 
-qmodem 2.3.0 runs on Windows 11 x64. See [the port notes](WINDOWS-PORT.md) for the implementation history.
+qmodem 2.3.1 runs on Windows 11 x64. See [the port notes](WINDOWS-PORT.md) for the implementation history.
 
 **Status:** checked on hardware on 2026-11-17, on Windows 11 Pro 23H2 (build 22631), with
 the portable zip:
@@ -22,7 +22,7 @@ connection settings untouched.
 
 ## Install
 
-Unzip `qmodem-2.3.0-windows-x64.zip` anywhere. The `qmodem` folder holds everything, Qt and
+Unzip `qmodem-2.3.1-windows-x64.zip` anywhere. The `qmodem` folder holds everything, Qt and
 the Microsoft C++ runtime included, so nothing else has to be installed:
 
 ```
@@ -42,7 +42,7 @@ terminal to see its log.
 |---|---|---|
 | Nordic Thingy:91 X | Windows' own USB serial driver (`usbser`): nothing to install | Two COM ports: the AT port (interface 1) and the modem trace port (interface 4) |
 | Quectel EC25, EG91 | Quectel's Windows USB drivers (from Quectel) | COM ports for DM, NMEA, AT and the modem, and a "Quectel Wireless Ethernet Adapter" for data |
-| Sierra Wireless WP76xx | Sierra Wireless' drivers | Not tested |
+| Sierra Wireless WP76xx | Sierra Wireless' drivers | COM ports for DM, NMEA and AT, plus a Sierra Wireless Mobile Broadband Network Adapter |
 | Cinterion ELS61 | Not tested | |
 
 With the GUI closed, check that qmodem finds the modem and its ports:
@@ -111,9 +111,15 @@ come back whenever the SIM does, so qmodem shows them as **Modem · Internet** a
 **Windows · provisioned** (for the one Windows makes from its operator database) and does not
 rename them. The Thingy:91 X has no such interface.
 
-The Data page drives Windows' first mobile broadband interface, whichever modem qmodem's
-session is on. With a Thingy:91 X and an EC25 plugged in, the Thingy's session shows the EC25's
-link. On Linux, NetworkManager's single gsm device behaves the same way.
+The Data page matches the Windows mobile broadband adapter to the USB modem in the current
+session. With multiple modems attached, use `qmodemctl ports` to find their AT ports and pass
+`--port` to select the adapter in the CLI:
+
+```powershell
+qmodemctl --port COM9 data
+```
+
+Without `--port`, CLI data commands use Windows' first mobile broadband interface.
 
 **Roaming:** Windows connects only on the home network unless roaming is allowed, and an IoT
 SIM always roams. When Connect is refused while roaming, allow it in Settings → Network &
@@ -164,7 +170,8 @@ checked against the simulator.
 |---|---|
 | Nordic Thingy:91 X (nRF9151) | Tested: the checklist above |
 | Quectel EC25 | Tested: discovery and roles, the AT session, GNSS with a fix, and host data through the mobile broadband service (connected, with roaming allowed) |
-| Quectel EG91, Sierra Wireless WP76xx, Cinterion ELS61 | Not tested on Windows |
+| Sierra Wireless WP7607 | Tested: discovery, the AT session, NMEA reception and per-modem Windows Mobile Broadband status with an EC25 attached |
+| Quectel EG91, Cinterion ELS61 | Not tested on Windows |
 
 ## Building from source
 

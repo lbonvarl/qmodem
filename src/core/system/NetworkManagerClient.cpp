@@ -133,7 +133,7 @@ void NetworkManagerClient::refresh()
 {
     if (m_refreshing) return;
     m_refreshing = true;
-    const WinMbn::Status s = WinMbn::query();
+    const WinMbn::Status s = WinMbn::queryForUsbDevice(m_usbDevice);
     m_refreshing = false;
     m_available = s.service;
     m_wwanEnabled = s.hasInterface && s.radioOn;
@@ -192,10 +192,10 @@ void NetworkManagerClient::waitFor(const QString &action, std::function<int(cons
     auto *timer = new QTimer(this);
     auto elapsed = std::make_shared<int>(0);
     timer->setInterval(1000);
-    connect(timer, &QTimer::timeout, this, [this, timer, elapsed, action, verdict, timeoutMs] {
+    connect(timer, &QTimer::timeout, this, [this, timer, elapsed, action, verdict, timeoutMs, id = m_interfaceId] {
         *elapsed += timer->interval();
-        const WinMbn::Status s = WinMbn::query();
-        const int v = verdict(s);
+        const WinMbn::Status s = WinMbn::query(id);
+        const int v = s.hasInterface ? verdict(s) : -1;
         if (v == 0 && *elapsed < timeoutMs) return;
         timer->stop();
         timer->deleteLater();
@@ -208,7 +208,7 @@ void NetworkManagerClient::waitFor(const QString &action, std::function<int(cons
 void NetworkManagerClient::createProfile(const QVariantMap &profile)
 {
     setBusy(+1);
-    const WinMbn::Status s = WinMbn::query();
+    const WinMbn::Status s = WinMbn::queryForUsbDevice(m_usbDevice);
     QString error = s.iccid.isEmpty() ? QStringLiteral("no SIM is ready for a profile") : QString();
     QVariantMap p = profile;
     if (!p.contains(QStringLiteral("apn"))) p.insert(QStringLiteral("apn"), QStringLiteral("internet"));
@@ -220,7 +220,7 @@ void NetworkManagerClient::updateProfile(const QString &uuid, const QVariantMap 
 {
     if (profile.isEmpty()) return;
     setBusy(+1);
-    const WinMbn::Status s = WinMbn::query();
+    const WinMbn::Status s = WinMbn::queryForUsbDevice(m_usbDevice);
     QVariantMap current;
     for (const QVariant &v : s.profiles)
         if (v.toMap().value(QStringLiteral("name")).toString() == uuid) current = v.toMap();
@@ -235,9 +235,9 @@ void NetworkManagerClient::updateProfile(const QString &uuid, const QVariantMap 
     if (error.isEmpty() && name != uuid) {
         // The name is the profile's key: a rename is a new profile in place of the old.
         ok = WinMbn::createProfile(WinMbn::profileXml(merged, subscriber, iccid), &error)
-            && WinMbn::deleteProfile(m_interfaceId, uuid, &error);
+            && WinMbn::deleteProfile(s.interfaceId, uuid, &error);
     } else if (error.isEmpty()) {
-        ok = WinMbn::updateProfile(m_interfaceId, uuid, WinMbn::profileXml(merged, subscriber, iccid), &error);
+        ok = WinMbn::updateProfile(s.interfaceId, uuid, WinMbn::profileXml(merged, subscriber, iccid), &error);
     }
     finish(QStringLiteral("update"), ok, error);
 }
@@ -264,9 +264,18 @@ void NetworkManagerClient::unpinProfile(const QString &uuid)
 void NetworkManagerClient::connectProfile(const QString &uuid)
 {
     setBusy(+1);
+    if (m_interfaceId.isEmpty()) {
+        finish(QStringLiteral("connect"), false, QStringLiteral("no mobile broadband modem"));
+        return;
+    }
+    const WinMbn::Status status = WinMbn::query(m_interfaceId);
+    if (status.hasInterface && !status.radioOn) {
+        finish(QStringLiteral("connect"), false, QStringLiteral("Windows reports the mobile broadband radio is off"));
+        return;
+    }
     QString error;
     if (!WinMbn::connectProfile(m_interfaceId, uuid, &error)) {
-        finish(QStringLiteral("connect"), false, WinMbn::connectHint(error, WinMbn::query()));
+        finish(QStringLiteral("connect"), false, WinMbn::connectHint(error, status));
         return;
     }
     // Activating, then activated; deactivated after it tried (or after 15 s) is a failure.

@@ -2,6 +2,16 @@
 
 All notable changes to qmodem. Versions follow [semantic versioning](https://semver.org).
 
+## [2.3.1] — 2026-12-20
+
+On Windows, the Data page now follows the selected USB modem when multiple
+mobile broadband adapters are present. Use `qmodemctl --port COMn data` to
+select the modem from the CLI.
+
+- Report a disabled mobile broadband radio before attempting a connection.
+- Clear stale terminal completions when recalling history or prefilling a command,
+  and let Tab move focus when there is no completion.
+
 ## [2.3.0] — 2026-12-19
 
 Adds the native MSVC Windows port and a portable Windows x64 ZIP with the GUI, CLI and modem simulator.

@@ -24,7 +24,7 @@ enum Activation { None = 0, Activated = 1, Activating = 2, Deactivated = 3, Deac
 struct Status
 {
     bool service = false;      // the API answers: WwanSvc runs
-    bool hasInterface = false; // a mobile broadband interface (the first one)
+    bool hasInterface = false; // a matching mobile broadband interface
     QString interfaceId;       // "{GUID}", the network adapter's
     QString manufacturer, model, firmware;
     int readyState = -1;
@@ -39,7 +39,8 @@ struct Status
     QString error;
 };
 
-Status query();
+Status query(const QString &interfaceId = {});
+Status queryForUsbDevice(const QString &usbDevice);
 bool connectProfile(const QString &interfaceId, const QString &profile, QString *error);
 bool disconnect(const QString &interfaceId, QString *error);
 bool setRadio(const QString &interfaceId, bool on, QString *error);

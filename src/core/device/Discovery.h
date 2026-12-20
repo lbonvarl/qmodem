@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 #include "modems/ModemProfile.h"
@@ -72,6 +73,8 @@ QVariantList usbSerialPorts(const QString &sysfsRoot = QString::fromLatin1(Sysfs
 ModemPorts findByPort(const QString &path, const QString &sysfsRoot = QString::fromLatin1(SysfsUsbDevices));
 
 #ifdef Q_OS_WIN
+// Network adapter GUIDs whose device nodes descend from this USB modem.
+QStringList windowsNetworkAdapters(const QString &usbDevice);
 // On Windows the default root reads the device tree through these. Profiles
 // number interfaces as Linux does, and so does Windows (MI_xx).
 QList<WinSerialPort> windowsSerialPorts();

@@ -271,6 +271,13 @@ int main(int argc, char *argv[])
                                               QStringLiteral("profile-add"), QStringLiteral("profile-delete") };
     if (dataCommands.contains(command)) {
         NetworkManagerClient nm;
+#ifdef Q_OS_WIN
+        if (cli.isSet(portOpt)) {
+            const QString usbDevice = Discovery::findByPort(cli.value(portOpt)).usbPath;
+            if (usbDevice.isEmpty()) return fail(QStringLiteral("no USB modem matches the selected AT port"));
+            nm.setUsbDevice(usbDevice);
+        }
+#endif
         auto dataState = [&nm] {
             return QVariantMap{ { QStringLiteral("available"), nm.available() },
                                 { QStringLiteral("wwanEnabled"), nm.wwanEnabled() },
@@ -304,7 +311,11 @@ int main(int argc, char *argv[])
         QObject::connect(&nm, &NetworkManagerClient::actionFinished, &app, afterAction);
         QObject::connect(&nm, &NetworkManagerClient::refreshed, &app, [&] {
             if (!nm.available()) {
+#ifdef Q_OS_WIN
+                fail(QStringLiteral("Windows Mobile Broadband service is unavailable"));
+#else
                 fail(QStringLiteral("NetworkManager is not running"));
+#endif
                 QCoreApplication::exit(1);
                 return;
             }

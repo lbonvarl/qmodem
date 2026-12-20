@@ -37,7 +37,7 @@ void ModemManagerClient::refresh()
 {
     if (m_refreshing) return;
     m_refreshing = true;
-    const WinMbn::Status s = WinMbn::query();
+    const WinMbn::Status s = WinMbn::queryForUsbDevice(m_usbDevice);
     m_refreshing = false;
     m_running = s.service;
     m_lastError = s.service ? QString() : s.error;

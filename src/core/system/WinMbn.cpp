@@ -2,6 +2,8 @@
 
 #ifdef Q_OS_WIN
 
+#include "device/Discovery.h"
+
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
@@ -143,7 +145,7 @@ QString readyText(int ready)
 
 namespace WinMbn {
 
-Status query()
+static Status queryMatching(const QStringList &adapterIds, bool restrictToAdapters)
 {
     Status s;
     const ComPtr<IMbnInterfaceManager> manager = interfaceManager(&s.error);
@@ -152,12 +154,20 @@ Status query()
     SAFEARRAY *array = nullptr;
     if (FAILED(manager->GetInterfaces(&array))) return s; // none: the service says "not found"
     const std::vector<ComPtr<IMbnInterface>> interfaces = objects<IMbnInterface>(array);
-    if (interfaces.empty()) return s;
-    const ComPtr<IMbnInterface> &mbn = interfaces.front();
+    ComPtr<IMbnInterface> mbn;
+    BSTR text = nullptr;
+    for (const auto &candidate : interfaces) {
+        if (FAILED(candidate->get_InterfaceID(&text))) continue;
+        const QString id = take(text);
+        text = nullptr;
+        if (id.isEmpty() || (restrictToAdapters && !adapterIds.contains(id, Qt::CaseInsensitive))) continue;
+        mbn = candidate;
+        s.interfaceId = id;
+        break;
+    }
+    if (!mbn) return s;
     s.hasInterface = true;
 
-    BSTR text = nullptr;
-    if (SUCCEEDED(mbn->get_InterfaceID(&text))) s.interfaceId = take(text);
     MBN_INTERFACE_CAPS caps{};
     if (SUCCEEDED(mbn->GetInterfaceCapability(&caps))) {
         s.manufacturer = take(caps.manufacturer);
@@ -213,6 +223,17 @@ Status query()
         }
     }
     return s;
+}
+
+Status query(const QString &interfaceId)
+{
+    return queryMatching({interfaceId}, !interfaceId.isEmpty());
+}
+
+Status queryForUsbDevice(const QString &usbDevice)
+{
+    if (usbDevice.isEmpty()) return query();
+    return queryMatching(Discovery::windowsNetworkAdapters(usbDevice), true);
 }
 
 bool connectProfile(const QString &interfaceId, const QString &profile, QString *error)

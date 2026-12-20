@@ -168,6 +168,24 @@ private slots:
         qInfo("service up, %s, %d profiles, state %s", s.hasInterface ? "a modem" : "no modem",
               int(nm.profiles().size()), qPrintable(nm.deviceState()));
     }
+
+    void missingUsbDeviceDoesNotUseAnotherModem()
+    {
+        NetworkManagerClient nm;
+        nm.setUsbDevice(QStringLiteral("USB\\VID_0000&PID_0000\\qmodem-test-missing"));
+        QSignalSpy refreshed(&nm, &NetworkManagerClient::refreshed);
+        nm.refresh();
+        QTRY_COMPARE(refreshed.size(), 1);
+        QVERIFY(nm.available());
+        QVERIFY(nm.device().isEmpty());
+        QVERIFY(nm.profiles().isEmpty());
+        QVERIFY(!nm.connected());
+        QSignalSpy action(&nm, &NetworkManagerClient::actionFinished);
+        nm.connectProfile(QStringLiteral("unrelated-profile"));
+        QCOMPARE(action.size(), 1);
+        QCOMPARE(action.first().at(1).toBool(), false);
+        QCOMPARE(nm.lastError(), QStringLiteral("no mobile broadband modem"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstWinMbn)

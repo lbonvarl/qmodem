@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(qmodem
-    VERSION 2.3.0
+    VERSION 2.3.1
     DESCRIPTION "Cellular modem workbench"
     LANGUAGES CXX)
 

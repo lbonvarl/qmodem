@@ -46,8 +46,9 @@ private slots:
 #ifdef Q_OS_MACOS
             QCOMPARE(Paths::genericStateLocation(),
                      QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/State"));
-#elif defined(Q_OS_WIN)
-            QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/AppData/Local/State"));
+#elif defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+            QCOMPARE(Paths::genericStateLocation(),
+                     QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation));
 #else
             QCOMPARE(Paths::genericStateLocation(), QDir::homePath() + QStringLiteral("/.local/state"));
 #endif

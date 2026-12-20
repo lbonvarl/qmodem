@@ -83,7 +83,7 @@ Release packages are also attached to the
 `sudo pacman -U qmodem-2.2.6-1-x86_64.pkg.tar.zst`. For macOS, the release has a universal
 `qmodem-2.2.6-macos.zip`; see the [macOS guide](docs/MACOS.md) for installing it.
 
-For Windows, download `qmodem-2.3.0-windows-x64.zip` and follow the [Windows guide](docs/WINDOWS.md).
+For Windows, download `qmodem-2.3.1-windows-x64.zip` and follow the [Windows guide](docs/WINDOWS.md).
 
 From source:
 

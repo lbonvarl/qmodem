@@ -69,6 +69,8 @@ Card {
         submitText(text)
     }
     function prefill(command) {
+        completions = []
+        historyIndex = -1
         input.text = command
         input.forceActiveFocus()
         input.cursorPosition = command.length
@@ -78,6 +80,7 @@ Card {
         if (!h.length) return
         if (historyIndex < 0) historyIndex = h.length
         historyIndex = Math.max(0, Math.min(h.length, historyIndex + delta))
+        completions = []
         input.text = historyIndex < h.length ? h[historyIndex] : ""
         input.cursorPosition = input.text.length
     }
@@ -322,12 +325,12 @@ Card {
                 Keys.onUpPressed: view.recall(-1)
                 Keys.onDownPressed: view.recall(1)
                 Keys.onTabPressed: (event) => {
+                    event.accepted = view.completions.length > 0
                     if (view.completions.length) {
                         input.text = view.completions[0]
                         input.cursorPosition = input.text.length
                         view.completions = []
                     }
-                    event.accepted = true
                 }
                 Keys.onEscapePressed: view.completions = []
             }

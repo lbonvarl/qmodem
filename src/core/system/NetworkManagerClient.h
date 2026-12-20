@@ -40,6 +40,9 @@ class NetworkManagerClient : public QObject
 
 public:
     explicit NetworkManagerClient(QObject *parent = nullptr);
+#ifdef Q_OS_WIN
+    void setUsbDevice(const QString &usbDevice) { m_usbDevice = usbDevice; }
+#endif
 
     bool available() const { return m_available; }
     bool wwanEnabled() const { return m_wwanEnabled; }
@@ -95,6 +98,7 @@ private:
     void waitFor(const QString &action, std::function<int(const WinMbn::Status &)> verdict, int timeoutMs);
     void finish(const QString &action, bool ok, const QString &error);
     QString m_interfaceId;
+    QString m_usbDevice;
 #else
     void runAction(const QString &action, const QStringList &args, int timeoutMs = 30000);
     void loadProfileDetails(const QStringList &uuids);
