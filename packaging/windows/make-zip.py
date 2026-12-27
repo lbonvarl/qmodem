@@ -179,6 +179,7 @@ def main():
     os.makedirs(folder)
     for name in EXECUTABLES:
         shutil.copy2(os.path.join(build, name), folder)
+    shutil.copy2(os.path.join(ROOT, "LICENSE"), folder)
     shutil.copy2(os.path.join(ROOT, "data", "fonts", "FontAwesome-OFL.txt"), folder)
 
     subprocess.run([tool("windeployqt"), "--qmldir", os.path.join(ROOT, "src", "app", "qml"),

@@ -73,6 +73,7 @@ if(UNIX)
 endif()
 install(FILES README.md CHANGELOG.md docs/USER-GUIDE.md docs/DEVELOPER.md docs/MODEMS.md docs/ESIM.md docs/NORDIC.md docs/CINTERION.md docs/AT-COMMANDS.md docs/DESIGN.md
         docs/MACOS.md docs/WINDOWS.md data/fonts/FontAwesome-OFL.txt
+        LICENSE CONTRIBUTING.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(FILES tools/nordic/qmodem.conf tools/nordic/serial-modem-1.0.1-nmea.patch
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/firmware/nordic)

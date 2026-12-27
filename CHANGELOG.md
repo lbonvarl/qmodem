@@ -11,6 +11,7 @@ select the modem from the CLI.
 - Report a disabled mobile broadband radio before attempting a connection.
 - Clear stale terminal completions when recalling history or prefilling a command,
   and let Tab move focus when there is no completion.
+- Licensed under the GNU GPL, version 3 or later; the packages include the license.
 
 ## [2.3.0] — 2026-12-19
 

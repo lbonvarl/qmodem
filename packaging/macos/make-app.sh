@@ -25,7 +25,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BUILD/src/app/qmodem" "$BUILD/src/cli/qmodemctl" "$BUILD/tools/sim/qmodem-sim" "$APP/Contents/MacOS/"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINIMUM_SYSTEM_VERSION@/$MINIMUM/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
-cp "$ROOT/data/fonts/FontAwesome-OFL.txt" "$ROOT/packaging/macos/qmodem.icns" "$APP/Contents/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/data/fonts/FontAwesome-OFL.txt" "$ROOT/packaging/macos/qmodem.icns" "$APP/Contents/Resources/"
 
 # Frameworks, plugins and the QML modules the pages import; the Qmodem module
 # itself is compiled into the executable.

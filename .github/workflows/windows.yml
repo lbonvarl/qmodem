@@ -89,6 +89,15 @@ jobs:
           build/qmodem.exe --no-system --page settings \
             --screenshot screenshots/settings.png --screenshot-delay 3000 2>&1 | tee screenshots/settings.log
           test -s screenshots/settings.png
+      - name: Portable zip
+        run: |
+          python packaging/windows/make-zip.py build dist
+          python packaging/windows/smoke-test.py dist/qmodem-*-windows-x64.zip dist/smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qmodem-windows
+          path: dist/*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
