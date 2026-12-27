@@ -167,3 +167,17 @@ Kigen SDK's `lpa` through qmodem: reads, nickname and profile switching are vali
 EC25.
 macOS support (2.2) is built and tested in CI against the simulator; it has not been validated
 on hardware yet ([macOS](docs/MACOS.md)).
+
+## License
+
+Copyright (C) 2026 Loic Bonvarlet.
+
+qmodem is free software under the [GNU General Public License](LICENSE), version 3 or, at your
+option, any later version. It comes with no warranty. If you distribute a modified qmodem, for
+example with support for another modem, you must make its source available under the same license.
+
+Third-party parts keep their own licenses: the Font Awesome font
+([OFL 1.1](data/fonts/FontAwesome-OFL.txt)) and the Nordic Serial Modem sources that
+`tools/nordic/serial-modem-1.0.1-nmea.patch` modifies.
+
+Support for another modem is welcome as a pull request: see [CONTRIBUTING](CONTRIBUTING.md).
